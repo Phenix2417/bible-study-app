@@ -941,7 +941,12 @@ function setAttr(el, name, val) { if (val) el.setAttribute(name, val); else el.r
 // A long press on something (half a second: it darkens and the phone buzzes) opens its menu there and then, the finger
 // still down — fn(x, y) — and the tap its lifting makes is swallowed (so it neither opens the thing nor closes the menu).
 // A right-click with a mouse does the same. The same everywhere: messages, books on the shelf.
+// (While a sheet is open over them, a long press on the dimmed backdrop over another such thing closes the sheet and
+// opens that one's menu instead.)
+const longPressable = new Map(); // element → its menu
 function onLongPress(el, fn) {
+  for (const k of longPressable.keys()) if (!k.isConnected) longPressable.delete(k); // (gone from the screen)
+  longPressable.set(el, fn);
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     if (!e.pointerType || e.pointerType === 'mouse') fn(e.clientX, e.clientY); // (a touch is handled below)
@@ -973,6 +978,32 @@ function onLongPress(el, fn) {
     el.addEventListener('pointercancel', done);
   });
 }
+document.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' || !e.target.classList?.contains('scrim')) return; // (the backdrop itself, not the sheet)
+  const x = e.clientX, y = e.clientY;
+  const under = document.elementsFromPoint(x, y).map((n) => n.closest?.('*')).find((n) => n && [...longPressable.keys()].some((k) => k === n || k.contains(n)));
+  const el = under && [...longPressable.keys()].find((k) => k === under || k.contains(under));
+  if (!el?.isConnected) return;
+  let held = false;
+  const timer = setTimeout(() => {
+    held = true; navigator.vibrate?.(10);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); // (the open sheet closes)
+    longPressable.get(el)(x, y);
+  }, 500);
+  const stop = () => { clearTimeout(timer); document.removeEventListener('pointermove', moved, true); document.removeEventListener('pointerup', up, true); document.removeEventListener('pointercancel', stop, true); };
+  const moved = (ev) => { if (!held && Math.hypot(ev.clientX - x, ev.clientY - y) > 10) stop(); };
+  const up = (ev) => {
+    stop();
+    if (!held) return;
+    ev.preventDefault();
+    const swallow = (c) => { c.preventDefault(); c.stopPropagation(); document.removeEventListener('click', swallow, true); };
+    document.addEventListener('click', swallow, true);
+    setTimeout(() => document.removeEventListener('click', swallow, true), 600);
+  };
+  document.addEventListener('pointermove', moved, true);
+  document.addEventListener('pointerup', up, true);
+  document.addEventListener('pointercancel', stop, true);
+}, true);
 // Every tap that turns a page or moves to another part, in every reader, is in the same narrow strip along the edges
 // (12% of the width, at least 42px) — so the rest of the page is free for everything else (zooming, selecting…).
 const edgeStrip = (r) => Math.max(42, r.width * 0.12);
