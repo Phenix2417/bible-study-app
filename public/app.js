@@ -4321,14 +4321,24 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const words = notes.length ? await wordsOf(n) : [];
     if (turn !== sheet.markTurn) return;
     pg.querySelectorAll('.pdf-mark').forEach((el) => el.remove());
-    for (const note of notes) for (const box of lineBoxes(words, note.start.verse, note.end.verse)) {
-      pg.append(h('div', { class: `pdf-mark${note.body ? ' noted' : ''}`, dataset: { c: note.color, note: note.id }, style: boxStyle(sheet, box) }));
+    // Each word once, in its latest highlight's colour (where highlights overlap, no second colour shows through).
+    const owner = new Map();
+    for (const note of [...notes].sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0))) {
+      for (let i = note.start.verse; i <= note.end.verse && i < words.length; i++) owner.set(i, note);
+    }
+    const idx = [...owner.keys()].sort((x, y) => x - y);
+    for (let k = 0; k < idx.length;) {
+      const note = owner.get(idx[k]); let e = k;
+      while (e + 1 < idx.length && idx[e + 1] === idx[e] + 1 && owner.get(idx[e + 1]) === note) e++;
+      for (const box of lineBoxes(words, idx[k], idx[e])) pg.append(h('div', { class: 'pdf-mark', dataset: { c: note.color, note: note.id }, style: boxStyle(sheet, box) }));
+      k = e + 1;
     }
   };
   const noteAt = async (cx, cy) => {
     if (!bookId) return null;
     const i = await wordIndexAt(cx, cy);
-    return i < 0 ? null : notesHere(at).find((x) => i >= x.start.verse && i <= x.end.verse) || null;
+    // (the one shown there: the latest)
+    return i < 0 ? null : notesHere(at).filter((x) => i >= x.start.verse && i <= x.end.verse).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0))[0] || null;
   };
   if (bookId) { onBookNotesChanged = () => sheets.forEach((sh) => { if (drawn.has(Number(sh.dataset.n))) paintMarks(sh).catch(() => {}); }); cleanups.push(() => { onBookNotesChanged = null; }); }
   // The selection: words a…b of the page shown, with handles to drag and the bubble (as in an EPUB).
