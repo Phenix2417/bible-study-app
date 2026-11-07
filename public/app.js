@@ -6177,9 +6177,10 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
       gesturesItem('pdf'),
     ], { lang: false });
     try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
+    state.openPdf = b.id; saveScreen();
     openPdfPages(b.title, doc, (b.position?.chapter ?? 0) + 1, { onPage: save, menu,
       view: { bookId: b.id, flows: store.get(`pdfFlow.${b.id}`, {}), onFlow: (n, v) => store.set(`pdfFlow.${b.id}`, { ...store.get(`pdfFlow.${b.id}`, {}), [n]: v }), trim: store.get(`pdfTrim.${b.id}`, false), onTrim: (on) => store.set(`pdfTrim.${b.id}`, on) }, onReady: (c) => { ctl = c; },
-      onClose: () => { clearTimeout(timer); if (b.position) api('PUT', `/api/library/${b.id}`, { position: b.position }).catch(() => {}); doc.destroy(); if (state.tab === 'books') renderLibrary(); } });
+      onClose: () => { state.openPdf = null; saveScreen(); clearTimeout(timer); if (b.position) api('PUT', `/api/library/${b.id}`, { position: b.position }).catch(() => {}); doc.destroy(); if (state.tab === 'books') renderLibrary(); } });
     return;
   }
   lib.current = b;
@@ -6424,7 +6425,36 @@ function visibleTextArea() {
 // Top and bottom bars on the Read page slide away while reading (body.bars-hidden).
 function setBars(visible) { document.body.classList.toggle('bars-hidden', !visible); }
 
+// The screen being shown (a tab, a conversation, a book, a PDF, the commentary), kept for this session — so a reload
+// (for a new version, say) comes back to it.
+function saveScreen() {
+  try {
+    sessionStorage.setItem('bs.screen', JSON.stringify({ tab: state.tab, notesTab: state.notesTab,
+      chat: state.tab === 'chat' && state.chat ? state.chat : null, book: state.tab === 'book' ? lib.current?.id : null,
+      pdf: state.openPdf || null, verse: state.tab === 'commentary' ? cm.returnVerse : null }));
+  } catch { /* fine */ }
+}
+async function restoreScreen() {
+  let s = null;
+  try { s = JSON.parse(sessionStorage.getItem('bs.screen') || 'null'); } catch { /* none */ }
+  if (!s?.tab) return false;
+  if (s.notesTab) state.notesTab = s.notesTab;
+  if (s.tab === 'chat' && s.chat) { state.chat = s.chat; state.tab = 'chat'; }
+  else if (s.tab === 'commentary') { openCommentaryPage(s.verse || null); return true; }
+  else if (s.tab === 'book' || s.pdf) {
+    try {
+      const books = lib.books || (lib.books = (await api('GET', '/api/library')).books);
+      const b = books.find((x) => x.id === (s.pdf || s.book));
+      if (b && s.pdf) { state.tab = 'books'; render(); openLibraryBook(b); return true; }
+      if (b) { lib.current = b; state.tab = 'book'; }
+      else state.tab = 'books';
+    } catch { state.tab = 'books'; }
+  } else if (['read', 'notes', 'books', 'friends'].includes(s.tab)) state.tab = s.tab;
+  render();
+  return true;
+}
 async function render() {
+  saveScreen();
   if (state.tab !== 'read') setBars(true);
   document.body.classList.toggle('book-mode', state.tab === 'book'); // the book reader is full screen
   buildNav();
@@ -6442,7 +6472,7 @@ async function render() {
 function start() {
   loadMine();
   loadVersions();
-  render();
+  restoreScreen().then((done) => { if (!done) render(); }).catch(() => render());
   refreshMine().then(() => { if (state.tab === 'read') paint(); });
   Promise.all([refreshFriends(), refreshChats()]).then(updateBadge);
   // Detects revoked sessions and picks up display-name changes made on another device.

@@ -1066,5 +1066,5 @@ span.verse-card-text { display: block; }
 
 /* For a moment after a change of size: the outlines of the parts at the next size up. */
 .fp-page .fp-part-outline { position: absolute; z-index: 1; pointer-events: none; box-sizing: border-box;
-  border: 2px dashed color-mix(in srgb, var(--primary) 70%, transparent); border-radius: 4px; transition: opacity .35s; }
+  border: 2px dashed #f2b705; /* (yellow) */ border-radius: 4px; transition: opacity .35s; }
 .fp-page .fp-part-outline.out { opacity: 0; }
