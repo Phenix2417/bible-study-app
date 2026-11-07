@@ -4344,25 +4344,56 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     pages.querySelectorAll('.pdf-sel, .pdf-handle').forEach((el) => el.remove());
     document.querySelectorAll('.pdf-sel-bar').forEach((el) => el.remove());
   };
-  const paintSel = async (dict = false) => {
-    if (selBar) selBar.style.visibility = '';
-    pages.querySelectorAll('.pdf-sel, .pdf-handle').forEach((el) => el.remove());
-    if (!sel) { document.querySelectorAll('.pdf-sel-bar').forEach((el) => el.remove()); return; }
-    const sheet = sheets[sel.n - 1], pg = sheet.firstChild, words = await wordsOf(sel.n);
+  // The handles stay the same two elements while the selection changes (moved, not made again), so a drag keeps hold
+  // of the finger: as in an EPUB, a bar the height of the word with a knob above the start and below the end.
+  const handles = { start: null, end: null };
+  const handleFor = (role) => {
+    let el = handles[role];
+    if (el) return el;
+    el = handles[role] = handleEl();
+    el.classList.add('pdf-handle');
+    el.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true }); // (not a press on the page)
+    el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); e.preventDefault();
+      try { el.setPointerCapture(e.pointerId); } catch { /* fine */ }
+      // Where on the knob it was taken: the handle then follows the finger from there, not jumping to it.
+      const bar = el.firstChild.getBoundingClientRect();
+      grab = [e.clientX - (bar.left + bar.width / 2), e.clientY - (bar.top + bar.height / 2)];
+      // The other end stays put; this one moves (whichever side of it the finger goes).
+      if (role === 'start') sel = { ...sel, a: Math.max(sel.a, sel.b), b: Math.min(sel.a, sel.b) };
+      else sel = { ...sel, a: Math.min(sel.a, sel.b), b: Math.max(sel.a, sel.b) };
+      dragging = 'end'; byHandle = true;
+      if (selBar) selBar.style.visibility = 'hidden';
+    });
+    el.addEventListener('pointermove', (e) => { if (dragging && el.hasPointerCapture?.(e.pointerId)) dragTo(e.clientX - grab[0], e.clientY - grab[1]); });
+    const done = () => { byHandle = false; if (!dragging) return; dragging = null; grab = [0, 0]; paintSel(); };
+    el.addEventListener('pointerup', done); el.addEventListener('pointercancel', done);
+    return el;
+  };
+  let grab = [0, 0], byHandle = false; // (a handle being dragged: its own pointer events move it)
+  // Draw the selection (its boxes and handles) — at once, from the page's words already read.
+  const paintRange = (sheet, words) => {
+    const pg = sheet.firstChild;
+    pg.querySelectorAll('.pdf-sel').forEach((el) => el.remove());
     const a = Math.min(sel.a, sel.b), b = Math.max(sel.a, sel.b);
     for (const box of lineBoxes(words, a, b)) pg.append(h('div', { class: 'pdf-sel', style: boxStyle(sheet, box) }));
-    // The handles: as in an EPUB, a bar the height of the word with a knob above the start and below the end.
-    const handle = (i, end) => {
-      const box = lineBoxes(words, i, i)[0], [cl, ct, cr, cb] = cropOf(sheet);
+    const [cl, ct, cr, cb] = cropOf(sheet);
+    for (const [role, i] of [['start', a], ['end', b]]) {
+      const box = lineBoxes(words, i, i)[0], el = handleFor(role);
       const hgt = (box.h / (cb - ct)) * pg.clientHeight, top = ((box.y - ct) / (cb - ct)) * pg.clientHeight;
-      const el = handleEl();
-      layoutHandle(el, end ? 'end' : 'start', `${((end ? box.x + box.w : box.x) - cl) / (cr - cl) * 100}%`, top, hgt);
+      layoutHandle(el, role, `${((role === 'end' ? box.x + box.w : box.x) - cl) / (cr - cl) * 100}%`, top, hgt);
       el.classList.add('pdf-handle');
-      el.addEventListener('touchstart', (e) => { e.stopPropagation(); e.preventDefault(); dragging = end ? 'end' : 'start'; }, { passive: false });
-      el.addEventListener('mousedown', (e) => { e.stopPropagation(); e.preventDefault(); dragging = end ? 'end' : 'start'; });
-      pg.append(el);
-    };
-    handle(a, false); handle(b, true);
+      if (el.parentNode !== pg) pg.append(el);
+    }
+    return [a, b];
+  };
+  const paintSel = async (dict = false) => {
+    if (selBar) selBar.style.visibility = '';
+    if (!sel) { clearSel(); return; }
+    const sheet = sheets[sel.n - 1], words = await wordsOf(sel.n);
+    if (!sel) return;
+    const [a, b] = paintRange(sheet, words);
+    if (dragging) return; // (the bubble comes back when the handle is let go)
     // The same words still selected (the page moved): the bubble stays as it is (its dictionary open, say), just moved.
     const key = `${sel.n}:${a}:${b}`;
     if (selBar?.isConnected && selBar.dataset.key === key && !dict) { placeBar(); return; }
@@ -4394,17 +4425,24 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (offscreen) return;
     placeBubble(bar, a, z, area);
   };
-  let dragging = null;
-  const dragTo = async (cx, cy) => {
+  let dragging = null, dragAt = null, dragFrame = 0;
+  // Dragging: the moving end follows the finger, redrawn once a frame (only when it reaches another word).
+  const dragTo = (cx, cy) => {
     if (!sel || !dragging) return;
-    const i = await wordIndexAt(cx, cy, true);
-    if (i < 0) return;
-    if (dragging === 'start') sel.a = i; else sel.b = i;
-    paintSel();
+    dragAt = [cx, cy];
+    if (dragFrame) return;
+    dragFrame = requestAnimationFrame(async () => {
+      dragFrame = 0;
+      if (!sel || !dragging || !dragAt) return;
+      const i = await wordIndexAt(dragAt[0], dragAt[1], true);
+      if (i < 0 || !sel || i === sel.b) return;
+      sel.b = i;
+      paintRange(sheets[sel.n - 1], pageWords.get(sel.n) || await wordsOf(sel.n));
+    });
   };
-  const stopDrag = () => { dragging = null; };
+  const stopDrag = () => { if (!dragging || byHandle) return; dragging = null; paintSel(); };
   document.addEventListener('touchend', stopDrag); document.addEventListener('mouseup', stopDrag);
-  const onDragTouch = (e) => { if (dragging) { e.preventDefault(); dragTo(e.touches[0].clientX, e.touches[0].clientY); } };
+  const onDragTouch = (e) => { if (dragging) { e.preventDefault(); if (!byHandle) dragTo(e.touches[0].clientX, e.touches[0].clientY); } };
   const onDragMouse = (e) => { if (dragging) dragTo(e.clientX, e.clientY); };
   document.addEventListener('touchmove', onDragTouch, { passive: false });
   document.addEventListener('mousemove', onDragMouse);
@@ -4495,7 +4533,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   pages.addEventListener('touchend', (e) => {
     clearTimeout(longTimer);
     if (pinch) { if (e.touches.length < 2) { pinch = null; if (zoom <= 1) enlarged = false; showSize(); sharpen(); } return; }
-    if (down?.long) { down = null; dragging = null; return; } // (a long press: the selection stays)
+    if (down?.long) { down = null; stopDrag(); return; } // (a long press: the selection stays, its bubble shown)
     const t = e.changedTouches[0];
     // Enlarged, a one-finger swipe does what a tap on the side it heads for does (swipe left = tap at the right, up = at the bottom).
     if (down && zoom > 1) {
