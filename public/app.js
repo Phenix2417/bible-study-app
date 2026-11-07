@@ -6010,11 +6010,15 @@ async function shelfNotesPage(only = null) {
   const groups = books.map((b) => [b, (lib.notes.get(b.id) || []).slice()
     .sort((x, y) => x.chapter - y.chapter || x.start.verse - y.start.verse || x.start.word - y.start.word)]).filter(([, ns]) => ns.length);
   const count = groups.reduce((t, [, ns]) => t + ns.length, 0);
+  // An ebook's notes are titled by its chapters' own names, as in the reader (opened once and kept).
+  const opened = new Map();
+  await Promise.all(groups.filter(([b]) => b.format !== 'pdf').map(async ([b]) => { try { opened.set(b.id, await openShelfBook(b)); } catch { /* "Chapter n" then */ } }));
+  const placeOf = (b, n) => (b.format === 'pdf' ? pageLabel(n.page || n.chapter + 1) : opened.get(b.id)?.chapterTitle(n.chapter) || chapterLabel(n.chapter));
   const where = only ? only.title : tr('Shelf');
   const sub = h('span', {}, count ? (only && LANG !== 'zh' ? `${count} in ${where}` : `${where} · ${count}${LANG === 'zh' ? ' 条' : ''}`) : where);
   readerPage('Notes', sub, (close) => h('div', { class: 'toc-list b-notes-list' }, ...(count ? groups.flatMap(([b, ns]) => [
     only ? null : h('div', { class: 'section-label notes-book' }, b.title),
-    ...ns.map((n) => slidingNoteCard(n, { title: b.format === 'pdf' ? pageLabel(n.page || n.chapter + 1) : chapterLabel(n.chapter),
+    ...ns.map((n) => slidingNoteCard(n, { title: placeOf(b, n),
       onClick: () => { close(); openShelfBookAt(b.id, { chapter: n.chapter, block: b.format === 'pdf' ? 0 : n.start.verse }); },
       onEdit: () => { close(); noteEditor(n); },
       onDelete: (row) => confirmDeleteNote(n, () => row.remove()) })),
