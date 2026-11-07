@@ -2092,11 +2092,12 @@ function openDictionaryFor(word) {
   if (btn) toggleDictionary(reader.toolbar, btn);
 }
 
-function toggleDictionary(bar, btn) {
+// (Words other than the reader's — a PDF's — come as `tokens`, with `place` to put the bubble back by them.)
+function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } = {}) {
   const open = bar.querySelector('.dict');
-  if (open) { open.remove(); bar.querySelector('.to-top')?.remove(); btn.setAttribute('aria-expanded', 'false'); positionToolbar(); return; }
+  if (open) { open.remove(); bar.querySelector('.to-top')?.remove(); btn.setAttribute('aria-expanded', 'false'); place(); return; }
   btn.setAttribute('aria-expanded', 'true');
-  const all = reader.words.filter((x) => inRange(x, state.selection.start, state.selection.end)).map((x) => x.el.textContent);
+  const all = tokens || reader.words.filter((x) => inRange(x, state.selection.start, state.selection.end)).map((x) => x.el.textContent);
   const multi = all.length > 1;
   const words = [dictKey(all[0] || '')];
   const body = h('div', { class: 'dict-entry', 'aria-live': 'polite' });
@@ -2115,16 +2116,16 @@ function toggleDictionary(bar, btn) {
       trans.querySelectorAll('.tw').forEach((b) => b.setAttribute('aria-pressed', 'false'));
       gBtn.setAttribute('aria-pressed', 'true');
       body.replaceChildren(h('p', { class: 'dict-muted' }, 'Analysing…'));
-      positionToolbar();
+      place();
       const nodes = await analyzeGrammar(all.join(' '));
-      if (gBtn.getAttribute('aria-pressed') === 'true') { body.replaceChildren(...nodes); positionToolbar(); }
+      if (gBtn.getAttribute('aria-pressed') === 'true') { body.replaceChildren(...nodes); place(); }
     } }, 'Grammar');
     en.append(' ', gBtn);
     trans = h('div', { class: 'trans', 'aria-live': 'polite' }, en, zh);
-    api('POST', '/api/translate', { text: all.join(' ') }).then((r) => { zh.textContent = r.text; positionToolbar(); }).catch((err) => {
+    api('POST', '/api/translate', { text: all.join(' ') }).then((r) => { zh.textContent = r.text; place(); }).catch((err) => {
       zh.classList.add('dict-muted');
       zh.textContent = tr(err instanceof OfflineError ? 'Translation needs a connection.' : err.message);
-      positionToolbar();
+      place();
     });
   }
   // Look up a word; `openSrc` ('easton', 'isbe', …) opens that source's entry straight away (from a "See ABRAHAM" link).
@@ -2146,7 +2147,7 @@ function toggleDictionary(bar, btn) {
     trans?.querySelector('.g-btn')?.setAttribute('aria-pressed', 'false');
     body.replaceChildren(h('p', { class: 'dict-muted' }, 'Looking up…'));
     let e;
-    try { e = await lookUp(w); } catch { body.replaceChildren(h('p', { class: 'dict-muted' }, "Couldn't load the dictionary. Check your connection.")); positionToolbar(); return; }
+    try { e = await lookUp(w); } catch { body.replaceChildren(h('p', { class: 'dict-muted' }, "Couldn't load the dictionary. Check your connection.")); place(); return; }
     // Chinese: ECDICT first, Wiktionary when it has none. English: ECDICT first, then Free Dictionary, then WordNet.
     const zhRows = async (x) => wiktFor(x.word);
     const rows = { [e?.word]: e ? await zhRows(e) : null, ...(e?.base ? { [e.base.word]: await zhRows(e.base) } : {}) };
@@ -2174,9 +2175,9 @@ function toggleDictionary(bar, btn) {
         o.tr ? h('span', { class: 'origin-tr' }, ` (${o.tr})`) : null);
       const after = body.querySelector('.dict-prons') || body.querySelector('.dict-head');
       after?.after(line);
-      positionToolbar();
+      place();
     });
-    positionToolbar();
+    place();
     // Bible dictionary buttons (圣经辞典, Bible Dictionary, Easton, ISBE), only for the sources that have the word
     // (or its base form). The text is fetched on tap.
     let bdWord = w;
@@ -2198,7 +2199,7 @@ function toggleDictionary(bar, btn) {
           section = wikiBoxes[lang] = wikiSection(found, lang);
           if (lang === 'zh') wikiSlot.prepend(section); else wikiSlot.append(section);
         }
-        positionToolbar();
+        place();
         const box = body.closest('.dict');
         if (box) box.scrollBy({ top: section.getBoundingClientRect().top - box.getBoundingClientRect().top - 6, behavior: 'smooth' });
         section.classList.remove('flash'); void section.offsetWidth; section.classList.add('flash');
@@ -2213,10 +2214,10 @@ function toggleDictionary(bar, btn) {
           found.zh && (LANG === 'zh' || !found.en) ? h('button', { class: 'bd-jump bd-wiki src-wiki', type: 'button', lang: 'zh-Hans', 'aria-label': 'Show the Chinese Bible wiki article', onclick: wikiToggle('zh') }, '圣经wiki') : null,
           found.en && (LANG !== 'zh' || !found.zh) ? h('button', { class: 'bd-jump bd-wiki src-wiki', type: 'button', lang: 'en', 'aria-label': 'Show the English Bible wiki article', onclick: wikiToggle('en') }, 'Bible Wiki') : null,
         ].filter(Boolean));
-        positionToolbar();
+        place();
       }).catch(() => { /* no article, or Wikipedia unreachable: no buttons */ });
     }
-    if (!hasAny(info)) { positionToolbar(); return; }
+    if (!hasAny(info)) { place(); return; }
     const sections = {};
     // Show (fetching the first time) and scroll to the entry; tapping again just scrolls back to it.
     const toggle = (lang) => async (ev) => {
@@ -2242,7 +2243,7 @@ function toggleDictionary(bar, btn) {
         bibleSlot.insertBefore(section, later || null);
       }
       section.hidden = false;
-      positionToolbar();
+      place();
       const box = body.closest('.dict');
       if (box) box.scrollBy({ top: section.getBoundingClientRect().top - box.getBoundingClientRect().top - 6, behavior: 'smooth' });
       section.classList.remove('flash'); void section.offsetWidth; section.classList.add('flash');
@@ -2262,7 +2263,7 @@ function toggleDictionary(bar, btn) {
     const wanted = openSrc && buttons.find((b) => b.dataset.src === openSrc);
     if (wanted) wanted.click();
     else if (noEnglish && buttons[0]) buttons[0].click();
-    positionToolbar();
+    place();
   };
   const dictBox = h('div', { class: 'dict' }, trans, body,
     h('p', { class: 'dict-credit' }, multi ? 'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 圣经辞典: 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA)' : 'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 圣经辞典: 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA)'));
@@ -4178,41 +4179,70 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     pages.querySelectorAll('.pdf-sel, .pdf-handle').forEach((el) => el.remove());
     document.querySelectorAll('.pdf-sel-bar').forEach((el) => el.remove());
   };
-  const paintSel = async () => {
+  const paintSel = async (dict = false) => {
+    if (selBar) selBar.style.visibility = '';
     pages.querySelectorAll('.pdf-sel, .pdf-handle').forEach((el) => el.remove());
-    document.querySelectorAll('.pdf-sel-bar').forEach((el) => el.remove());
-    if (!sel) return;
+    if (!sel) { document.querySelectorAll('.pdf-sel-bar').forEach((el) => el.remove()); return; }
     const sheet = sheets[sel.n - 1], pg = sheet.firstChild, words = await wordsOf(sel.n);
     const a = Math.min(sel.a, sel.b), b = Math.max(sel.a, sel.b);
     for (const box of lineBoxes(words, a, b)) pg.append(h('div', { class: 'pdf-sel', style: boxStyle(sheet, box) }));
+    // The handles: as in an EPUB, a bar the height of the word with a knob above the start and below the end.
     const handle = (i, end) => {
-      const wd = words[i], [cl, ct, cr, cb] = cropOf(sheet);
-      const el = h('div', { class: `pdf-handle ${end ? 'end' : 'start'}`, style: `left:${((end ? wd.x + wd.w : wd.x) - cl) / (cr - cl) * 100}%;top:${((wd.y + wd.h) - ct) / (cb - ct) * 100}%` });
+      const box = lineBoxes(words, i, i)[0], [cl, ct, cr, cb] = cropOf(sheet);
+      const hgt = (box.h / (cb - ct)) * pg.clientHeight, top = ((box.y - ct) / (cb - ct)) * pg.clientHeight;
+      const el = h('div', { class: `handle pdf-handle ${end ? 'end' : 'start'}`, style: `left:${((end ? box.x + box.w : box.x) - cl) / (cr - cl) * 100}%;top:${end ? top : top - KNOB + 2}px;height:${hgt + KNOB}px` },
+        h('div', { class: 'bar', style: `top:${end ? 0 : KNOB - 2}px;height:${hgt}px` }), h('div', { class: 'knob', style: `top:${end ? hgt - 2 : 0}px` }));
       el.addEventListener('touchstart', (e) => { e.stopPropagation(); e.preventDefault(); dragging = end ? 'end' : 'start'; }, { passive: false });
       el.addEventListener('mousedown', (e) => { e.stopPropagation(); e.preventDefault(); dragging = end ? 'end' : 'start'; });
       pg.append(el);
     };
     handle(a, false); handle(b, true);
-    showSelBar(sheet, words, a, b);
+    // The same words still selected (the page moved): the bubble stays as it is (its dictionary open, say), just moved.
+    const key = `${sel.n}:${a}:${b}`;
+    if (selBar?.isConnected && selBar.dataset.key === key && !dict) { placeBar(); return; }
+    document.querySelectorAll('.pdf-sel-bar').forEach((el) => el.remove());
+    showSelBar(sheet, words, a, b, dict);
+    selBar.dataset.key = key;
   };
-  const showSelBar = (sheet, words, a, b) => {
+  // The bubble: the EPUB's own (highlight colours, Note, Copy, Dictionary — the dictionary opening inside it).
+  let selBar = null;
+  const showSelBar = (sheet, words, a, b, dict = false) => {
     const quote = quoteOf(words, a, b).slice(0, 4000);
     const draft = (color) => ({ id: newId(), lib: bookId, chapter: sel.n - 1, start: { verse: a, word: 0 }, end: { verse: b, word: 0 }, color, quote, body: '' });
     const done = () => { clearSel(); };
+    const dictBtn = bubbleBtn('Dictionary', ICONS.dictionary, () => toggleDictionary(bar, dictBtn, { tokens: words.slice(a, b + 1).map((wd) => wd.text), place: placeBar }), 'dict-btn');
     const bar = h('div', { class: 'sel-toolbar pdf-sel-bar', role: 'toolbar', 'aria-label': 'Selection actions' },
       h('div', { class: 'row' },
         ...(bookId ? [...COLORS.map((c) => h('button', { class: 'swatch', dataset: { c }, 'aria-label': `Highlight ${tr(c)}`, onclick: () => { saveBookNote(draft(c)); done(); toast('Highlighted'); } })),
           h('span', { class: 'sel-divider', 'aria-hidden': 'true' }),
           bubbleBtn('Note', ICONS.notes, () => { const d = draft('yellow'); done(); noteEditor(d, { isNew: true }); })] : []),
         bubbleBtn('Copy', ICONS.copy, async () => { try { await navigator.clipboard.writeText(quote); toast('Copied'); } catch { toast("Couldn't copy"); } done(); }),
-        bubbleBtn('Dictionary', ICONS.dictionary, () => { done(); lookUpWord(quote); })));
+        dictBtn));
+    selBar = bar;
     document.body.append(bar);
-    const r = sheet.firstChild.querySelector('.pdf-sel')?.getBoundingClientRect(), last = [...sheet.firstChild.querySelectorAll('.pdf-sel')].pop()?.getBoundingClientRect();
-    if (!r) return;
-    const bw = bar.offsetWidth, bh = bar.offsetHeight;
-    bar.style.left = `${Math.max(8, Math.min(innerWidth - bw - 8, (r.left + (last?.right ?? r.right)) / 2 - bw / 2))}px`;
-    bar.style.top = `${r.top - bh - 14 > 70 ? r.top - bh - 14 : Math.min(innerHeight - bh - 8, (last?.bottom ?? r.bottom) + 34)}px`;
-    bar.style.bottom = 'auto'; bar.style.transform = 'none';
+    placeBar();
+    if (dict) toggleDictionary(bar, dictBtn, { tokens: words.slice(a, b + 1).map((wd) => wd.text), place: placeBar });
+  };
+  // Just above the selected words (below them if there's no room), centred on them, kept on screen — as in an EPUB.
+  const placeBar = () => {
+    const bar = selBar;
+    if (!bar?.isConnected || !sel) return;
+    fitDictionary(bar);
+    const boxes = [...(sheets[sel.n - 1]?.firstChild.querySelectorAll('.pdf-sel') || [])];
+    if (!boxes.length) return;
+    const a = boxes[0].getBoundingClientRect(), z = boxes.at(-1).getBoundingClientRect(), area = pages.getBoundingClientRect();
+    const offscreen = z.bottom < area.top || a.top > area.bottom || z.right < area.left || a.left > area.right;
+    bar.style.visibility = offscreen ? 'hidden' : '';
+    if (offscreen) return;
+    const knob = 26, gap = 10, w = bar.offsetWidth, hgt = bar.offsetHeight, vw = document.documentElement.clientWidth;
+    let top = a.top - knob - gap - hgt, below = false;
+    if (top < area.top + 4) { top = z.bottom + knob + gap; below = true; }
+    top = Math.max(area.top + 4, Math.min(top, area.bottom - hgt - 4));
+    const anchorX = Math.abs(a.top - z.top) < 4 ? (a.left + z.right) / 2 : a.left + Math.min(60, a.width / 2);
+    const left = Math.max(8, Math.min(anchorX - w / 2, vw - w - 8));
+    Object.assign(bar.style, { top: `${top}px`, left: `${left}px`, bottom: 'auto', transform: 'none' });
+    bar.classList.toggle('below', below);
+    bar.style.setProperty('--arrow-x', `${Math.max(20, Math.min(anchorX - left, w - 20))}px`);
   };
   let dragging = null;
   const dragTo = async (cx, cy) => {
@@ -4239,10 +4269,13 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     paintSel();
     return true;
   };
+  // A double tap: the word selected, and the dictionary open in its bubble (as in an EPUB).
   const lookUpAt = async (cx, cy) => {
     const i = await wordIndexAt(cx, cy);
     if (i < 0) return;
-    lookUpWord((await wordsOf(at))[i].text);
+    navigator.vibrate?.(8);
+    sel = { n: at, a: i, b: i };
+    paintSel(true);
   };
   pages.addEventListener('scroll', () => { if (sel && pageAt() !== sel.n) clearSel(); }, { passive: true });
   cleanups.push(clearSel);
@@ -4375,7 +4408,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // Zoomed in, moving around the page: the newly shown part is drawn sharp once it settles.
   // (Moving around the page keeps the selection: its bubble follows.)
   let selMove = null;
-  sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (sel) { document.querySelectorAll('.pdf-sel-bar').forEach((el) => el.remove()); clearTimeout(selMove); selMove = setTimeout(paintSel, 150); } }, { passive: true }));
+  sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (sel) { if (selBar) selBar.style.visibility = 'hidden'; clearTimeout(selMove); selMove = setTimeout(() => paintSel(), 150); } }, { passive: true }));
   pages.addEventListener('contextmenu', (e) => e.preventDefault()); // (a long press selects words, not the phone's own menu)
   sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(pages.panTimer); pages.panTimer = setTimeout(() => { sharpen(); updateHint(); }, 150); } }, { passive: true }));
   const onResize = () => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; };
