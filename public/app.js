@@ -6011,7 +6011,7 @@ async function shelfNotesPage(only = null, { go = null } = {}) {
   }));
   const all = books.flatMap((b) => (lib.notes.get(b.id) || []).map((n) => [b, n])).sort(([, x], [, y]) => newestFirst(x, y));
   const opened = await openedShelfBooks(all.map(([b]) => b));
-  const places = await Promise.all(all.map(([b, n]) => placeIn(b, opened.get(b.id), n.chapter, n.page, null, { block: n.start.verse })));
+  const places = await Promise.all(all.map(([b, n]) => placeIn(b, opened.get(b.id), n.chapter, n.page, null, { block: n.start.verse, endBlock: n.end.verse })));
   const sub = h('span');
   let left = all.length;
   const count = () => { sub.textContent = notesCount(left, only ? only.title : tr('Shelf'), !!only); };
@@ -6115,7 +6115,7 @@ async function placeIn(b, book, chapter, printed = null, pageText = null, where 
 // The headings printed above a place in an ebook's chapter: the chapter's (the highest-level heading before it — in a
 // Bible without headings, its short title line, "撒下-2Sa 21") and the subtitle (the nearest heading between that and the
 // place). Looks back through earlier files of the book when this one has none (a chapter split over files).
-async function printedPlace(b, book, chapter, { block = 0, frac = null } = {}) {
+async function printedPlace(b, book, chapter, { block = 0, endBlock = 0, frac = null } = {}) {
   for (let ch = chapter, back = 0; ch >= 0 && back < 6; ch--, back++) {
     const d = await renderedChapter(b, book, ch);
     if (!d) return null;
@@ -6137,7 +6137,18 @@ async function printedPlace(b, book, chapter, { block = 0, frac = null } = {}) {
     const top = Math.min(...heads.map((x) => x.level));
     const c = heads.map((x) => x.level).lastIndexOf(top);
     const sub = heads.slice(c + 1).filter((x) => x.level > top).at(-1);
-    return { main: heads[c].text, sub: sub?.text || null };
+    let main = heads[c].text;
+    // A Bible's verse, as printed at the place ("Psa 55:1 …"; a line in the other language without one: the one above).
+    const REF = /^[^:：\d]{0,12}?(?:\d\s?\p{L}+\.?\s+)?(\d{1,3})\s*[:：]\s*(\d{1,3})(?!\d)/u; // ("Psa 55:1", "2Sa 21:1", "创 1:1")
+    if (ch === chapter && blocks.filter((el) => REF.test(textOf(el).slice(0, 24))).length >= 3) { // (a Bible's chapter: verses printed with their references)
+      const verseAt = (i) => { for (let k = i; k >= 0 && k > i - 12; k--) { const m = REF.exec(textOf(blocks[k]).slice(0, 24)); if (m) return m; } return null; };
+      const v1 = verseAt(upTo - 1), v2 = endBlock ? verseAt(Math.min(endBlock, blocks.length) - 1) : null;
+      if (v1) {
+        const range = v2 && v2[1] === v1[1] && +v2[2] > +v1[2] ? `${v1[2]}–${v2[2]}` : v1[2];
+        main = new RegExp(`\\b${v1[1]}$`).test(main) ? `${main}:${range}` : `${main} ${v1[1]}:${range}`;
+      }
+    }
+    return { main, sub: sub?.text || null };
   }
   return null;
 }
