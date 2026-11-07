@@ -6556,7 +6556,6 @@ function setBars(visible) { document.body.classList.toggle('bars-hidden', !visib
 // The screen being shown (a tab, a conversation, a book, a PDF, the commentary), kept on this phone — so a reload (for
 // a new version, say), or opening the app again, comes back to it.
 function saveScreen() {
-  if (backNav.warming) return; // (the tabs shown for a moment at launch: not where you were)
   try {
     localStorage.setItem('bs.screen', JSON.stringify({ tab: state.tab, notesTab: state.notesTab,
       chat: state.tab === 'chat' && state.chat ? state.chat : null, book: state.tab === 'book' ? lib.current?.id : null,
@@ -6710,32 +6709,11 @@ async function render() {
   return renderFriends();
 }
 
-// On a fresh launch, each tab is shown once, a moment each (Bible → Notes → Shelf → Chat, then back), so the phone has
-// a picture of every one for its back gesture's preview from the very first slide (it can only picture a screen that
-// has been on it). Not on a reload within the session: the pictures are still there.
-async function warmUpTabs() {
-  if (history.state?.app) return; // (not a fresh launch)
-  const frames = (n) => new Promise((r) => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
-  const showTab = async (tab) => {
-    state.tab = tab; backNav.fromPop = true;
-    try { await Promise.race([render(), new Promise((r) => setTimeout(r, 250))]); } catch { /* fine */ } finally { backNav.fromPop = false; }
-    await frames(2);
-  };
-  try { history.replaceState({ app: 1, chain: TAB_ORDER, i: 1 }, ''); } catch { return; }
-  backNav.warming = true;
-  try {
-  await showTab('read');
-  for (let i = 2; i <= TAB_ORDER.length; i++) { pushStep(TAB_ORDER, i); await showTab(TAB_ORDER[i - 1]); }
-  backNav.ahead = TAB_ORDER.slice();
-  await new Promise((r) => { backNav.expect = r; history.go(1 - TAB_ORDER.length); }); // (back to the Bible's step; the rest stay ahead)
-  state.tab = 'read';
-  } finally { backNav.warming = false; }
-}
 function start() {
   loadMine();
   loadBookmarks();
   loadVersions();
-  warmUpTabs().catch(() => {}).then(() => restoreScreen()).then((done) => { if (!done) render(); }).catch(() => render());
+  restoreScreen().then((done) => { if (!done) render(); }).catch(() => render());
   refreshMine().then(() => { if (state.tab === 'read') paint(); });
   Promise.all([refreshFriends(), refreshChats()]).then(updateBadge);
   // Detects revoked sessions and picks up display-name changes made on another device.
