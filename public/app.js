@@ -3996,10 +3996,11 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   let enlarged = false, arriveAt = 'start';
   const ENLARGE = 1.82, OVERLAP = 0.15;
   // How far Enlarge goes: about twice the screen's width (the "2" button), or — on a page of 3 or more columns, with its
-  // own button numbered so — as many screens wide as the page has columns, so each column fills the view.
+  // own button numbered so — half a screen less than the page has columns (2.5 for 3), each column centred with a little room.
   let enlargeBy = 'double';
   const colsOf = (sheet) => { const n = sheet?.dataset.colx ? JSON.parse(sheet.dataset.colx).length : 0; return n > 2 ? n : 0; };
-  const enlargeTimes = (sheet) => (enlargeBy === 'columns' && colsOf(sheet)) || ENLARGE;
+  const colsTimes = (n) => n - 0.5;
+  const enlargeTimes = (sheet) => (enlargeBy === 'columns' && colsOf(sheet) ? colsTimes(colsOf(sheet)) : ENLARGE);
   const enlargeZoom = (sheet) => { const ratio = ratioOf(sheet), fw = Math.min(sheet.clientWidth - 16, (sheet.clientHeight - 16) * ratio); return (enlargeTimes(sheet) * sheet.clientWidth) / fw; };
   // Shade, for a moment, the part of the screen that was also on the screen before (where you left off).
   const markSeen = (sheet, from, to) => {
@@ -4027,7 +4028,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     paint(sizeBtn, dblOn, 2);
     sizeBtn.hidden = colsOn;
     colsBtn.hidden = !n || dblOn;
-    if (n) paint(colsBtn, colsOn, n);
+    if (n) paint(colsBtn, colsOn, colsTimes(n));
     if (!n || zoom > 1) sizeBtn.querySelector('.fp-size-n')?.remove();
   };
   // Make the page shown enlarged, at its first part ('start': top left) or its last ('end': bottom right).
