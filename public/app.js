@@ -4146,11 +4146,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const cmp = (k) => (Math.abs(k[0] - cur[0]) > Math.min(gap * 0.5, 1e9) ? k[0] - cur[0] : Math.abs(k[1] - cur[1]) > 4 ? k[1] - cur[1] : 0);
     let to = -1;
     if (dir > 0) { to = parts.findIndex((p) => cmp(key(p)) > 0); if (to < 0) to = parts.length; } else parts.forEach((p, j) => { if (cmp(key(p)) < 0) to = j; });
-    // Staying in the same column (or row), the view only moves along it — straight down (or across) from where it is,
-    // not over to where that column's parts usually stand; only a move to the next column (or row) lines up with it.
-    let point = parts[to] || null;
-    if (point && Math.abs(key(point)[0] - cur[0]) <= Math.min(gap * 0.5, 1e9)) point = down ? [sheet.scrollLeft, point[1]] : [point[0], sheet.scrollTop];
-    return { parts, to, point };
+    // The view goes exactly to that part, so a view moved with two fingers is put back in line.
+    return { parts, to, point: parts[to] || null };
   };
   // Moving to another part hides the bars and buttons, as turning the page does (a tap in the middle shows them again).
   const hideBarsToMove = () => { if (viewBars(body, false)) { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; } };
