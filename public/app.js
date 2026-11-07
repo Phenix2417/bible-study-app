@@ -5446,7 +5446,13 @@ async function renderBookReader() {
   const titleEl = h('span', { class: 'bar-title lib-title' }, b.title);
   const topBar = h('header', { class: 'b-topbar' },
     barBtn('Back to shelf', ICONS.back, toLibrary), titleEl,
-    barBtn('Book options', ICONS.more, () => bookOptions(b, { onSaved: () => { titleEl.textContent = b.title; runEl.textContent = runEl.textContent.replace(/^[^·]*/, b.title + ' '); }, onDeleted: toLibrary })));
+    // ⋯: only what works while reading (the book's own options — rename, cover, delete — are on the shelf).
+    moreMenu([
+      { id: 'bk-contents', label: 'Contents', icon: ICONS.contents, action: () => showContents() },
+      { id: 'bk-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => showBookNotes() },
+      { id: 'bk-size', label: 'Text size', icon: ICONS.sliders, action: () => { setBars(true); sizePanel.hidden = false; sizeBtn.setAttribute('aria-expanded', 'true'); } },
+      { id: 'bk-goto', label: 'Go to chapter…', icon: ICONS.read, action: () => goToChapter() },
+    ], { lang: false }));
   const toolbar = h('nav', { class: 'b-toolbar', 'aria-label': 'Book' }, barBtn('Contents', ICONS.contents, () => showContents()),
     barBtn('Notes', ICONS.notes, () => showBookNotes()), sizeBtn,
 );
@@ -5514,6 +5520,17 @@ async function renderBookReader() {
     return { chapter, frac, progress: Math.min(1, (chapter + frac) / book.chapters.length) };
   };
   // This book's highlights and notes as a full page, in reading order; a tap goes to the place.
+  // Go to a chapter (a part of the book) by its number.
+  const goToChapter = () => {
+    const input = h('input', { type: 'number', min: 1, max: book.chapters.length, inputmode: 'numeric', value: String(chapter + 1) });
+    const go = (close) => { const n = parseInt(input.value, 10); if (n >= 1) { close(); show(Math.min(n, book.chapters.length) - 1); } };
+    openSheet((close) => [h('h2', {}, 'Go to chapter'),
+      h('label', { class: 'field' }, h('span', {}, `${tr('Chapter')} (1–${book.chapters.length})`), input),
+      h('div', { class: 'sheet-actions' }, h('span', { class: 'spacer' }), h('button', { class: 'text-btn', type: 'button', onclick: close }, 'Cancel'),
+        h('button', { class: 'filled-btn', type: 'button', onclick: () => go(close) }, 'Go'))], { label: 'Go to chapter' });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.querySelector('.sheet .filled-btn')?.click(); });
+    setTimeout(() => { input.focus(); input.select(); }, 50);
+  };
   const showBookNotes = () => {
     document.querySelector('.toc-page')?.remove();
     const notes = (lib.notes.get(b.id) || []).slice()
