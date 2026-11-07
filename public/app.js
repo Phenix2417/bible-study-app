@@ -4151,7 +4151,12 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
       const { parts } = partsOf(sheet);
       let p = where === 'end' ? parts.at(-1) : parts[0];
       if (keep) {
-        if (Array.isArray(where)) { const pg = sheet.firstChild; fx = (pg.offsetLeft + where[0] * pg.offsetWidth) / sheet.scrollWidth; fy = (pg.offsetTop + where[1] * pg.offsetHeight) / sheet.scrollHeight; }
+        if (Array.isArray(where)) {
+          // (the page's place within its own sheet — not within the row of pages: on page 100 that's far to the right)
+          const pr = sheet.firstChild.getBoundingClientRect(), sr = sheet.getBoundingClientRect();
+          const left = pr.left - sr.left - sheet.clientLeft + sheet.scrollLeft, top = pr.top - sr.top - sheet.clientTop + sheet.scrollTop;
+          fx = (left + where[0] * pr.width) / sheet.scrollWidth; fy = (top + where[1] * pr.height) / sheet.scrollHeight;
+        }
         const tx = fx * sheet.scrollWidth - sheet.clientWidth / 2, ty = fy * sheet.scrollHeight - sheet.clientHeight / 2;
         p = parts.reduce((b, q) => (Math.hypot(q[0] - tx, q[1] - ty) < Math.hypot(b[0] - tx, b[1] - ty) ? q : b), parts[0]);
       }
