@@ -6440,8 +6440,55 @@ async function restoreScreen() {
   render();
   return true;
 }
+// The screens gone through (tabs, a conversation, a book…), newest last — for going back with a slide to the right.
+const nav = { stack: [] };
+const screenNow = () => ({ tab: state.tab, notesTab: state.notesTab, chat: state.tab === 'chat' ? state.chat : null,
+  book: state.tab === 'book' ? lib.current : null, verse: state.tab === 'commentary' ? cm.returnVerse : null });
+const screenKey = (r) => JSON.stringify([r.tab, r.chat?.id ?? null, r.book?.id ?? null, r.tab === 'notes' ? r.notesTab : null]);
+function noteScreen() {
+  const cur = screenNow(), top = nav.stack.at(-1);
+  if (top && screenKey(top) === screenKey(cur)) { nav.stack[nav.stack.length - 1] = cur; return; }
+  nav.stack.push(cur);
+  if (nav.stack.length > 40) nav.stack.shift();
+}
+// Back to the screen before this one, if there is one (says whether it went).
+function backScreen() {
+  if (nav.stack.length < 2) return false;
+  nav.stack.pop();
+  const prev = nav.stack.at(-1);
+  if (prev.notesTab) state.notesTab = prev.notesTab;
+  if (prev.tab === 'chat' && prev.chat) state.chat = prev.chat;
+  if (prev.tab === 'book' && prev.book) lib.current = prev.book;
+  if (prev.tab !== 'chat') clearInterval(chatPoll);
+  if (prev.tab === 'commentary') { openCommentaryPage(prev.verse || null); return true; }
+  clearSelection();
+  state.tab = prev.tab;
+  render();
+  return true;
+}
+// A slide to the right goes back — anywhere but on the pages read by turning (the Bible, a book, a PDF, the commentary,
+// where it turns the page), over a sheet or menu, or on something that itself scrolls sideways.
+{
+  let start = null;
+  const scrollsSideways = (el) => { for (let n = el; n && n !== document.body; n = n.parentElement) { if (n.scrollWidth > n.clientWidth + 2 && /(auto|scroll)/.test(getComputedStyle(n).overflowX)) return true; } return false; };
+  document.addEventListener('touchstart', (e) => {
+    start = null;
+    if (e.touches.length !== 1 || !state.auth || ['read', 'book', 'commentary'].includes(state.tab)) return;
+    if (document.querySelector('.file-preview, .scrim, .more-menu, .msg-pop, .toc-page, .sel-toolbar') || state.selection) return;
+    if (e.target.closest?.('input, textarea, [contenteditable], .handle') || scrollsSideways(e.target)) return;
+    const t = e.touches[0]; start = { x: t.clientX, y: t.clientY, time: Date.now() };
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (!start) return;
+    const t = e.changedTouches[0], dx = t.clientX - start.x, dy = t.clientY - start.y;
+    const ok = dx > 80 && Math.abs(dy) < dx * 0.5 && Date.now() - start.time < 700;
+    start = null;
+    if (ok) backScreen();
+  }, { passive: true });
+}
 async function render() {
   saveScreen();
+  noteScreen();
   if (state.tab !== 'read') setBars(true);
   document.body.classList.toggle('book-mode', state.tab === 'book'); // the book reader is full screen
   buildNav();
