@@ -5484,7 +5484,9 @@ async function renderFriends() {
     const q = search.value.trim().toLowerCase();
     const rows = c.chats.filter((x) => (filter === 'all' || x.kind === filter) && (!q || x.name.toLowerCase().includes(q) || x.user?.username.toLowerCase().includes(q)));
     for (const x of rows) {
-      const last = x.last?.deleted ? tr('This message was deleted') : x.last ? `${x.kind === 'group' && x.last.from ? `${dn(x.last.from)}：` : x.last.mine ? (LANG === 'zh' ? '我：' : 'You: ') : ''}${x.last.verse ? `${tr(x.last.verse.kind === 'note' ? 'Shared a note' : 'Shared')} ${verseRef(x.last.verse)}${x.last.body.trim() ? `：${x.last.body}` : ''}` : x.last.file ? `${fileLabel(x.last.file)}${x.last.body.trim() ? ` ${x.last.body}` : ''}` : x.last.body}` : '';
+      // (A quote's or a forward's own line isn't shown: only the words.)
+      const said = x.last ? splitQuote(x.last.body).rest.trim() : '';
+      const last = x.last?.deleted ? tr('This message was deleted') : x.last ? `${x.kind === 'group' && x.last.from ? `${dn(x.last.from)}：` : x.last.mine ? (LANG === 'zh' ? '我：' : 'You: ') : ''}${x.last.verse ? `${tr(x.last.verse.kind === 'note' ? 'Shared a note' : 'Shared')} ${verseRef(x.last.verse)}${said ? `：${said}` : ''}` : x.last.file ? `${fileLabel(x.last.file)}${said ? ` ${said}` : ''}` : said}` : '';
       kids.push(h('button', { class: 'chat-row', type: 'button', onclick: () => openChatPage(x) },
         x.kind === 'group' ? avatar(null, x.name) : avatar(x.user),
         h('div', { class: 'chat-main' },
@@ -6046,44 +6048,27 @@ async function openedShelfBooks(list) {
 // instead. Without contents: a PDF's page; an ebook's chapter heading as printed, else "Chapter n".
 // where (an ebook): { block } (a note's paragraph) or { frac } (a bookmark's place down the chapter).
 async function placeIn(b, book, chapter, printed = null, pageText = null, where = {}) {
-  const pdf = b.format === 'pdf', page = pdf ? pageText || pageLabel(printed || chapter + 1) : null;
-  if (!pdf) {
-    // An ebook: only what's printed — the chapter's heading and the subtitle above the place, not its contents' names.
-    const seen = await printedPlace(b, book, chapter, where);
-    if (seen) return seen;
-  } else {
-    // A PDF: only what's printed too — the headings (the larger type) above the place, and the page as printed.
-    const seen = await pdfPrintedPlace(b, chapter, where.block ?? null).catch(() => null);
-    return seen ? { main: seen.main, sub: [seen.sub, page].filter(Boolean).join(' · ') } : { main: page };
-  }
+  if (b.format === 'pdf') return { main: pageText || pageLabel(printed || chapter + 1) }; // A PDF: only its page number, as printed.
+  // An ebook: only what's printed — the chapter's heading and the subtitle above the place, not its contents' names.
+  const seen = await printedPlace(b, book, chapter, where);
+  if (seen) return seen;
+  // (Nothing printed: the book's contents, the chapter's level as printed and the sections under it, without numbers.)
   const toc = book?.toc || [];
   let at = -1;
   toc.forEach((t, k) => { if (t.chapter <= chapter) at = k; });
-  if (at < 0) {
-    if (pdf) return { main: page };
-    return { main: book?.chapterTitle?.(chapter) || await printedHeading(b, book, { chapter, anchor: '', label: '' }) || chapterLabel(chapter) };
-  }
+  if (at < 0) return { main: book?.chapterTitle?.(chapter) || await printedHeading(b, book, { chapter, anchor: '', label: '' }) || chapterLabel(chapter) };
   let path = [toc[at]];
   for (let k = at - 1; k >= 0 && path[0].depth > 0; k--) if (toc[k].depth < path[0].depth) path.unshift(toc[k]);
   if (path.length > 1) path = path.filter((t) => !WRAPPER.test(t.label.trim()));
   // A Bible's chapter ("撒下-2Sa 21" under "撒母耳记下 (2Samuel)", under "旧约"): just the book's full name and the chapter.
   const labels = path.map((t) => t.label);
   const last = /^(.*?)[\s.:：-]*(\d{1,3})$/u.exec(labels.at(-1) || '');
-  if (!pdf && labels.length > 1 && last && shortFor(last[1], labels.at(-2))) return { main: `${withoutNumbers(labels.at(-2))} ${last[2]}`, sub: null };
-  // No numbers but the printed page (a PDF) and the chapter's (an ebook's heading, as printed: "Chapter 2 The Beginning").
-  let names;
-  if (pdf) names = labels.map(withoutNumbers);
-  else {
-    // The chapter is the level printed as one ("Chapter 2 …", "第 2 章 …"), which may sit under a part ("Part 1:
-    // Introduction", left out); without one, the top level. Under it, the sections, without numbers.
-    const printed = await Promise.all(path.map(async (t) => await printedHeading(b, book, t) || t.label));
-    const CHAPTER = /\bchapter\s+[\divxlc]+\b|第\s*[\d一二三四五六七八九十百千零〇两]+\s*章/i;
-    let c = printed.length - 1;
-    while (c > 0 && !CHAPTER.test(printed[c])) c--;
-    names = [printed[c], ...labels.slice(c + 1).map(withoutNumbers)];
-  }
-  const sub = [names.slice(1).join(' › '), page].filter(Boolean).join(' · ');
-  return { main: names[0], sub: sub || null };
+  if (labels.length > 1 && last && shortFor(last[1], labels.at(-2))) return { main: `${withoutNumbers(labels.at(-2))} ${last[2]}`, sub: null };
+  const heads = await Promise.all(path.map(async (t) => await printedHeading(b, book, t) || t.label));
+  const CHAPTER = /\bchapter\s+[\divxlc]+\b|第\s*[\d一二三四五六七八九十百千零〇两]+\s*章/i;
+  let c = heads.length - 1;
+  while (c > 0 && !CHAPTER.test(heads[c])) c--;
+  return { main: heads[c], sub: labels.slice(c + 1).map(withoutNumbers).join(' › ') || null };
 }
 // The headings printed above a place in an ebook's chapter: the chapter's (the highest-level heading before it — in a
 // Bible without headings, its short title line, "撒下-2Sa 21") and the subtitle (the nearest heading between that and the
@@ -6103,14 +6088,20 @@ async function printedPlace(b, book, chapter, { block = 0, endBlock = 0, frac = 
       const tag = /^H([1-6])$/.exec(el.tagName);
       const allLink = el.querySelector('a, .bk-link') && [...el.querySelectorAll('a, .bk-link')].map(textOf).join('') === text;
       if (tag) heads.push({ text, level: +tag[1] });
-      // A short title line before the text begins (not a link, not a sentence): a heading in all but name.
-      else if ((firstLong < 0 || i < firstLong) && text.length <= 60 && !allLink && !/[.。!?！？”"]$/.test(text)) heads.push({ text, level: 1 });
+      // A short title line before the text begins (not a link, not a sentence, not one leading into what follows —
+      // "Imagine the following scenario:"): a heading in all but name.
+      else if ((firstLong < 0 || i < firstLong) && text.length <= 60 && !allLink && !/[.。!?！？”":：]$/.test(text)) heads.push({ text, level: 0, lead: true });
     });
-    if (!heads.length) continue;
-    const top = Math.min(...heads.map((x) => x.level));
-    const c = heads.map((x) => x.level).lastIndexOf(top);
-    const sub = heads.slice(c + 1).filter((x) => x.level > top).at(-1);
-    let main = heads[c].text;
+    // Title lines count above the headings only at the top, before the first heading; after one, they don't.
+    const firstHead = heads.findIndex((x) => !x.lead);
+    const cand = firstHead < 0 ? heads : heads.filter((x, k) => !x.lead || k < firstHead);
+    if (!cand.length) continue;
+    const top = Math.min(...cand.map((x) => x.level));
+    // The chapter: a title line's first (the chapter's own title, above its subtitle); a heading's last of its level
+    // (this chapter's, in a file that holds more than one). The subtitle: the nearest heading under it before the place.
+    const c = top === 0 ? cand.findIndex((x) => x.level === 0) : cand.map((x) => x.level).lastIndexOf(top);
+    const sub = cand.slice(c + 1).filter((x) => x.level > top || x.level === 0).at(-1);
+    let main = cand[c].text;
     // A Bible's verse, as printed at the place ("Psa 55:1 …"; a line in the other language without one: the one above).
     const REF = /^[^:：\d]{0,12}?(?:\d\s?\p{L}+\.?\s+)?(\d{1,3})\s*[:：]\s*(\d{1,3})(?!\d)/u; // ("Psa 55:1", "2Sa 21:1", "创 1:1")
     if (ch === chapter && blocks.filter((el) => REF.test(textOf(el).slice(0, 24))).length >= 3) { // (a Bible's chapter: verses printed with their references)
@@ -6133,103 +6124,6 @@ async function renderedChapter(b, book, ch) {
   const key = `${b.id}:${ch}`;
   if (!chapterPages.has(key)) chapterPages.set(key, book.render(ch).then((f) => { const d = document.createElement('div'); d.append(f); return d; }).catch(() => null));
   return chapterPages.get(key);
-}
-// A PDF page's lines of text, top to bottom, each with its type size; and which line a word (by its number in the page's
-// words, counted as the reader counts them) is on. Kept while the app is open.
-const pdfDocs = new Map(), pdfLines = new Map();
-async function pdfPageLines(b, n) {
-  const key = `${b.id}:${n}`;
-  if (!pdfLines.has(key)) pdfLines.set(key, (async () => {
-    if (!pdfDocs.has(b.id)) pdfDocs.set(b.id, openShelfPdf(b));
-    const doc = await pdfDocs.get(b.id);
-    if (n < 1 || n > doc.numPages) return null;
-    const page = await doc.getPage(n), vp = page.getViewport({ scale: 1 }), tc = await page.getTextContent(), { Util } = await loadPdfjs();
-    const lines = [], tabs = [];
-    let words = 0;
-    for (const it of tc.items) {
-      const str = it.str || '';
-      if (!str.trim()) continue;
-      const m = Util.transform(vp.transform, it.transform), size = Math.hypot(m[2], m[3]) || 10;
-      if (Math.abs(m[1]) > Math.abs(m[0])) { // turned text (as the reader skips it): a section's tab on the page's edge
-        const t = tabs.find((x) => Math.abs(x.x - m[4]) < size);
-        if (t) t.text += str; else tabs.push({ x: m[4], text: str, size });
-        continue;
-      }
-      const count = (str.match(/[぀-ヿ㐀-鿿豈-﫿]|[\p{L}\p{N}'’-]+/gu) || []).length;
-      const y = m[5], x0 = m[4], x1 = m[4] + (it.width || 0) * (Math.hypot(m[0], m[1]) / (Math.hypot(it.transform[0], it.transform[1]) || 1));
-      // (Same height and close beside it: the same line. Text across a gap is another column's.)
-      // (A caption beside a big title isn't part of it: much the same size, and close.)
-      const near = (l) => { const k = Math.min(size, l.size); return Math.abs(l.size - size) <= Math.max(size, l.size) * 0.3 && x0 <= l.x1 + k * 1.5 && x1 >= l.x0 - k * 1.5; };
-      let line = lines.find((l) => Math.abs(l.y - y) < Math.min(size, l.size) * 0.5 && near(l));
-      if (!line) lines.push(line = { y, size, text: '', first: words, chars: 0, x0, x1, font: it.fontName });
-      line.x0 = Math.min(line.x0, x0); line.x1 = Math.max(line.x1, x1);
-      line.text += (line.text && !/\s$/.test(line.text) && !/^\s/.test(str) ? ' ' : '') + str;
-      line.size = Math.max(line.size, size); line.chars += str.length;
-      words += count;
-    }
-    lines.sort((x, y) => x.y - y.y);
-    for (const l of lines) l.text = l.text.replace(/\s+/g, ' ').trim();
-    // The body's type size: the size most of the page's letters are in.
-    const bySize = new Map();
-    for (const l of lines) bySize.set(Math.round(l.size), (bySize.get(Math.round(l.size)) || 0) + l.chars);
-    const body = [...bySize].sort((x, y) => y[1] - x[1])[0]?.[0] || 10;
-    const w = vp.width;
-    const tab = tabs.map((t) => ({ ...t, text: t.text.replace(/\s+/g, ' ').trim() }))
-      .find((t) => t.text && t.text.length <= 40 && !/^[\divxlc\s.·-]+$/i.test(t.text) && (t.x < w * 0.15 || t.x > w * 0.85)) || null;
-    return { lines, body, tab: tab?.text || null };
-  })().catch(() => null));
-  return pdfLines.get(key);
-}
-// The headings printed above a place in a PDF (lines in type well larger than the page's text): the largest before it
-// (on its page, or the last pages before) and the nearest smaller one after that. A page number alone isn't a heading.
-async function pdfPrintedPlace(b, chapter, word = null) {
-  // This page and up to seven before it; the text's usual size measured over all of them (a page of pictures whose only
-  // text is its heading still shows that as a heading).
-  const pages = [];
-  for (let n = chapter + 1; n >= 1 && pages.length < 8; n--) pages.push({ n, p: await pdfPageLines(b, n) });
-  // (Near the start of the book, the next pages help measure it too.)
-  const more = [];
-  for (let n = chapter + 2; pages.length + more.length < 6 && more.length < 4; n++) { const p = await pdfPageLines(b, n); if (!p) break; more.push({ n, p }); }
-  const bySize = new Map();
-  for (const { p } of [...pages, ...more]) for (const l of p?.lines || []) bySize.set(Math.round(l.size), (bySize.get(Math.round(l.size)) || 0) + l.chars);
-  const body = [...bySize].sort((x, y) => y[1] - x[1])[0]?.[0];
-  if (!body) return null;
-  // Every heading before the place, in reading order: the largest is the chapter's (the last of that size), and the
-  // nearest smaller one after it the subtitle (a section printed on a later page than the chapter's title).
-  const across = (a, b) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0;
-  // A big line with a line of the same size just above or below it is a paragraph (an intro in larger type), not a heading.
-  const inParagraph = (l, all) => all.some((o) => o !== l && Math.abs(o.size - l.size) <= l.size * 0.1 && Math.abs(o.y - l.y) < l.size * 1.8 && across(o, l));
-  const heads = [];
-  let noteLine = null, notePage = null;
-  for (const [i, { p }] of [...pages.entries()].reverse()) {
-    if (!p) continue;
-    let lines = p.lines;
-    if (i === 0) {
-      notePage = p;
-      noteLine = word != null ? lines.filter((l) => l.first <= word).sort((x, y) => y.first - x.first)[0] || null : null;
-      if (noteLine) lines = lines.filter((l) => l.y <= noteLine.y);
-    }
-    heads.push(...lines.filter((l) => l.size >= body * 1.25 && l.text.length <= 100 && !/^[\divxlc\s.·-]+$/i.test(l.text) && !inParagraph(l, p.lines)));
-  }
-  if (!heads.length) { const tab = pages.find(({ p }) => p?.tab)?.p.tab; return tab ? { main: tab, sub: null } : null; }
-  const sizes = heads.map((l) => Math.round(l.size)), top = Math.max(...sizes), c = sizes.lastIndexOf(top);
-  // The subtitle: the short heading line just above the note's paragraph, in its column ("The far side of the Moon"
-  // over "In January 1959 …"); else a smaller heading after the chapter's.
-  let sub = null;
-  if (noteLine && notePage) {
-    const col = notePage.lines.filter((l) => across(l, noteLine) && l.y <= noteLine.y && l !== heads[c]).sort((x, y) => y.y - x.y);
-    for (let k = 0; k < col.length - 1 && k < 40; k++) {
-      const l = col[k + 1], below = col[k];
-      if (below.y - l.y > Math.max(l.size, below.size) * 3) break; // (a gap: the column ends)
-      // (Set apart from the paragraph under it: its own type — bold, say — not a wrapped line of the paragraph.)
-      if (l.text.length <= 60 && l.font !== below.font && l.size >= below.size * 0.95 && !/[.,;:!?。，；：”"’)]$/.test(l.text) && /^[\p{Lu}\p{Lo}\d“"‘(]/u.test(below.text)) { sub = l; break; }
-    }
-  }
-  sub ||= heads.slice(c + 1).filter((l) => Math.round(l.size) < top).at(-1) || null;
-  // A section's tab printed sideways on the page's edge ("LIFTOFF!") is the chapter; the page's title, its subtitle.
-  const tab = pages.find(({ p }) => p?.tab)?.p.tab;
-  if (tab) return { main: tab, sub: heads[c].text !== tab ? heads[c].text : null };
-  return { main: heads[c].text, sub: sub && sub.text !== heads[c].text ? sub.text : null };
 }
 // Is short a short form of full ("撒下-2Sa" of "撒母耳记下 (2Samuel)", "Gen" of "Genesis")? Its letters and digits, in order, in full's.
 function shortFor(short, full) {
