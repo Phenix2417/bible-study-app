@@ -4581,7 +4581,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // anywhere else, the bars and buttons shown or hidden.
   function tapLater(x, y, wait) {
     clearTimeout(tapTimer);
-    tapTimer = setTimeout(async () => { const n = await noteAt(x, y); if (n) noteEditor(n); else (tapAction(x, y) || toggleChrome)(); }, wait);
+    tapTimer = setTimeout(async () => { const n = await noteAt(x, y); if (n) noteViewer(n); else (tapAction(x, y) || toggleChrome)(); }, wait); // (a highlight: its note, as everywhere)
   }
   // A mouse: click a side to turn; double-click zooms. Keys: ← → turn the page.
   pages.addEventListener('click', (e) => {
