@@ -3953,7 +3953,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     pg.prepend(canvas);
     if (!sheet.dataset.crop) { sheet.dataset.crop = JSON.stringify(findCrop(canvas)); if (trim) fit(sheet); }
     paintMarks(sheet).catch(() => {});
-    if (!sheet.dataset.cols) textColumns(p).then((c) => { sheet.dataset.cols = c ? '1' : '0'; }).catch(() => { sheet.dataset.cols = '0'; });
+    if (!sheet.dataset.cols) textColumns(p).then((c) => { sheet.dataset.cols = c ? '1' : '0'; if (c) sheet.dataset.colx = JSON.stringify(c); }).catch(() => { sheet.dataset.cols = '0'; });
     placeCrop(sheet);
   };
   const io = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) draw(e.target).catch(() => {}); }, { root: pages, rootMargin: '0px 100%' });
@@ -4018,7 +4018,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     zoom = enlargeZoom(sheet); fit(sheet); sheet.classList.add('zoomed');
     pages.querySelectorAll('.fp-detail').forEach((c) => c.remove());
     requestAnimationFrame(() => {
-      sheet.scrollLeft = where === 'end' ? sheet.scrollWidth : 0; sheet.scrollTop = where === 'end' ? sheet.scrollHeight : 0;
+      const { parts } = partsOf(sheet), p = where === 'end' ? parts.at(-1) : parts[0]; // (its first part, or its last)
+      sheet.scrollLeft = p[0]; sheet.scrollTop = p[1];
       showSize(); sharpen();
     });
   };
@@ -4037,14 +4038,32 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // Enlarged, a tap moves a part at a time in the page's reading order (forward at the right or bottom, back at the
   // left or top): across then down — or, for a page in small columns, down each side first; past the last part it goes
   // to the next page (its top left), and back from the first, to the page before (its bottom right).
+  // An enlarged page's parts: where the view stands across (xs) and down (ys), and all of them in reading order.
+  // Across, a page in small columns has one stop per column, each column in the middle of the view; others, its two sides.
+  const partsOf = (sheet) => {
+    const maxX = Math.max(0, sheet.scrollWidth - sheet.clientWidth), maxY = Math.max(0, sheet.scrollHeight - sheet.clientHeight);
+    const band = Math.max(1, sheet.clientHeight * (1 - OVERLAP));
+    let xs = maxX > 4 ? [0, maxX] : [0];
+    const cols = sheet.dataset.cols === '1', colx = cols && sheet.dataset.colx ? JSON.parse(sheet.dataset.colx) : null;
+    if (colx && maxX > 4) {
+      const pg = sheet.firstChild, pr = pg.getBoundingClientRect(), sr = sheet.getBoundingClientRect(), [cl, , cr] = cropOf(sheet);
+      const left = pr.left - sr.left - sheet.clientLeft + sheet.scrollLeft;
+      xs = [];
+      for (const [a, b] of colx) {
+        const mid = left + pr.width * (((a + b) / 2 - cl) / (cr - cl));
+        const x = Math.round(Math.max(0, Math.min(maxX, mid - sheet.clientWidth / 2)));
+        if (!xs.length || x - xs[xs.length - 1] > 4) xs.push(x);
+      }
+    }
+    const ys = []; for (let y = 0; y < maxY - 4; y += band) ys.push(Math.round(y)); ys.push(maxY);
+    // The page's own reading order: down each column first for a page in small columns, else across, then down.
+    const parts = cols ? xs.flatMap((x) => ys.map((y) => [x, y])) : ys.flatMap((y) => xs.map((x) => [x, y]));
+    return { xs, ys, parts };
+  };
+  const nearest = (list, v) => list.reduce((b, x, i) => (Math.abs(x - v) < Math.abs(list[b] - v) ? i : b), 0);
   const step = (dir) => {
     const sheet = sheets[at - 1];
-    const maxX = sheet.scrollWidth - sheet.clientWidth, maxY = sheet.scrollHeight - sheet.clientHeight;
-    const band = Math.max(1, sheet.clientHeight * (1 - OVERLAP));
-    const xs = maxX > 4 ? [0, maxX] : [0];
-    const ys = []; for (let y = 0; y < maxY - 4; y += band) ys.push(Math.round(y)); ys.push(Math.max(0, maxY));
-    // The page's own reading order: down each side first for a page in small columns, else across, then down.
-    const parts = sheet.dataset.cols === '1' ? xs.flatMap((x) => ys.map((y) => [x, y])) : ys.flatMap((y) => xs.map((x) => [x, y]));
+    const { parts } = partsOf(sheet);
     const here = parts.reduce((best, p, i) => (Math.hypot(p[0] - sheet.scrollLeft, p[1] - sheet.scrollTop) < Math.hypot(parts[best][0] - sheet.scrollLeft, parts[best][1] - sheet.scrollTop) ? i : best), 0);
     const to = here + dir;
     if (to < 0 || to >= parts.length) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); return; }
@@ -4061,8 +4080,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const sheet = sheets[at - 1];
     if (!sheet || zoom <= 1) { nextHint.hidden = true; return; }
     const cols = sheet.dataset.cols === '1';
-    const maxX = sheet.scrollWidth - sheet.clientWidth, maxY = sheet.scrollHeight - sheet.clientHeight;
-    const last = sheet.scrollLeft > maxX - 4 && sheet.scrollTop > maxY - 4;
+    const end = partsOf(sheet).parts.at(-1);
+    const last = Math.abs(sheet.scrollLeft - end[0]) < 4 && Math.abs(sheet.scrollTop - end[1]) < 4;
     nextHint.dataset.edge = cols ? 'bottom' : 'right';
     nextHint.replaceChildren(svg(cols ? ICONS.chevronDown : ICONS.chevronRight));
     nextHint.hidden = last && at >= doc.numPages; // (the end of the book: nothing further)
@@ -4226,13 +4245,15 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // (going back) or its last (going on) does it change the page, as any tap there does.
   const nudge = (axis, dir) => {
     const sheet = sheets[at - 1];
-    const maxX = sheet.scrollWidth - sheet.clientWidth, maxY = sheet.scrollHeight - sheet.clientHeight, band = Math.max(1, sheet.clientHeight * (1 - OVERLAP));
+    const { xs, ys, parts } = partsOf(sheet);
     let x = sheet.scrollLeft, y = sheet.scrollTop;
-    if (axis === 'x') x = dir > 0 ? maxX : 0;
-    else { const ys = []; for (let yy = 0; yy < maxY - 4; yy += band) ys.push(Math.round(yy)); ys.push(Math.max(0, maxY)); const row = ys.reduce((b, yy, i) => (Math.abs(yy - y) < Math.abs(ys[b] - y) ? i : b), 0); y = ys[Math.max(0, Math.min(ys.length - 1, row + dir))]; }
+    // (Across: to the next column's stop, or the other side; down: a band.)
+    if (axis === 'x') x = xs[Math.max(0, Math.min(xs.length - 1, nearest(xs, x) + dir))];
+    else y = ys[Math.max(0, Math.min(ys.length - 1, nearest(ys, y) + dir))];
     if (Math.abs(x - sheet.scrollLeft) < 2 && Math.abs(y - sheet.scrollTop) < 2) {
-      // At the edge already. From the page's first part (top left) back, or its last (bottom right) forward, the page changes.
-      const atFirst = sheet.scrollLeft < 2 && sheet.scrollTop < 2, atLast = sheet.scrollLeft > maxX - 2 && sheet.scrollTop > maxY - 2;
+      // At the edge already. From the page's first part back, or its last forward, the page changes.
+      const isAt = (p) => Math.abs(sheet.scrollLeft - p[0]) < 4 && Math.abs(sheet.scrollTop - p[1]) < 4;
+      const atFirst = isAt(parts[0]), atLast = isAt(parts.at(-1));
       if ((dir < 0 && atFirst) || (dir > 0 && atLast)) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); }
       return;
     }
@@ -4400,7 +4421,13 @@ async function textColumns(page) {
   for (const l of narrow.sort((p, q) => p.x - q.x)) { const c = starts.find((t) => Math.abs(t.x - l.x) < W * 0.03); if (c) c.n++; else starts.push({ x: l.x, n: 1 }); }
   const cols = [];
   for (const x of starts.filter((t) => t.n >= 4).map((t) => t.x / W).sort((p, q) => p - q)) if (!cols.length || x - cols[cols.length - 1] > 0.15) cols.push(x);
-  return cols.length >= 2 ? cols : null;
+  if (cols.length < 2) return null;
+  // Each column's span (left and right, as shares of the page's width): from where its lines start to where the longest ends.
+  return cols.map((x0, i) => {
+    const next = cols[i + 1] ?? Infinity;
+    const ends = narrow.filter((l) => l.x / W >= x0 - 0.03 && l.x / W < next - 0.03).map((l) => (l.x + l.w) / W);
+    return [x0, Math.min(next, Math.max(x0 + 0.05, ...ends))];
+  });
 }
 // A PDF's pages as printed, full screen, from a given page. menu: a button for the top bar; onClose: when it's closed.
 function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, onClose = null, view = {}, onReady = null } = {}) {
