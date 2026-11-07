@@ -4025,45 +4025,22 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (enlarged) enlargeHere(arriveAt); else showSize();
     arriveAt = 'start';
   };
-  // Enlarged, a tap near a side moves a part at a time, as a page is read: left half, right half, then down a band;
-  // past the last part it goes to the next page (its top left), and back from the first, to the page before (its bottom right).
+  // Enlarged, a tap moves a part at a time in the page's reading order (forward at the right or bottom, back at the
+  // left or top): across then down — or, for a page in small columns, down each side first; past the last part it goes
+  // to the next page (its top left), and back from the first, to the page before (its bottom right).
   const step = (dir) => {
     const sheet = sheets[at - 1];
     const maxX = sheet.scrollWidth - sheet.clientWidth, maxY = sheet.scrollHeight - sheet.clientHeight;
     const band = Math.max(1, sheet.clientHeight * (1 - OVERLAP));
     const xs = maxX > 4 ? [0, maxX] : [0];
     const ys = []; for (let y = 0; y < maxY - 4; y += band) ys.push(Math.round(y)); ys.push(Math.max(0, maxY));
-    const parts = ys.flatMap((y) => xs.map((x) => [x, y]));
+    // The page's own reading order: down each side first for a page in small columns, else across, then down.
+    const parts = sheet.dataset.cols === '1' ? xs.flatMap((x) => ys.map((y) => [x, y])) : ys.flatMap((y) => xs.map((x) => [x, y]));
     const here = parts.reduce((best, p, i) => (Math.hypot(p[0] - sheet.scrollLeft, p[1] - sheet.scrollTop) < Math.hypot(parts[best][0] - sheet.scrollLeft, parts[best][1] - sheet.scrollTop) ? i : best), 0);
     const to = here + dir;
     if (to < 0 || to >= parts.length) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); return; }
     markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], parts[to]);
     sheet.scrollTo({ left: parts[to][0], top: parts[to][1], behavior: 'smooth' });
-  };
-  // Enlarged, a tap near the bottom moves down a band (the same side of the page), near the top up one; past the
-  // bottom it goes to the next page's first part, and above the top to the page before's last part.
-  // A page set in small columns of text is read down each side first: top left, bottom left, top right, bottom right,
-  // then the next page's top left (and the other way going up).
-  const stepDown = (dir) => {
-    const sheet = sheets[at - 1];
-    const maxX = sheet.scrollWidth - sheet.clientWidth, maxY = sheet.scrollHeight - sheet.clientHeight, band = Math.max(1, sheet.clientHeight * (1 - OVERLAP));
-    const ys = []; for (let y = 0; y < maxY - 4; y += band) ys.push(Math.round(y)); ys.push(Math.max(0, maxY));
-    if (sheet.dataset.cols === '1') {
-      const xs = maxX > 4 ? [0, maxX] : [0], parts = xs.flatMap((x) => ys.map((y) => [x, y]));
-      const here = parts.reduce((best, p, i) => (Math.hypot(p[0] - sheet.scrollLeft, p[1] - sheet.scrollTop) < Math.hypot(parts[best][0] - sheet.scrollLeft, parts[best][1] - sheet.scrollTop) ? i : best), 0);
-      const to = here + dir;
-      if (to < 0 || to >= parts.length) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); return; }
-      markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], parts[to]);
-      sheet.scrollTo({ left: parts[to][0], top: parts[to][1], behavior: 'smooth' });
-      return;
-    }
-    const row = ys.reduce((best, y, i) => (Math.abs(y - sheet.scrollTop) < Math.abs(ys[best] - sheet.scrollTop) ? i : best), 0);
-    const to = row + dir;
-    // At the bottom (or top) already: on to the next (or previous) part in reading order — the page only changes from
-    // its last part (bottom right) or first (top left).
-    if (to < 0 || to >= ys.length) { step(dir); return; }
-    markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], [sheet.scrollLeft, ys[to]]);
-    sheet.scrollTo({ left: sheet.scrollLeft, top: ys[to], behavior: 'smooth' });
   };
   // Where a tap is: near a side (it moves across), else near the top or bottom (it moves down or up), else neither.
   const tapAction = (x, y) => {
@@ -4071,7 +4048,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (side) return () => (zoom > 1 ? step(side) : turn(side));
     const r = pages.getBoundingClientRect(), zone = Math.min(r.height * 0.18, 120);
     const v = y > r.bottom - zone ? 1 : y < r.top + zone ? -1 : 0;
-    if (v && zoom > 1) return () => stepDown(v); // (not enlarged, a tap at the top or bottom does nothing)
+    // Enlarged, a tap at the bottom goes on (and at the top back) in the page's reading order, as at the right (left).
+    if (v && zoom > 1) return () => step(v); // (not enlarged, a tap at the top or bottom does nothing)
     return null;
   };
   let settle = null;
@@ -4114,7 +4092,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const onKey = (e) => {
     const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
     const v = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-    if (d) (zoom > 1 ? step(d) : turn(d)); else if (v && zoom > 1) { e.preventDefault(); stepDown(v); }
+    if (d) (zoom > 1 ? step(d) : turn(d)); else if (v && zoom > 1) { e.preventDefault(); step(v); }
   };
   document.addEventListener('keydown', onKey); cleanups.push(() => document.removeEventListener('keydown', onKey));
   // Zoomed in, moving around the page: the newly shown part is drawn sharp once it settles.
