@@ -4487,7 +4487,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     paintSel();
     return true;
   };
-  const doubleTap = (x, y) => { const side = sideOfTap(pages, x); if (side) { clearSel(); turn(side); } else zoomAt(x, y); };
+  // A double tap right at an edge (a narrow strip, so zooming has the rest) turns the page; anywhere else it zooms.
+  const edgeOf = (x) => { const r = pages.getBoundingClientRect(), strip = Math.max(28, r.width * 0.08); return x < r.left + strip ? -1 : x > r.right - strip ? 1 : 0; };
+  const doubleTap = (x, y) => { const side = edgeOf(x); if (side) { clearSel(); turn(side); } else zoomAt(x, y); };
   // A double tap goes through the sizes: the whole page → 2× (its first part) → 2.5× (the part nearest the one in view) → the whole page.
   const zoomAt = (cx, cy) => {
     clearSel();
@@ -5937,7 +5939,7 @@ const GESTURES = {
   ],
   pdf: [
     ['Tap near a side', 'Next or previous page (enlarged: the next or previous part)'],
-    ['Double tap near a side', 'Straight to the next or previous page'],
+    ['Double tap right at an edge', 'Straight to the next or previous page'],
     ['Double tap elsewhere', 'Zoom: whole page, 2×, 2.5×'],
     ['Tap in the middle', 'Show or hide the bars and buttons'],
     ['One finger (enlarged)', 'Move the page'],
