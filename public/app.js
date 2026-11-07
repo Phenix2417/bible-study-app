@@ -4112,9 +4112,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (zoom <= 1) return 'double';
     return choosing && enlargeBy !== 'wider' ? 'wider' : 'shrink';
   };
-  // Reading order: a page's own choice, else the last one made in this book, else across.
+  // Reading order: across (left to right, then down), unless chosen otherwise for a page with its button.
   const flows = { ...(opts.flows || {}) };
-  const downOf = (sheet) => (flows[sheet?.dataset.n] || flows.default) === 'down';
+  const downOf = (sheet) => flows[sheet?.dataset.n] === 'down';
   const enlargeTimes = () => (enlargeBy === 'wider' ? WIDER : ENLARGE);
   const enlargeZoom = (sheet) => { const ratio = ratioOf(sheet), fw = Math.min(sheet.clientWidth - 16, (sheet.clientHeight - 16) * ratio); return (enlargeTimes(sheet) * sheet.clientWidth) / fw; };
   // Shade, for a moment, the part of the screen that was also on the screen before (where you left off).
@@ -4187,7 +4187,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const sheet = sheets[at - 1];
     if (!sheet) return;
     const v = downOf(sheet) ? 'across' : 'down';
-    flows[sheet.dataset.n] = v; flows.default = v; opts.onFlow?.(Number(sheet.dataset.n), v); opts.onFlow?.('default', v);
+    flows[sheet.dataset.n] = v; opts.onFlow?.(Number(sheet.dataset.n), v);
     toast(v === 'down' ? 'Reading order: down the columns' : 'Reading order: across');
     showSize();
   });
