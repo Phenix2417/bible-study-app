@@ -4500,6 +4500,14 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   pages.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) { clearTimeout(tapTimer); clearTimeout(longTimer); down = null; pinch = { d: dist(e.touches), z: zoom, mid: mid(e.touches) }; e.preventDefault(); return; }
     const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now(), hadSel: !!sel };
+    // Enlarged, one finger moves the view over the whole page, as on a small map of it: a stretch half the screen wide
+    // (and as tall as the page's shape makes it) stands for the whole page, its start where the finger lands standing
+    // for where the view is now. Each new touch starts again from where the view is.
+    const sheet = sheets[at - 1];
+    if (zoom > 1 && sheet) {
+      const pg = sheet.firstChild, w = window.innerWidth / 2, hr = w * (pg.offsetHeight / Math.max(1, pg.offsetWidth));
+      down.pan = { sheet, w, hr, fx: (sheet.scrollLeft + sheet.clientWidth / 2) / sheet.scrollWidth, fy: (sheet.scrollTop + sheet.clientHeight / 2) / sheet.scrollHeight };
+    }
     // A double tap (at the same spot) zooms in there, or back out.
     if (Date.now() - lastTap < 300 && Math.hypot(t.clientX - lastTapAt[0], t.clientY - lastTapAt[1]) < 30) { clearTimeout(tapTimer); e.preventDefault(); zoomAt(t.clientX, t.clientY); lastTap = 0; down = null; return; }
     // A long press on a word selects it.
@@ -4507,13 +4515,22 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const d = down;
     longTimer = setTimeout(async () => { if (down === d && await selectAt(d.x, d.y)) { d.long = true; } }, 500);
   }, { passive: false });
-  // Two fingers only move an enlarged page around (spreading or pinching them doesn't zoom); one finger only taps.
+  // Two fingers move an enlarged page around as it is (spreading or pinching them doesn't zoom); one finger moves it over the whole page (above).
   let longTimer = null;
   pages.addEventListener('touchmove', (e) => {
     if (down && !pinch && e.touches.length === 1) {
       const t = e.touches[0];
       if (down.long) { e.preventDefault(); dragging = 'end'; dragTo(t.clientX, t.clientY); return; } // sliding after a long press selects more
       if (Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10) clearTimeout(longTimer);
+      const p = down.pan;
+      if (p && (down.panning || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10)) {
+        e.preventDefault();
+        if (!down.panning) { down.panning = true; clearTimeout(tapTimer); hideBarsToMove(); }
+        const fx = Math.min(1, Math.max(0, p.fx + (t.clientX - down.x) / p.w)), fy = Math.min(1, Math.max(0, p.fy + (t.clientY - down.y) / p.hr));
+        p.sheet.scrollLeft = fx * p.sheet.scrollWidth - p.sheet.clientWidth / 2;
+        p.sheet.scrollTop = fy * p.sheet.scrollHeight - p.sheet.clientHeight / 2;
+        return;
+      }
     }
     if (!pinch || e.touches.length !== 2) return;
     e.preventDefault();
@@ -4527,16 +4544,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (pinch) { if (e.touches.length < 2) { pinch = null; if (zoom <= 1) enlarged = false; showSize(); sharpen(); } return; }
     if (down?.long) { down = null; stopDrag(); return; } // (a long press: the selection stays, its bubble shown)
     const t = e.changedTouches[0];
-    // Enlarged, a one-finger swipe does what a tap on the side it heads for does (swipe left = tap at the right, up = at the bottom).
-    if (down && zoom > 1) {
-      const dx = t.clientX - down.x, dy = t.clientY - down.y;
-      if (Math.hypot(dx, dy) > 40 && Date.now() - down.time < 800) {
-        down = null; clearTimeout(tapTimer);
-        if (Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
-        else nudgeY(dy < 0 ? 1 : -1);
-        return;
-      }
-    }
+    if (down?.panning) { down = null; return; } // (the view was moved: not a tap)
     if (!down || Date.now() - down.time > 350 || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10) { down = null; return; }
     const hadSel = down.hadSel;
     down = null; lastTap = Date.now(); lastTapAt = [t.clientX, t.clientY];

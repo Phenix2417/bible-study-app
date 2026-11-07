@@ -998,7 +998,7 @@ span.verse-card-text { display: block; }
 .fp-pdf.book::-webkit-scrollbar { display: none; }
 .fp-sheet { flex: 0 0 100%; width: 100%; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; overflow: hidden;
   display: flex; align-items: center; justify-content: center; touch-action: pan-x pan-y; }
-.fp-sheet.zoomed { overflow: auto; display: block; padding: 8px; touch-action: none; /* zoomed in, one finger only taps: two fingers move the page */ }
+.fp-sheet.zoomed { overflow: auto; display: block; padding: 8px; touch-action: none; /* (the app moves it: one finger over the whole page, two as it is) */ }
 .fp-pdf.book .fp-page { width: auto; flex: none; margin: 0 auto; }
 /* The PDF reader's Enlarge / Shrink: a floating round icon at the bottom left (the page counter is at the right). */
 .fp-size-btn { position: absolute; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 3; }
