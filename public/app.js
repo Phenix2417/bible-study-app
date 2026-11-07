@@ -6000,7 +6000,7 @@ function openShelfBookAt(bookId, at) {
   const b = (lib.books || []).find((x) => x.id === bookId);
   if (!b) { toast('That book is no longer on your shelf.'); return; }
   lib.openAt = { book: b.id, ...at };
-  openLibraryBook(b, { asEbook: true });
+  openLibraryBook(b);
 }
 // Every shelf book's highlights and notes, newest first; each with its ⋯ to edit or delete it.
 // (only: one book's, from its options on the shelf.)
@@ -6060,7 +6060,14 @@ function shelfPlace(b, book, chapter, printed = null) {
 // the new Bibles open. (From the shelf's book options and the ebook reader's ⋯.)
 async function openAsBible(b) {
   const found = await bibleVersionsOf(b);
-  if (found.length) return openLibraryBook(b);
+  if (found.length) {
+    if (state.tab === 'book') saveBookPosition(true);
+    state.version = found[0].id; store.set('version', state.version);
+    state.parallel = found[1]?.id || null; store.set('parallel', state.parallel);
+    clearSelection(); state.tab = 'read'; render();
+    toast(found.map((v) => v.short).join(' + '));
+    return;
+  }
   if (!await confirmSheet({ title: 'Open as Bible', message: `“${b.title}” isn't in the Bible reader yet. Add it as a Bible? The app reads its books, chapters and verses and shows you what it found first.`, action: 'Add as Bible', danger: false })) return;
   checkBibleEpub(authFetch(`/api/library/${b.id}/file`).then((r) => r.arrayBuffer()), b.title, null, null, (added) => {
     if (state.tab === 'book') saveBookPosition(true);
@@ -6100,7 +6107,6 @@ function bookOptions(b, { onSaved = renderLibrary, onDeleted = renderLibrary } =
       // Other ways to open it, and its cover.
       h('div', { class: 'option-rows' },
         b.format === 'epub' ? bibleRow : null,
-        b.format === 'epub' ? h('button', { class: 'option-row', type: 'button', onclick: () => { close(); openLibraryBook(b, { asEbook: true }); } }, svg(ICONS.books), h('span', {}, 'Open as ebook')) : null,
         h('button', { class: 'option-row', type: 'button', onclick: () => { close(); shelfNotesPage(b); } }, svg(ICONS.notes), h('span', {}, 'Notes')),
         h('button', { class: 'option-row', type: 'button', onclick: () => { close(); shelfBookmarksPage(b); } }, svg(ICONS.bookmarks), h('span', {}, 'Bookmarks')),
         h('button', { class: 'option-row', type: 'button', onclick: () => (b.format === 'epub' || b.format === 'pdf' ? chooseCover() : coverInput.click()) }, svg(ICONS.image), h('span', {}, 'Change cover')),
@@ -6137,7 +6143,6 @@ async function bibleVersionsOf(b) {
   return found.slice(0, 2);
 }
 
-// asEbook: open an imported Bible as the ebook anyway (from the book's options).
 /* ----- Bookmarks, in every reader (the Bible, shelf books, PDFs): kept with the account ----- */
 // Each: { id, kind: 'bible' | 'book' | 'pdf', book (a Bible book, or a shelf book's id), chapter (a Bible chapter; a
 // book's part, or a PDF's page, counted from 0), verse / frac (the place in it), version, label, title, createdAt }.
@@ -6415,18 +6420,8 @@ async function openShelfBook(b) {
   return book;
 }
 const shelfOpenError = (e) => (e instanceof OfflineError ? tr("You're offline. Books on your shelf need a connection to open.") : `${tr("This book couldn't be opened.").replace(/[.。]$/, '')} (${e.message})`);
-async function openLibraryBook(b, { asEbook = false } = {}) {
-  // A Bible already imported into the Bible reader opens there, with all its translations side by side.
-  const bible = asEbook ? [] : await bibleVersionsOf(b);
-  if (bible.length) {
-    state.version = bible[0].id; store.set('version', state.version);
-    state.parallel = bible[1]?.id || null; store.set('parallel', state.parallel);
-    clearSelection();
-    state.tab = 'read';
-    render();
-    toast(bible.map((v) => v.short).join(' + '));
-    return;
-  }
+// A shelf book, in its reader: an EPUB always as an ebook (even one added as a Bible: Open as Bible opens that).
+async function openLibraryBook(b) {
   // A PDF is read as it is: its pages as printed, from the page where you left off (kept as you read).
   if (b.format === 'pdf') {
     let doc;
