@@ -3525,10 +3525,14 @@ async function refreshChats() {
 }
 // A round avatar: the person's first letter on a soft colour (always the same for the same name), or a group icon.
 const AVATAR_COLORS = ['var(--hl-pink)', 'var(--hl-blue)', 'var(--hl-yellow)', 'var(--hl-green)', 'var(--hl-purple)'];
+// (Their chat bubbles take the same colour.)
+function avatarColor(name) {
+  let n = 0; for (const ch of String(name || '?')) n = (n * 31 + ch.codePointAt(0)) >>> 0;
+  return AVATAR_COLORS[n % AVATAR_COLORS.length];
+}
 function avatar(u, groupName = null) {
   const name = groupName || dn(u) || '?';
-  let n = 0; for (const ch of name) n = (n * 31 + ch.codePointAt(0)) >>> 0;
-  return h('span', { class: 'avatar' + (groupName ? ' group' : ''), 'aria-hidden': 'true', style: `background:${AVATAR_COLORS[n % AVATAR_COLORS.length]}` },
+  return h('span', { class: 'avatar' + (groupName ? ' group' : ''), 'aria-hidden': 'true', style: `background:${avatarColor(name)}` },
     groupName ? svg(ICONS.friends) : [...name][0].toUpperCase());
 }
 // 19:02 today; 昨天 / Yesterday; a weekday this week; else the date.
@@ -5138,8 +5142,9 @@ async function renderChatPage() {
           ...videoEmbeds(m.body), m.editedAt ? h('span', { class: 'edited-mark' }, tr('Edited')) : null].filter(Boolean);
       // A picture or video on its own fills the bubble.
       const bubbleClass = m.file && !m.file.expired && !m.deleted && !m.ref && !splitQuote(m.body).rest.trim() && ['image', 'video'].includes(m.file.kind) ? 'chat-bubble media' : 'chat-bubble';
+      const tint = `--bubble:${avatarColor(m.mine ? dn(state.auth?.user) : dn(m.from || chat.user))}`; // (the colour of the writer's circle)
       if (m.mine) {
-        const bubble = h('div', { class: bubbleClass }, ...content);
+        const bubble = h('div', { class: bubbleClass, style: tint }, ...content);
         if (!m.deleted) messageActions(bubble, m);
         kids.push(h('div', { class: 'chat-line mine', dataset: { id: m.id } }, bubble));
       }
@@ -5147,7 +5152,7 @@ async function renderChatPage() {
         const from = m.from || chat.user;
         kids.push(h('div', { class: 'chat-line', dataset: { id: m.id } }, from ? avatar(from) : h('span', { class: 'avatar' }, '?'),
           h('div', { class: 'chat-col' }, chat.kind === 'group' ? h('div', { class: 'chat-from' }, from ? dn(from) : '—') : null,
-            (() => { const bubble = h('div', { class: bubbleClass }, ...content); if (!m.deleted) messageActions(bubble, m); return bubble; })())));
+            (() => { const bubble = h('div', { class: bubbleClass, style: tint }, ...content); if (!m.deleted) messageActions(bubble, m); return bubble; })())));
       }
       prev = m;
     }
