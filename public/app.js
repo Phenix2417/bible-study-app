@@ -6440,51 +6440,37 @@ async function restoreScreen() {
   render();
   return true;
 }
-// The screens gone through (tabs, a conversation, a book…), newest last — for going back with a slide to the right.
-const nav = { stack: [] };
-const screenNow = () => ({ tab: state.tab, notesTab: state.notesTab, chat: state.tab === 'chat' ? state.chat : null,
-  book: state.tab === 'book' ? lib.current : null, verse: state.tab === 'commentary' ? cm.returnVerse : null });
-const screenKey = (r) => JSON.stringify([r.tab, r.chat?.id ?? null, r.book?.id ?? null, r.tab === 'notes' ? r.notesTab : null]);
-function noteScreen() {
-  const cur = screenNow(), top = nav.stack.at(-1);
-  if (top && screenKey(top) === screenKey(cur)) { nav.stack[nav.stack.length - 1] = cur; return; }
-  nav.stack.push(cur);
-  if (nav.stack.length > 40) nav.stack.shift();
-  // Each screen is a step in the phone's own history too: its back gesture (or button) comes back through them, and
-  // past the first one leaves the app, as any app does.
-  if (nav.stack.length > 1) { try { history.pushState({ screen: nav.stack.length }, ''); } catch { /* fine */ } }
+// Going back — with the phone's back, or a slide from the very left edge — goes up, never back and forth: from a screen
+// inside a tab to the tab's own screen (a conversation → Chat, a book → Shelf, the commentary → the Bible); from a tab,
+// to the tab on its left (Chat → Shelf → Notes → the Bible); from the Bible, out of the app. Anything open on top (a
+// sheet, a menu, a PDF, a book's contents) closes first.
+const TAB_ORDER = ['read', 'notes', 'books', 'friends'];
+const PARENT = { chat: 'friends', book: 'books', commentary: 'read' };
+function closeTopmost() {
+  if (!document.querySelector('.scrim, .more-menu, .msg-pop, .toc-page, .file-preview')) return false;
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  return true;
 }
-// Going back with the phone's back (or our slide): a sheet, menu or full-screen view on top closes first (as Escape
-// does), staying on the screen; else the screen before.
-window.addEventListener('popstate', () => {
-  if (document.querySelector('.scrim, .more-menu, .msg-pop, .toc-page, .file-preview')) {
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    try { history.pushState({ screen: nav.stack.length }, ''); } catch { /* fine */ }
-    return;
-  }
-  backScreen();
-});
-// The slide to the right: back through the phone's history — to the screen before, or, from the first, out of the app.
-function slideBack() {
-  if (nav.stack.length >= 2) { history.back(); return; }
-  history.back(); // (nothing of ours before: the phone takes it — out of the app, as its own back would)
-  setTimeout(() => { try { window.close(); } catch { /* not ours to close */ } }, 150);
-}
-// Back to the screen before this one, if there is one (says whether it went).
-function backScreen() {
-  if (nav.stack.length < 2) return false;
-  nav.stack.pop();
-  const prev = nav.stack.at(-1);
-  if (prev.notesTab) state.notesTab = prev.notesTab;
-  if (prev.tab === 'chat' && prev.chat) state.chat = prev.chat;
-  if (prev.tab === 'book' && prev.book) lib.current = prev.book;
-  if (prev.tab !== 'chat') clearInterval(chatPoll);
-  if (prev.tab === 'commentary') { openCommentaryPage(prev.verse || null); return true; }
+// Up one step; false when there's nowhere further (on the Bible, nothing open): the phone's to have.
+function goUp() {
+  if (closeTopmost()) return true;
+  const up = PARENT[state.tab] || TAB_ORDER[TAB_ORDER.indexOf(state.tab) - 1];
+  if (!up) return false;
+  if (state.tab === 'chat') clearInterval(chatPoll);
+  if (state.tab === 'book') saveBookPosition?.(true);
   clearSelection();
-  state.tab = prev.tab;
+  state.tab = up;
   render();
   return true;
 }
+// The phone's back: one step of its history stands in for the app; going back uses it, and it's put back after — but
+// from the Bible (nothing open) it's let go, so the phone leaves the app.
+{
+  const guard = () => { try { history.pushState({ app: 1 }, ''); } catch { /* fine */ } };
+  if (!history.state?.app) guard();
+  window.addEventListener('popstate', () => { if (goUp()) guard(); else history.back(); });
+}
+function slideBack() { history.back(); } // (the same as the phone's back: up a step, or out of the app)
 // A slide to the right from the very left edge goes back (to the screen before; from the first, out of the app) — anywhere but on the pages read by turning (the Bible, a book, a PDF, the commentary,
 // where it turns the page), over a sheet or menu, or on something that itself scrolls sideways.
 {
@@ -6509,7 +6495,6 @@ function backScreen() {
 }
 async function render() {
   saveScreen();
-  noteScreen();
   if (state.tab !== 'read') setBars(true);
   document.body.classList.toggle('book-mode', state.tab === 'book'); // the book reader is full screen
   buildNav();
