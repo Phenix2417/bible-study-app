@@ -939,8 +939,8 @@ function setAttr(el, name, val) { if (val) el.setAttribute(name, val); else el.r
 
 // Which side of the page a tap is on: -1 near the left edge, 1 near the right, 0 elsewhere (the outer fifth, at most 100px).
 // Every tap that turns a page or moves to another part, in every reader, is in the same narrow strip along the edges
-// (8% of the width, at least 28px) — so the rest of the page is free for everything else (zooming, selecting…).
-const edgeStrip = (r) => Math.max(28, r.width * 0.08);
+// (12% of the width, at least 42px) — so the rest of the page is free for everything else (zooming, selecting…).
+const edgeStrip = (r) => Math.max(42, r.width * 0.12);
 function sideOfTap(el, x) {
   const r = el.getBoundingClientRect(), zone = edgeStrip(r);
   return x < r.left + zone ? -1 : x > r.right - zone ? 1 : 0;
