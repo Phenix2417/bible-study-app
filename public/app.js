@@ -4549,9 +4549,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (!sheet) return;
     const { xs, ys } = partsOf(sheet);
     const c = nearest(xs, sheet.scrollLeft) + dx, r = nearest(ys, sheet.scrollTop) + dy;
-    // None that way: on, or back, by where the corner points in reading order (across: down a row is on; down the
-    // columns: a column to the right is on) — to the next or previous part, or page.
-    if (c < 0 || c >= xs.length || r < 0 || r >= ys.length) { step(downOf(sheet) ? dx : dy); return; }
+    // None that way: exactly as a tap on that side (right: the next part or page; left: the previous).
+    if (c < 0 || c >= xs.length || r < 0 || r >= ys.length) { step(dx); return; }
     hideBarsToMove();
     markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], [xs[c], ys[r]]);
     sheet.scrollTo({ left: xs[c], top: ys[r], behavior: 'smooth' });
@@ -5969,7 +5968,7 @@ const GESTURES = {
   pdf: [
     ['Tap at the left or right edge', 'Next or previous page (enlarged: the next or previous part)'],
     ['Tap at the top or bottom edge (enlarged)', 'Up or down'],
-    ['Tap a corner (enlarged)', 'The part that way, diagonally (else the next or previous part, or page, that way)'],
+    ['Tap a corner (enlarged)', 'The part that way, diagonally (else as a tap on that side)'],
     ['Double tap at an edge', 'Straight to the next or previous page'],
     ['Double tap elsewhere', 'Zoom: whole page, 2×, 2.5×'],
     ['Tap in the middle', 'Show or hide the bars and buttons'],
