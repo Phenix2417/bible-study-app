@@ -689,6 +689,7 @@ async function renderReader() {
       { id: 'show-friends', label: "Friends' notes", icon: ICONS.friendsNotes, toggle: { get: () => state.showFriends, set: setShowFriends } },
       { id: 'open-commentary', label: 'Commentary', icon: ICONS.commentaryBooks, action: () => openCommentaryPage(topVisibleVerse()) },
       { id: 'bible-version', label: 'Bible versions', icon: ICONS.versions, action: () => openVersionPicker() },
+      { id: 'bible-info', label: 'Bible info', icon: ICONS.info, action: () => bibleInfo(state.version) },
       { id: 'word-marks', label: 'Dictionary counts', icon: ICONS.dictionary, toggle: { get: () => state.markWords, set: (on) => { state.markWords = on; store.set('markWords', on); markBibleWords(); } } },
       { id: 'text-size', label: 'Text size', icon: ICONS.serifAa, popover: textSizeControl },
     ])),
@@ -5847,9 +5848,10 @@ function bookInfoSheet(i, b = null) {
   const date = (d) => { const t = /^\d{4}(-\d{2}(-\d{2})?)?/.exec(d || '')?.[0]; if (!t) return d; if (t.length === 4) return t; try { return new Date(t).toLocaleDateString(LANG === 'zh' ? 'zh-CN' : undefined, { year: 'numeric', month: t.length > 7 ? 'long' : 'long', ...(t.length > 7 ? { day: 'numeric' } : {}) }); } catch { return t; } };
   const size = b?.size ? fileSize(b.size) : null;
   const langName = (code) => { try { return new Intl.DisplayNames([LANG === 'zh' ? 'zh-CN' : 'en'], { type: 'language' }).of(code) || code; } catch { return code; } };
-  openSheet(() => [h('h2', {}, 'Book info'),
+  openSheet(() => [h('h2', {}, i.heading || 'Book info'),
     h('div', { class: 'info-rows' },
       row(tr('Title'), i.title || b?.title),
+      row(tr('Short name'), i.short),
       row(tr('Author'), list(i.authors)),
       row(tr('Contributors'), list(i.contributors)),
       row(tr('Publisher'), i.publisher),
@@ -5858,12 +5860,31 @@ function bookInfoSheet(i, b = null) {
       row('ISBN', i.isbn),
       row(tr('Subjects'), list(i.subjects)),
       row(i.pages ? tr('Pages') : tr('Chapters'), i.pages || i.parts),
+      row(tr('Books'), i.books),
+      row(tr('Source'), i.source),
       row(tr('Format'), b?.format?.toUpperCase() || i.format),
       row(tr('Size'), size),
       row(tr('Added on'), b?.createdAt ? new Date(b.createdAt).toLocaleDateString(LANG === 'zh' ? 'zh-CN' : undefined) : null),
       row(tr('Made with'), i.made),
       row(tr('Rights'), i.rights)),
     i.description ? h('p', { class: 'info-desc' }, i.description) : null], { label: 'Book info' });
+}
+// A Bible version's info, in the same sheet as a book's: its name, year, language, how many books it has and where it
+// came from; for one added from an ebook on the shelf, what that ebook says about itself too (publisher, ISBN…).
+async function bibleInfo(id = state.version) {
+  const v = versionInfo(id);
+  const have = 66 - (v.missing?.length || 0);
+  let more = {}, b = null;
+  if (v.mine && v.source) {
+    try {
+      const books = lib.books || (await api('GET', '/api/library')).books;
+      b = books.find((x) => x.sha256 === v.source && x.format === 'epub') || null;
+      if (b) more = epubInfo(await openShelfBook(b));
+    } catch { /* offline: what's known here */ }
+  }
+  bookInfoSheet({ ...more, heading: 'Bible info', title: v.name, short: v.short, date: more.date || (v.year ? String(v.year) : ''), language: v.lang,
+    books: v.mine ? `${have} / 66` : '66', source: v.mine ? tr(b ? 'Added from an ebook on your shelf' : 'Added from your own copy') : tr('Built in'),
+    rights: more.rights || (v.mine ? '' : v.credit), parts: null }, b && { ...b, format: null });
 }
 // A shelf book's info (its file is opened to read what it says about itself).
 async function shelfBookInfo(b) {
