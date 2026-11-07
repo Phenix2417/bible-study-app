@@ -548,8 +548,8 @@ function noteCard(n, { onClick, friend, onEdit, onDelete, title, menu, over, und
   h('div', { class: 'card-head' }, h('span', { class: 'note-title' }, title || noteRef(n)), friend ? h('span', { class: 'who', title: '@' + n.author.username }, dn(n.author)) : null,
     onEdit || onDelete ? h('span', { class: 'note-actions' }, onEdit ? editNoteBtn(onEdit) : null, onDelete ? deleteNoteBtn(onDelete) : null) : null,
     menu ? h('span', { class: 'card-menu', onclick: (e) => e.stopPropagation(), onkeydown: (e) => e.stopPropagation() }, moreMenu(menu, { lang: false })) : null),
-  under ? h('div', { class: 'note-under' }, under) : null,
-  h('div', { class: 'note-foot' }, noteTime(n)), // (the time after the titles, right before the quoted words)
+  // The time goes after the subtitle and page, on their line (or on its own there), right before the quoted words.
+  under ? h('div', { class: 'note-under' }, under, ' · ', noteTime(n)) : h('div', { class: 'note-foot' }, noteTime(n)),
   noteQuote(n),
   n.body ? h('p', { class: 'note-body' }, noteBodyNodes(n.body)) : null);
 }
