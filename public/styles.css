@@ -744,6 +744,9 @@ body.bars-hidden .b-size-panel { display: none; }
 .chat-head.title-bar { margin: 0 -16px; } /* (the full width, as everywhere) */
 .chat-title { flex: 1; min-width: 0; }
 .chat-sub { color: var(--muted); font-size: 13px; }
+.chat-msgs-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.chat-msgs-wrap .chat-msgs { min-height: 0; }
+.to-top.chat-down { bottom: 12px; right: 4px; }
 .chat-msgs { flex: 1; overflow-y: auto; padding: 12px 0; display: flex; flex-direction: column; gap: 10px; }
 .chat-day { align-self: center; background: var(--surface); color: var(--muted); font-size: 12px; border-radius: 12px; padding: 3px 12px; margin: 4px 0; }
 .chat-line { display: flex; gap: 8px; align-items: flex-start; max-width: 88%; }

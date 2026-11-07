@@ -5350,9 +5350,13 @@ async function renderChatPage() {
       { id: 'friend-share', label: 'Can see my notes', icon: ICONS.notes, toggle: { get: () => !!friendOf(chat.id)?.sharing, set: (on) => setSharing(on) } },
       { id: 'friend-remove', label: 'Remove friend', icon: ICONS.close, action: () => removeFriend() },
     ]);
+  // Scrolled up from the latest messages: the arrow (as in the commentary) goes back down to them.
+  const toLatest = h('button', { class: 'to-top chat-down', type: 'button', hidden: true, 'aria-label': 'Down to the latest', title: 'Down to the latest',
+    onclick: () => list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }) }, svg(ICONS.arrowDown));
+  list.addEventListener('scroll', () => { toLatest.hidden = list.scrollHeight - list.scrollTop - list.clientHeight < Math.max(300, list.clientHeight * 0.8); }, { passive: true });
   mount(h('main', { class: 'screen chat-screen' },
     titleBar({ back: () => { clearInterval(chatPoll); state.tab = 'friends'; render(); }, backLabel: 'Back to Chat', title: chat.name, sub, menu, className: 'chat-head' }),
-    list,
+    h('div', { class: 'chat-msgs-wrap' }, list, toLatest),
     attachBox,
     quoteBar,
     editBar,
