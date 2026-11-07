@@ -4121,7 +4121,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (zoom > 1) { const prev = sheets[at - 1]; zoom = 1; prev.classList.remove('zoomed'); fit(prev); prev.scrollLeft = prev.scrollTop = 0; pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); }
     at = n; count.textContent = `${n} / ${doc.numPages}`; onPage?.(n);
     // A new page hides the bars and buttons (a tap in the middle shows them again).
-    if (viewBars(body, false)) { fitAll(); pages.scrollLeft = (n - 1) * pages.clientWidth; }
+    viewBars(body, false);
     if (enlarged) enlargeHere(arriveAt); else showSize();
     arriveAt = 'start';
   };
@@ -4162,7 +4162,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     return { parts, to, point: parts[to] || null };
   };
   // Moving to another part hides the bars and buttons, as turning the page does (a tap in the middle shows them again).
-  const hideBarsToMove = () => { if (viewBars(body, false)) { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; } };
+  const hideBarsToMove = () => viewBars(body, false); // (they lie over the page: it doesn't move)
   const step = (dir) => {
     hideBarsToMove();
     const sheet = sheets[at - 1];
@@ -4171,10 +4171,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], point);
     sheet.scrollTo({ left: point[0], top: point[1], behavior: 'smooth' });
   };
-  // Show or hide the title bar, the Enlarge button and the page counter (not the arrow); the page then uses the room.
+  // Show or hide the title bar, the Enlarge button and the page counter (not the arrow): they slide over the page, which stays put.
   const toggleChrome = () => {
     viewBars(body);
-    requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; if (zoom > 1) sharpen(); });
   };
   const updateHint = () => {
     const sheet = sheets[at - 1];
@@ -4356,11 +4355,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     clearTimeout(choosingTimer); choosing = false;
     const sheet = sheets[at - 1];
     if (!sheet) return;
-    // (A double tap hides the bars and buttons, as any tap on the page but a single one in the middle does; the spot
-    // tapped stays under the finger though the page moves up into their room.)
-    const top0 = sheet.getBoundingClientRect().top;
+    // (A double tap hides the bars and buttons, as any tap on the page but a single one in the middle does.)
     hideBarsToMove();
-    cy += sheet.getBoundingClientRect().top - top0;
     if (zoom > 1 && enlargeBy === 'wider') { shrinkHere(); flashZoom(); return; }
     enlarged = true; enlargeBy = zoom > 1 ? 'wider' : 'double';
     setZoom(enlargeZoom(sheet), cx, cy);

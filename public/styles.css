@@ -945,7 +945,7 @@ span.verse-card-text { display: block; }
 .fp-name { font-weight: 600; overflow-wrap: anywhere; }
 .fp-meta, .fp-note { color: var(--muted); font-size: 14px; margin: 0; }
 .fp-audio { width: min(360px, 90vw); margin-top: 8px; }
-.fp-scroll { flex: 1; overflow-y: auto; padding: 8px 20px 24px; }
+.fp-scroll { flex: 1; overflow-y: auto; padding: calc(68px + env(safe-area-inset-top, 0px)) 20px calc(80px + env(safe-area-inset-bottom, 0px)); } /* (clear of the bars over it) */
 .fp-book { max-width: 720px; margin: 0 auto; }
 .fp-book img { max-width: 100%; height: auto; }
 /* The bar along the bottom of a book opened from chat: the same look as a shelf book's bottom bar. */
@@ -1035,4 +1035,10 @@ span.verse-card-text { display: block; }
 .fp-next-hint[data-edge="bottom"] { left: 50%; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); }
 @keyframes hint-in { from { opacity: 0; } }
 /* PDF reader with its bars and buttons hidden (a tap in the middle of the page): only the page, and the arrow. */
-.chrome-hidden .fp-top, .chrome-hidden .fp-size-btn, .chrome-hidden .fp-count, .chrome-hidden .fp-foot { display: none; }
+/* A full-screen view's bars and buttons lie over the page and slide away (and back) without moving it — as the readers' do. */
+.file-preview > .fp-top { position: absolute; top: 0; left: 0; right: 0; z-index: 5; transition: transform .22s ease; }
+.file-preview > .fp-foot { position: absolute; bottom: 0; left: 0; right: 0; z-index: 5; transition: transform .22s ease; }
+.fp-size-btn, .fp-count { transition: transform .22s ease, opacity .22s ease; }
+.chrome-hidden > .fp-top { transform: translateY(-110%); }
+.chrome-hidden > .fp-foot { transform: translateY(110%); }
+.chrome-hidden .fp-size-btn, .chrome-hidden .fp-count { transform: translateY(calc(100% + 28px + env(safe-area-inset-bottom, 0px))); opacity: 0; pointer-events: none; }
