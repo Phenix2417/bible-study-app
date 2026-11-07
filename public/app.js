@@ -700,6 +700,7 @@ async function renderReader() {
       moreMenu([
       { id: 'bible-version', label: 'Bible versions', icon: ICONS.versions, action: () => openVersionPicker() },
       { id: 'open-commentary', label: 'Commentary', icon: ICONS.commentaryBooks, action: () => openCommentaryPage(topVisibleVerse()) },
+      { id: 'bible-notes', label: 'Notes', icon: ICONS.notes, action: () => bibleNotesPage() },
       ...bookmarkItems(biblePlace,
         () => bookmarksPage(tr('Bible'), (b) => b.kind === 'bible', (b) => goTo({ book: b.book, chapter: b.chapter }, b.verse || null))),
       { id: 'show-friends', label: "Friends' notes", icon: ICONS.friendsNotes, toggle: { get: () => state.showFriends, set: setShowFriends } },
@@ -3362,41 +3363,44 @@ function goTo(pos, verse, select) {
   });
 }
 
-/* ---------------- Notes tab ---------------- */
-async function renderNotes() {
-  const list = h('div');
+/* ---------------- Notes (from the Bible's ⋯) ---------------- */
+// The Bible's highlights and notes, as a page like a book's notes: mine in Bible order (or friends' shared with me,
+// newest first). A tap opens one in the reader; the pencil edits it, the cross deletes it.
+async function bibleNotesPage() {
+  const list = h('div', { class: 'b-notes-cards' });
   const banner = h('div');
-  const seg = h('div', { class: 'segmented', role: 'group', 'aria-label': 'Whose notes' },
-    h('button', { 'aria-pressed': String(state.notesTab === 'mine'), onclick: () => { state.notesTab = 'mine'; renderNotes(); } }, 'Mine'),
-    h('button', { 'aria-pressed': String(state.notesTab === 'friends'), onclick: () => { state.notesTab = 'friends'; renderNotes(); } }, "Friends'"));
-  mount(h('main', { class: 'screen' },
-    h('div', { class: 'title-row' }, h('h1', {}, state.notesTab === 'mine' ? 'My notes' : "Friends' notes"),
-      moreMenu([
-        { id: 'side-refresh', label: 'Refresh', icon: ICONS.refresh, action: () => renderNotes() },
-        { id: 'side-notes-friends', label: "Friends' notes", icon: ICONS.friendsNotes,
-          toggle: { get: () => state.notesTab === 'friends', set: (on) => { state.notesTab = on ? 'friends' : 'mine'; renderNotes(); }, announce: false } },
-      ])),
-    seg, banner, list));
-  await loadBooks();
-
+  const sub = h('span');
+  const seg = h('div', { class: 'segmented notes-seg', role: 'group', 'aria-label': 'Whose notes' });
+  const order = (n) => { const i = (state.books || []).findIndex((b) => b.id === n.book); return i < 0 ? 999 : i; };
+  let close = () => {};
   const draw = (failed) => {
+    const mine = state.notesTab !== 'friends';
+    seg.replaceChildren(
+      h('button', { 'aria-pressed': String(mine), onclick: () => { state.notesTab = 'mine'; saveScreen(); show(); } }, 'Mine'),
+      h('button', { 'aria-pressed': String(!mine), onclick: () => { state.notesTab = 'friends'; saveScreen(); show(); } }, "Friends'"));
     banner.replaceChildren(failed ? h('p', { class: 'error' }, "Couldn't refresh. Showing saved notes.") : '');
-    const open = (n) => () => openNoteInReader(n);
-    if (state.notesTab === 'mine') {
-      const notes = Object.values(state.mine.notes).sort((a, b) => b.updatedAt - a.updatedAt);
-      list.replaceChildren(...(notes.length ? notes.map((n) => noteCard(n, { onClick: open(n), menu: noteActions(n, { afterDelete: () => renderNotes() }) }))
-        : [h('p', { class: 'empty' }, 'No notes yet. In the Bible tab, hold a word to start a highlight.')]));
-    } else {
-      const notes = state.friendsFeed;
-      list.replaceChildren(...(notes.length ? notes.map((n) => noteCard(n, { friend: true, onClick: n.versionLabel || n.alt?.label ? () => friendNoteChoice(n) : open(n) }))
-        : [h('p', { class: 'empty' }, "Nothing here yet. Friends' notes appear once they turn on “Can see my notes” for you.")]));
-    }
+    const notes = mine ? Object.values(state.mine.notes).sort((x, y) => order(x) - order(y) || x.chapter - y.chapter
+      || x.start.verse - y.start.verse || x.start.word - y.start.word) : state.friendsFeed || [];
+    const whose = tr(mine ? 'My notes' : "Friends' notes");
+    sub.textContent = notes.length ? `${whose} · ${notes.length}${LANG === 'zh' ? ' 条' : ''}` : whose;
+    list.replaceChildren(...(notes.length ? notes.map((n) => {
+      if (!mine) return noteCard(n, { friend: true, onClick: () => { close(); if (n.versionLabel || n.alt?.label) friendNoteChoice(n); else openNoteInReader(n); } });
+      const card = noteCard(n, { onClick: () => { close(); openNoteInReader(n); }, onEdit: () => { close(); noteEditor(n); },
+        onDelete: () => confirmDeleteNote(n, () => { card.remove(); draw(false); }) });
+      return card;
+    }) : [h('p', { class: 'empty-inline' }, mine ? 'No notes yet. In the Bible tab, hold a word to start a highlight.'
+      : "Nothing here yet. Friends' notes appear once they turn on “Can see my notes” for you.")]));
   };
-  const tab = state.notesTab;
-  draw(false);
-  let failed;
-  if (tab === 'mine') { await refreshMine(); failed = state.notesError; } else failed = !(await refreshFeed());
-  if (state.tab === 'notes' && state.notesTab === tab) draw(failed);
+  const show = async () => {
+    const tab = state.notesTab;
+    draw(false);
+    let failed;
+    if (tab !== 'friends') { await refreshMine(); failed = state.notesError; } else failed = !(await refreshFeed());
+    if (list.isConnected && state.notesTab === tab) draw(failed);
+  };
+  await loadBooks();
+  readerPage('Notes', sub, (c) => { close = c; return h('div', { class: 'toc-list b-notes-list' }, seg, banner, list); });
+  show();
 }
 
 /* ---------------- Friends tab ---------------- */
@@ -6596,7 +6600,7 @@ function buildNav() {
       clearSelection(); state.tab = tab; render(); window.scrollTo(0, 0); // re-tapping Notes/Books/Friends refreshes
     } },
   h('span', { class: 'icon badge' }, svg(tab === 'friends' ? ICONS.message : ICONS[tab])), label);
-  navEl = h('nav', { class: 'bottom-nav', 'aria-label': 'Main' }, item('read', 'Bible'), item('notes', 'Notes'), item('books', 'Shelf'), item('friends', 'Chat'));
+  navEl = h('nav', { class: 'bottom-nav', 'aria-label': 'Main' }, item('read', 'Bible'), item('books', 'Shelf'), item('friends', 'Chat'));
 }
 function updateBadge() {
   const b = navEl?.querySelector('[data-tab="friends"] .badge');
@@ -6645,7 +6649,8 @@ async function restoreScreen() {
       if (b) { lib.current = b; state.tab = 'book'; }
       else state.tab = 'books';
     } catch { state.tab = 'books'; }
-  } else if (['read', 'notes', 'books', 'friends'].includes(s.tab)) state.tab = s.tab;
+  } else if (['read', 'books', 'friends'].includes(s.tab)) state.tab = s.tab;
+  else if (s.tab === 'notes') state.tab = 'read'; // (the Notes tab is now the Bible's ⋯ → Notes)
   render();
   return true;
 }
@@ -6653,7 +6658,7 @@ async function restoreScreen() {
 // inside a tab to the tab's own screen (a conversation → Chat, a book → Shelf, the commentary → the Bible); from a tab,
 // to the tab on its left (Chat → Shelf → Notes → the Bible); from the Bible, out of the app. Anything open on top (a
 // sheet, a menu, a PDF, a book's contents) closes first.
-const TAB_ORDER = ['read', 'notes', 'books', 'friends'];
+const TAB_ORDER = ['read', 'books', 'friends'];
 const PARENT = { chat: 'friends', book: 'books', commentary: 'read' };
 function closeTopmost() {
   if (!document.querySelector('.scrim, .more-menu, .msg-pop, .toc-page, .file-preview')) return false;
@@ -6758,6 +6763,7 @@ function nextTab() {
   }, { passive: true });
 }
 async function render() {
+  if (state.tab === 'notes') state.tab = 'read'; // (the Notes tab is now the Bible's ⋯ → Notes)
   if (!syncSteps()) return; // (shown once the phone's history has caught up)
   saveScreen();
   if (state.tab !== 'read') setBars(true);
@@ -6766,7 +6772,6 @@ async function render() {
   updateBadge();
   if (state.tab === 'read') return renderReader();
   if (state.tab === 'commentary') return renderCommentaryPage();
-  if (state.tab === 'notes') return renderNotes();
   if (state.tab === 'books') return renderLibrary();
   if (state.tab === 'book') return renderBookReader();
   if (state.tab === 'chat') return renderChatPage();
