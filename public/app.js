@@ -5484,8 +5484,8 @@ async function renderFriends() {
     const q = search.value.trim().toLowerCase();
     const rows = c.chats.filter((x) => (filter === 'all' || x.kind === filter) && (!q || x.name.toLowerCase().includes(q) || x.user?.username.toLowerCase().includes(q)));
     for (const x of rows) {
-      // (A quote's or a forward's own line isn't shown as it's sent: the words, then what they quote.)
-      const said = x.last ? (({ rest, quote }) => [rest.trim(), quote ? (LANG === 'zh' ? `「${quote}」` : `“${quote}”`) : ''].filter(Boolean).join(' '))(splitQuote(x.last.body)) : '';
+      // (A quote's or a forward's own line isn't shown as it's sent: what's quoted, then the words, as in the message.)
+      const said = x.last ? (({ rest, quote }) => [quote ? (LANG === 'zh' ? `「${quote}」` : `“${quote}”`) : '', rest.trim()].filter(Boolean).join(' '))(splitQuote(x.last.body)) : '';
       const last = x.last?.deleted ? tr('This message was deleted') : x.last ? `${x.kind === 'group' && x.last.from ? `${dn(x.last.from)}：` : x.last.mine ? (LANG === 'zh' ? '我：' : 'You: ') : ''}${x.last.verse ? `${tr(x.last.verse.kind === 'note' ? 'Shared a note' : 'Shared')} ${verseRef(x.last.verse)}${said ? `：${said}` : ''}` : x.last.file ? `${fileLabel(x.last.file)}${said ? ` ${said}` : ''}` : said}` : '';
       kids.push(h('button', { class: 'chat-row', type: 'button', onclick: () => openChatPage(x) },
         x.kind === 'group' ? avatar(null, x.name) : avatar(x.user),
