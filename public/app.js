@@ -5505,7 +5505,7 @@ function renderAuth(mode = 'login') {
 function signOut(expired) {
   if (!expired && state.auth) fetch('/api/logout', { method: 'POST', headers: { Authorization: `Bearer ${state.auth.token}` } }).catch(() => {});
   state.auth = null;
-  store.del('auth'); store.del('friends'); store.del('friendsFeed');
+  store.del('auth'); store.del('friends'); store.del('friendsFeed'); try { localStorage.removeItem('bs.screen'); } catch { /* fine */ } // (the next person starts on the Bible)
   state.friends = null; state.friendsFeed = [];
   state.chats = null; store.del('chats'); state.chat = null; clearInterval(chatPoll);
   // The account's own Bibles go with it: the next account starts on a version everyone has.
@@ -6401,18 +6401,18 @@ function visibleTextArea() {
 // Top and bottom bars on the Read page slide away while reading (body.bars-hidden).
 function setBars(visible) { document.body.classList.toggle('bars-hidden', !visible); }
 
-// The screen being shown (a tab, a conversation, a book, a PDF, the commentary), kept for this session — so a reload
-// (for a new version, say) comes back to it.
+// The screen being shown (a tab, a conversation, a book, a PDF, the commentary), kept on this phone — so a reload (for
+// a new version, say), or opening the app again, comes back to it.
 function saveScreen() {
   try {
-    sessionStorage.setItem('bs.screen', JSON.stringify({ tab: state.tab, notesTab: state.notesTab,
+    localStorage.setItem('bs.screen', JSON.stringify({ tab: state.tab, notesTab: state.notesTab,
       chat: state.tab === 'chat' && state.chat ? state.chat : null, book: state.tab === 'book' ? lib.current?.id : null,
       pdf: state.openPdf || null, verse: state.tab === 'commentary' ? cm.returnVerse : null }));
   } catch { /* fine */ }
 }
 async function restoreScreen() {
   let s = null;
-  try { s = JSON.parse(sessionStorage.getItem('bs.screen') || 'null'); } catch { /* none */ }
+  try { s = JSON.parse(localStorage.getItem('bs.screen') || 'null'); } catch { /* none */ }
   if (!s?.tab) return false;
   if (s.notesTab) state.notesTab = s.notesTab;
   if (s.tab === 'chat' && s.chat) { state.chat = s.chat; state.tab = 'chat'; }
