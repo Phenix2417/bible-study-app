@@ -3858,7 +3858,11 @@ async function previewChatFile(f) {
   try { const res = await fetch(url); if (!res.ok) throw new Error(); buf = await res.arrayBuffer(); }
   catch { return box.isConnected && fail(tr("Couldn't load this file. Check your connection and try again.")); }
   if (!box.isConnected) return;
-  if (isPdf) return previewPdf(buf, body, cleanups).catch(() => fail(tr("This PDF couldn't be shown.")));
+  if (isPdf) {
+    const pageLine = h('div', { class: 'fp-sub' });
+    box.querySelector('.fp-heading')?.append(pageLine);
+    return previewPdf(buf, body, cleanups, 1, null, { pageLine }).catch(() => fail(tr("This PDF couldn't be shown.")));
+  }
   // An ebook or text: page by page, with its contents.
   let book;
   try { book = isEpubFile(f) ? await openEpub(buf) : openText(buf, f.name.replace(/\.[^.]+$/, '')); } catch { return fail(tr("This book couldn't be opened.")); }
@@ -3963,6 +3967,41 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const doc = own ? await openPdfBytes(buf) : buf;
   if (own) cleanups.push(() => doc.destroy());
   const pages = h('div', { class: 'fp-pdf book' });
+  // Page numbers as printed: the PDF's own page labels if it has them; else the number printed in the page's top or
+  // bottom margin, found as pages are shown, and carried on to the pages around it (front matter shows its place).
+  let labels = null;
+  try { const l = await doc.getPageLabels(); if (l?.some((x, i) => x && x !== String(i + 1))) labels = l; } catch { /* none */ }
+  const printed = new Map();
+  let offset = null;
+  const labelOf = (n) => labels?.[n - 1] || (printed.get(n) != null ? String(printed.get(n)) : offset != null && n + offset > 0 ? String(n + offset) : String(n));
+  const findPrinted = async (n) => {
+    if (labels || printed.has(n)) return;
+    printed.set(n, null);
+    try {
+      const page = await doc.getPage(n), vp = page.getViewport({ scale: 1 }), tc = await page.getTextContent(), { Util } = await loadPdfjs();
+      for (const it of tc.items) {
+        const t = (it.str || '').trim();
+        if (!/^\d{1,4}$/.test(t)) continue;
+        const y = Util.transform(vp.transform, it.transform)[5] / vp.height;
+        if ((y < 0.1 || y > 0.9) && Math.abs(Number(t) - n) <= 100) { printed.set(n, Number(t)); offset = Number(t) - n; break; }
+      }
+    } catch { /* not readable: carried on from others */ }
+    if (n === at) showPageLine();
+  };
+  // The page shown, in the title bar's line (and its place in the file, when that differs).
+  const showPageLine = () => {
+    if (!opts.pageLine) return;
+    const label = labelOf(at);
+    opts.pageLine.textContent = label === String(at) ? partOfWhole(true, at, doc.numPages) : `${pageLabel(label)} · ${at}/${doc.numPages}`;
+  };
+  // A page by its printed number (or, failing that, its place in the file).
+  const indexOfLabel = (text) => {
+    const t = String(text).trim();
+    if (labels) { const i = labels.indexOf(t); if (i >= 0) return i + 1; }
+    const v = parseInt(t, 10);
+    if (!(v >= 1)) return 0;
+    return offset != null && !labels ? v - offset : v;
+  };
 
   // Enlarge: the page twice the screen's width, read a part at a time (see `step`); the button then shrinks it back.
   const sizeBtn = h('button', { class: 'fp-size-btn', type: 'button' }); // (a floating icon over the page: Enlarge 2×)
@@ -4150,7 +4189,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const n = Math.max(1, Math.min(doc.numPages, Math.round(pages.scrollLeft / pages.clientWidth) + 1));
     if (n === at) return;
     if (zoom > 1) { const prev = sheets[at - 1]; zoom = 1; prev.classList.remove('zoomed'); fit(prev); prev.scrollLeft = prev.scrollTop = 0; pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); }
-    at = n; onPage?.(n);
+    at = n; onPage?.(n); showPageLine(); findPrinted(n);
     // A new page hides the bars and buttons (a tap in the middle shows them again).
     viewBars(body, false);
     if (enlarged) enlargeHere(arriveAt); else showSize();
@@ -4520,7 +4559,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(pages.panTimer); pages.panTimer = setTimeout(() => { sharpen(); updateHint(); }, 150); } }, { passive: true }));
   const onResize = () => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; };
   addEventListener('resize', onResize); cleanups.push(() => removeEventListener('resize', onResize));
-  requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; showSize(); });
+  requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; showSize(); showPageLine(); findPrinted(at); });
   // For the reader's menu.
   return {
     get trim() { return trim; },
@@ -4532,6 +4571,10 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
       requestAnimationFrame(() => { pages.scrollLeft = (at - 1) * pages.clientWidth; });
     },
     goTo(n) { const k = Math.max(1, Math.min(doc.numPages, n)); pages.scrollTo({ left: (k - 1) * pages.clientWidth }); },
+    // Go to a page by the number printed on it.
+    goToLabel(text) { const n = indexOfLabel(text); if (n >= 1 && n <= doc.numPages) this.goTo(n); else toast('There is no such page.'); },
+    get label() { return labelOf(at); },
+    get labels() { return [labelOf(1), labelOf(doc.numPages)]; },
     pages: doc.numPages,
   };
 }
@@ -4539,7 +4582,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
 function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, onClose = null, view = {}, onReady = null } = {}) {
   const cleanups = onClose ? [onClose] : [];
   const body = h('div', { class: 'fp-body' }, h('p', { class: 'empty-inline' }, 'Opening…'));
-  fullScreenView({ title, titleClass: 'lib-title', menu, body, cleanups });
+  const pageLine = h('div', { class: 'fp-sub' });
+  fullScreenView({ title, titleClass: 'lib-title', sub: pageLine, menu, body, cleanups });
+  view = { ...view, pageLine };
   previewPdf(doc, body, cleanups, start, onPage, view).then((ctl) => onReady?.(ctl)).catch(() => body.replaceChildren(h('p', { class: 'error' }, "This PDF couldn't be shown.")));
 }
 // A picture, full screen; a tap closes it.
@@ -5804,12 +5849,16 @@ function bookNotesPage(b, place, go) {
       : [h('p', { class: 'empty-inline' }, 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.')])));
 }
 // Go to a page or a chapter by its number (1–max), from a small sheet.
-function askNumber(what, max, value, go) {
+// free: the number as typed is passed on (a page as printed, which may not be a plain count); range: [first, last] shown.
+function askNumber(what, max, value, go, { free = false, range = [1, max] } = {}) {
   const page = what === 'page';
-  const input = h('input', { type: 'number', min: 1, max, inputmode: 'numeric', value: String(value) });
-  const submit = (close) => { const n = parseInt(input.value, 10); if (n >= 1) { close(); go(Math.min(n, max)); } };
+  const input = h('input', free ? { type: 'text', inputmode: 'numeric', value: String(value) } : { type: 'number', min: 1, max, inputmode: 'numeric', value: String(value) });
+  const submit = (close) => {
+    if (free) { if (input.value.trim()) { close(); go(input.value.trim()); } return; }
+    const n = parseInt(input.value, 10); if (n >= 1) { close(); go(Math.min(n, max)); }
+  };
   openSheet((close) => [h('h2', {}, page ? 'Go to page' : 'Go to chapter'),
-    h('label', { class: 'field' }, h('span', {}, `${tr(page ? 'Page' : 'Chapter')} (1–${max})`), input),
+    h('label', { class: 'field' }, h('span', {}, `${tr(page ? 'Page' : 'Chapter')} (${range[0]}–${range[1]})`), input),
     h('div', { class: 'sheet-actions' }, h('span', { class: 'spacer' }), h('button', { class: 'text-btn', type: 'button', onclick: close }, 'Cancel'),
       h('button', { class: 'filled-btn', type: 'button', onclick: () => submit(close) }, 'Go'))], { label: page ? 'Go to page' : 'Go to chapter' });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.querySelector('.sheet .filled-btn')?.click(); });
@@ -5853,7 +5902,7 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
     const menu = moreMenu([
       { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
       { id: 'pdf-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => bookNotesPage(b, (n) => pageLabel(n.chapter + 1), (n) => ctl?.goTo(n.chapter + 1)) },
-      { id: 'pdf-goto', label: 'Go to page…', icon: ICONS.contents, action: () => ctl && askNumber('page', ctl.pages, b.position ? b.position.chapter + 1 : 1, (n) => ctl.goTo(n)) },
+      { id: 'pdf-goto', label: 'Go to page…', icon: ICONS.contents, action: () => ctl && askNumber('page', ctl.pages, ctl.label, (t) => ctl.goToLabel(t), { free: true, range: ctl.labels }) },
     ], { lang: false });
     try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
     openPdfPages(b.title, doc, (b.position?.chapter ?? 0) + 1, { onPage: save, menu,
