@@ -1090,7 +1090,9 @@ img { -webkit-user-drag: none; }
 .bookmark-label { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; display: flex; flex-direction: column; gap: 2px; }
 .bookmark-book, .note-over { color: var(--muted); font-size: 13px; }
 .bookmark-sub, .note-under { color: var(--muted); font-size: 14px; }
-.note-over { margin: -4px 0 6px; overflow-wrap: anywhere; }
+.note-top { display: flex; align-items: flex-start; gap: 16px; margin: -4px 0 6px; }
+.note-over { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.note-top .note-time { flex: none; font-size: 13px; margin-left: auto; text-align: right; }
 .note-foot { margin: -4px 0 10px; color: var(--muted); font-size: 13px; }
 .note-foot .note-time, .note-under .note-time { font-size: inherit; }
 .note-under { margin: -4px 0 10px; } /* (a long title goes on to the next line) */
