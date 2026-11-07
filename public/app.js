@@ -3957,7 +3957,6 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     pg.prepend(canvas);
     if (!sheet.dataset.crop) { sheet.dataset.crop = JSON.stringify(findCrop(canvas)); if (trim) fit(sheet); }
     paintMarks(sheet).catch(() => {});
-    if (!sheet.dataset.cols) textColumns(p).then((c) => { sheet.dataset.cols = c ? '1' : '0'; if (c) sheet.dataset.colx = JSON.stringify(c); if (n === at) showSize(); }).catch(() => { sheet.dataset.cols = '0'; });
     placeCrop(sheet);
   };
   const io = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) draw(e.target).catch(() => {}); }, { root: pages, rootMargin: '0px 100%' });
@@ -3997,22 +3996,21 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // (as the bands going down do), and you can see where you left off.
   let enlarged = false, arriveAt = 'start';
   const ENLARGE = 1.82, OVERLAP = 0.15;
-  // How far Enlarge goes: about twice the screen's width (the "2" button), or — on a page of 3 or more columns, with its
-  // own button numbered so — half a screen less than the page has columns (2.5 for 3), each column centred with a little room.
+  // How far Enlarge goes: about twice the screen's width, or 2.5 times. (Columns aren't detected: the views across the
+  // page follow the size — two at 2×, three at 2.5×.)
   let enlargeBy = 'double';
-  const colsOf = (sheet) => { const n = sheet?.dataset.colx ? JSON.parse(sheet.dataset.colx).length : 0; return n > 2 ? n : 0; };
-  const colsTimes = (n) => n - 0.5;
-  // What the size button's next tap does: enlarge 2×, enlarge by the columns (a page of 3 or more), or shrink.
-  // (Just after enlarging 2× on such a page, it offers 2.5× for a moment, then turns into Shrink.)
+  const WIDER = 2.5;
+  // What the size button's next tap does: enlarge 2×, enlarge 2.5×, or shrink. Just after enlarging 2× it offers 2.5×
+  // for a moment, then turns into Shrink.
   let choosing = false, choosingTimer = null;
   const sizeNext = () => {
-    const n = colsOf(sheets[at - 1]);
     if (zoom <= 1) return 'double';
-    return n && choosing && enlargeBy !== 'columns' ? 'columns' : 'shrink';
+    return choosing && enlargeBy !== 'wider' ? 'wider' : 'shrink';
   };
+  // Reading order: a page's own choice, else the last one made in this book, else across.
   const flows = { ...(opts.flows || {}) };
-  const downOf = (sheet) => (sheet && flows[sheet.dataset.n] ? flows[sheet.dataset.n] === 'down' : sheet?.dataset.cols === '1');
-  const enlargeTimes = (sheet) => (enlargeBy === 'columns' && colsOf(sheet) ? colsTimes(colsOf(sheet)) : ENLARGE);
+  const downOf = (sheet) => (flows[sheet?.dataset.n] || flows.default) === 'down';
+  const enlargeTimes = () => (enlargeBy === 'wider' ? WIDER : ENLARGE);
   const enlargeZoom = (sheet) => { const ratio = ratioOf(sheet), fw = Math.min(sheet.clientWidth - 16, (sheet.clientHeight - 16) * ratio); return (enlargeTimes(sheet) * sheet.clientWidth) / fw; };
   // Shade, for a moment, the part of the screen that was also on the screen before (where you left off).
   const markSeen = (sheet, from, to) => {
@@ -4028,12 +4026,11 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   };
   const showSize = () => {
     setTimeout(() => updateHint(), 60);
-    // One button. On a page of 3 or more columns it goes 2× → 2.5× (columns less a half) → back, showing the size its
-    // next tap gives; on other pages, Enlarge ↔ Shrink, with no number.
-    const n = colsOf(sheets[at - 1]), next = sizeNext();
-    const times = next === 'double' ? 2 : next === 'columns' ? colsTimes(n) : null;
-    sizeBtn.replaceChildren(svg(next === 'shrink' ? ICONS.shrink : ICONS.enlarge), n && times ? h('span', { class: 'fp-size-n', 'aria-hidden': 'true' }, String(times)) : '');
-    const label = next === 'shrink' ? tr('Shrink') : n ? `${tr('Enlarge')} ${times}×` : tr('Enlarge');
+    // One button: 2× → (2.5× for a moment) → Shrink, showing the size its next tap gives.
+    const next = sizeNext();
+    const times = next === 'double' ? 2 : next === 'wider' ? WIDER : null;
+    sizeBtn.replaceChildren(svg(next === 'shrink' ? ICONS.shrink : ICONS.enlarge), times ? h('span', { class: 'fp-size-n', 'aria-hidden': 'true' }, String(times)) : '');
+    const label = next === 'shrink' ? tr('Shrink') : `${tr('Enlarge')} ${times}×`;
     sizeBtn.setAttribute('aria-label', label); sizeBtn.title = label;
     // The reading-order button shows the page's order now.
     const down = downOf(sheets[at - 1]);
@@ -4059,7 +4056,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     clearTimeout(choosingTimer); choosing = false;
     if (next === 'shrink') { shrinkHere(); return; }
     enlargeBy = next; enlarged = true;
-    if (next === 'double' && colsOf(sheets[at - 1])) { choosing = true; choosingTimer = setTimeout(() => { choosing = false; showSize(); }, 2500); }
+    if (next === 'double') { choosing = true; choosingTimer = setTimeout(() => { choosing = false; showSize(); }, 2500); }
     enlargeHere('start');
   });
   // Reading order, per page (kept for a shelf book): down each column first, or across then down. It decides which way
@@ -4068,7 +4065,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const sheet = sheets[at - 1];
     if (!sheet) return;
     const v = downOf(sheet) ? 'across' : 'down';
-    flows[sheet.dataset.n] = v; opts.onFlow?.(Number(sheet.dataset.n), v);
+    flows[sheet.dataset.n] = v; flows.default = v; opts.onFlow?.(Number(sheet.dataset.n), v); opts.onFlow?.('default', v);
     toast(v === 'down' ? 'Reading order: down the columns' : 'Reading order: across');
     showSize();
   });
@@ -4469,35 +4466,6 @@ function lookUpWord(word) {
     defs.replaceChildren(...r.en.map((g) => h('div', { class: 'dict-sense' }, h('div', { class: 'dict-pos' }, g.p),
       h('ol', {}, ...g.defs.map((d) => h('li', { class: 'dict-en' }, d.d, d.ex ? h('div', { class: 'dict-ex' }, d.ex) : null))))));
   }).catch((e) => defs.replaceChildren(h('p', { class: 'dict-muted' }, e instanceof OfflineError ? 'The dictionary needs a connection.' : e.message)));
-}
-// Whether a page is set in columns of text: its lines start in two or more places well apart, where many narrow lines begin.
-async function textColumns(page) {
-  const tc = await page.getTextContent(), W = page.getViewport({ scale: 1 }).width;
-  const lines = [];
-  let end = null, base = null;
-  for (const it of tc.items) {
-    if (!it.str?.trim()) continue;
-    const x = it.transform[4], y = it.transform[5];
-    if (base === null || Math.abs(y - base) > 1 || x < end - 2 || x > end + W * 0.04) lines.push({ x, w: it.width });
-    else lines[lines.length - 1].w = x + it.width - lines[lines.length - 1].x;
-    end = x + it.width; base = y;
-  }
-  const narrow = lines.filter((l) => l.w < W * 0.55 && l.w > W * 0.08);
-  if (narrow.length < 8) return null;
-  const starts = [];
-  for (const l of narrow.sort((p, q) => p.x - q.x)) { const c = starts.find((t) => Math.abs(t.x - l.x) < W * 0.03); if (c) c.n++; else starts.push({ x: l.x, n: 1 }); }
-  const cols = [];
-  // A column of the text is where many lines start: as many as the fullest column's, near enough (not a few short
-  // captions — a timeline's or a picture's — that happen to start together).
-  const most = Math.max(...starts.map((t) => t.n));
-  for (const x of starts.filter((t) => t.n >= Math.max(4, most * 0.4)).map((t) => t.x / W).sort((p, q) => p - q)) if (!cols.length || x - cols[cols.length - 1] > 0.15) cols.push(x);
-  if (cols.length < 2) return null;
-  // Each column's span (left and right, as shares of the page's width): from where its lines start to where the longest ends.
-  return cols.map((x0, i) => {
-    const next = cols[i + 1] ?? Infinity;
-    const ends = narrow.filter((l) => l.x / W >= x0 - 0.03 && l.x / W < next - 0.03).map((l) => (l.x + l.w) / W);
-    return [x0, Math.min(next, Math.max(x0 + 0.05, ...ends))];
-  });
 }
 // A PDF's pages as printed, full screen, from a given page. menu: a button for the top bar; onClose: when it's closed.
 function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, onClose = null, view = {}, onReady = null } = {}) {
