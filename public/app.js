@@ -6092,8 +6092,17 @@ async function placeIn(b, book, chapter, printed = null, pageText = null) {
   const last = /^(.*?)[\s.:：-]*(\d{1,3})$/u.exec(labels.at(-1) || '');
   if (!pdf && labels.length > 1 && last && shortFor(last[1], labels.at(-2))) return { main: `${withoutNumbers(labels.at(-2))} ${last[2]}`, sub: null };
   // No numbers but the printed page (a PDF) and the chapter's (an ebook's heading, as printed: "Chapter 2 The Beginning").
-  const names = pdf ? labels.map(withoutNumbers)
-    : [await printedHeading(b, book, path[0]) || labels[0], ...labels.slice(1).map(withoutNumbers)];
+  let names;
+  if (pdf) names = labels.map(withoutNumbers);
+  else {
+    // The chapter is the level printed as one ("Chapter 2 …", "第 2 章 …"), which may sit under a part ("Part 1:
+    // Introduction", left out); without one, the top level. Under it, the sections, without numbers.
+    const printed = await Promise.all(path.map(async (t) => await printedHeading(b, book, t) || t.label));
+    const CHAPTER = /\bchapter\s+[\divxlc]+\b|第\s*[\d一二三四五六七八九十百千零〇两]+\s*章/i;
+    let c = printed.length - 1;
+    while (c > 0 && !CHAPTER.test(printed[c])) c--;
+    names = [printed[c], ...labels.slice(c + 1).map(withoutNumbers)];
+  }
   const sub = [names.slice(1).join(' › '), page].filter(Boolean).join(' · ');
   return { main: names[0], sub: sub || null };
 }
@@ -6131,7 +6140,8 @@ async function printedHeading(b, book, entry) {
   const el = entry.anchor ? d.querySelector(`[id="${CSS.escape(ANCHOR_PREFIX + entry.anchor)}"]`) : null; // (ids as rendered)
   const hd = !el ? heads[0] : /^H[1-6]$/.test(el.tagName) ? el : el.querySelector('h1, h2, h3, h4, h5, h6')
     || heads.find((x) => el.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING);
-  const text = hd?.textContent.replace(/\s+/g, ' ').trim() || '';
+  hd?.querySelectorAll('br').forEach((br) => br.replaceWith(' ')); // ("Chapter 2⏎Title" reads "Chapter 2 Title")
+  const text = hd?.textContent.replace(/\[\d{1,3}\]|[*†‡]+$/g, '').replace(/\s+/g, ' ').trim() || ''; // (no footnote marks)
   if (!text || text.length > 80 || !NUMBERED.test(text)) return null;
   const want = entry.label.toLowerCase().replace(/\s+/g, ' ').trim();
   return !want || text.toLowerCase().includes(want) ? text : null;
