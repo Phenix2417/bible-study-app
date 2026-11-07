@@ -6450,6 +6450,25 @@ function noteScreen() {
   if (top && screenKey(top) === screenKey(cur)) { nav.stack[nav.stack.length - 1] = cur; return; }
   nav.stack.push(cur);
   if (nav.stack.length > 40) nav.stack.shift();
+  // Each screen is a step in the phone's own history too: its back gesture (or button) comes back through them, and
+  // past the first one leaves the app, as any app does.
+  if (nav.stack.length > 1) { try { history.pushState({ screen: nav.stack.length }, ''); } catch { /* fine */ } }
+}
+// Going back with the phone's back (or our slide): a sheet, menu or full-screen view on top closes first (as Escape
+// does), staying on the screen; else the screen before.
+window.addEventListener('popstate', () => {
+  if (document.querySelector('.scrim, .more-menu, .msg-pop, .toc-page, .file-preview')) {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    try { history.pushState({ screen: nav.stack.length }, ''); } catch { /* fine */ }
+    return;
+  }
+  backScreen();
+});
+// The slide to the right: back through the phone's history — to the screen before, or, from the first, out of the app.
+function slideBack() {
+  if (nav.stack.length >= 2) { history.back(); return; }
+  history.back(); // (nothing of ours before: the phone takes it — out of the app, as its own back would)
+  setTimeout(() => { try { window.close(); } catch { /* not ours to close */ } }, 150);
 }
 // Back to the screen before this one, if there is one (says whether it went).
 function backScreen() {
@@ -6466,7 +6485,7 @@ function backScreen() {
   render();
   return true;
 }
-// A slide to the right goes back — anywhere but on the pages read by turning (the Bible, a book, a PDF, the commentary,
+// A slide to the right goes back (to the screen before; from the first, out of the app) — anywhere but on the pages read by turning (the Bible, a book, a PDF, the commentary,
 // where it turns the page), over a sheet or menu, or on something that itself scrolls sideways.
 {
   let start = null;
@@ -6483,7 +6502,7 @@ function backScreen() {
     const t = e.changedTouches[0], dx = t.clientX - start.x, dy = t.clientY - start.y;
     const ok = dx > 80 && Math.abs(dy) < dx * 0.5 && Date.now() - start.time < 700;
     start = null;
-    if (ok) backScreen();
+    if (ok) slideBack();
   }, { passive: true });
 }
 async function render() {
