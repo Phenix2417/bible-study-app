@@ -4267,7 +4267,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   document.addEventListener('mousemove', onDragMouse);
   cleanups.push(() => { document.removeEventListener('touchend', stopDrag); document.removeEventListener('mouseup', stopDrag);
     document.removeEventListener('touchmove', onDragTouch); document.removeEventListener('mousemove', onDragMouse); });
-  // A long press on a word selects it (keep the finger down and slide to select more); a double tap looks it up.
+  // A long press on a word selects it (keep the finger down and slide to select more); a double tap zooms.
   const selectAt = async (cx, cy) => {
     const i = await wordIndexAt(cx, cy);
     if (i < 0) return false;
@@ -4276,13 +4276,15 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     paintSel();
     return true;
   };
-  // A double tap: the word selected, and the dictionary open in its bubble (as in an EPUB).
-  const lookUpAt = async (cx, cy) => {
-    const i = await wordIndexAt(cx, cy);
-    if (i < 0) return;
-    navigator.vibrate?.(8);
-    sel = { n: at, a: i, b: i };
-    paintSel(true);
+  // A double tap zooms, as in any PDF reader: enlarged around the spot tapped, or (enlarged) back to the whole page.
+  const zoomAt = (cx, cy) => {
+    clearSel();
+    if (zoom > 1) { shrinkHere(); return; }
+    const sheet = sheets[at - 1];
+    if (!sheet) return;
+    enlarged = true;
+    setZoom(enlargeZoom(sheet), cx, cy);
+    showSize(); sharpen();
   };
   pages.addEventListener('scroll', () => { if (sel && pageAt() !== sel.n) clearSel(); }, { passive: true });
   cleanups.push(clearSel);
@@ -4333,8 +4335,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   pages.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) { clearTimeout(tapTimer); pinch = { d: dist(e.touches), z: zoom, mid: mid(e.touches) }; e.preventDefault(); return; }
     const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now(), hadSel: !!sel };
-    // A double tap on a word looks it up (as in an EPUB); anywhere else it does nothing.
-    if (Date.now() - lastTap < 300 && Math.hypot(t.clientX - lastTapAt[0], t.clientY - lastTapAt[1]) < 30) { clearTimeout(tapTimer); e.preventDefault(); lookUpAt(t.clientX, t.clientY); lastTap = 0; down = null; return; }
+    // A double tap (at the same spot) zooms in there, or back out.
+    if (Date.now() - lastTap < 300 && Math.hypot(t.clientX - lastTapAt[0], t.clientY - lastTapAt[1]) < 30) { clearTimeout(tapTimer); e.preventDefault(); zoomAt(t.clientX, t.clientY); lastTap = 0; down = null; return; }
     // A long press on a word selects it.
     clearTimeout(longTimer);
     const d = down;
@@ -4391,7 +4393,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const x = e.clientX, y = e.clientY;
     clearTimeout(tapTimer); tapTimer = setTimeout(async () => { const n = await noteAt(x, y); if (n) noteEditor(n); else (tapAction(x, y) || toggleChrome)(); }, 250);
   });
-  pages.addEventListener('dblclick', (e) => { if (!('ontouchstart' in window)) { clearTimeout(tapTimer); lookUpAt(e.clientX, e.clientY); } });
+  pages.addEventListener('dblclick', (e) => { if (!('ontouchstart' in window)) { clearTimeout(tapTimer); zoomAt(e.clientX, e.clientY); } });
   // With a mouse: press and drag across words to select them.
   let mouseSelected = false;
   pages.addEventListener('mousedown', async (e) => {
