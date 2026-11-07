@@ -961,7 +961,6 @@ span.verse-card-text { display: block; }
 .file-expiry { font-size: 12px; opacity: .75; margin-top: -2px; }
 .chat-bubble.media .file-expiry { padding: 2px 4px 0; color: var(--muted); opacity: 1; text-align: right; }
 .chat-line:not(.mine) .chat-bubble.media .file-expiry { text-align: left; }
-.pdf-page-img { width: 100%; height: auto; display: block; background: #fff; }
 /* Files being sent outside chat sit where chat's do: at the bottom, just above the tabs (as above chat's box). */
 .uploads-dock { position: fixed; z-index: 11; left: 50%; transform: translateX(-50%); width: min(648px, calc(100% - 32px));
   bottom: calc(84px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; }
@@ -979,9 +978,3 @@ span.verse-card-text { display: block; }
 .top-note-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .top-note-title { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top-note-body { font-size: 13px; color: var(--muted); }
-/* A PDF page in the reader: its pictures and tables among the text. */
-.pdf-figure { margin: 1em 0; text-align: center; }
-.pdf-figure-img { max-width: 100%; height: auto; border-radius: 4px; cursor: zoom-in; background: #fff; }
-.pdf-table { border-collapse: collapse; width: 100%; margin: 1em 0; font-size: .9em; display: block; overflow-x: auto; }
-.pdf-table td { border: 1px solid var(--divider); padding: 4px 8px; vertical-align: top; }
-.pdf-table tr:first-child td { font-weight: 600; background: var(--surface); }
