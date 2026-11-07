@@ -3893,16 +3893,41 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
     const slot = h('div', { class: 'fp-page', dataset: { n: String(n) }, style: `aspect-ratio:${base.width}/${base.height}` });
     slots.push(slot); pages.append(slot);
   }
+  // Each page is drawn once at the screen's width; zoomed in, the part on screen is drawn again over it, sharp at the
+  // zoom (a whole page that big would be more than a phone will draw, and come out blurred).
+  const dpr = Math.min(devicePixelRatio || 1, 3);
   const drawn = new Map(); // page -> the width it was drawn for
   const draw = async (slot) => {
-    const n = Number(slot.dataset.n), want = Math.min(4096, Math.round(slot.clientWidth * Math.min(devicePixelRatio || 1, 2.5)));
+    const n = Number(slot.dataset.n), want = Math.min(2400, Math.round(slot.clientWidth / zoom * dpr));
     if (drawn.get(n) >= want * 0.9) return; drawn.set(n, want);
     const p = await doc.getPage(n), vp1 = p.getViewport({ scale: 1 });
     slot.style.aspectRatio = `${vp1.width}/${vp1.height}`;
     const scale = want / vp1.width, vp = p.getViewport({ scale });
-    const canvas = h('canvas', { width: Math.floor(vp.width), height: Math.floor(vp.height) });
+    const canvas = h('canvas', { class: 'fp-base', width: Math.floor(vp.width), height: Math.floor(vp.height) });
     await p.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-    slot.replaceChildren(canvas);
+    slot.querySelector('.fp-base')?.remove();
+    slot.prepend(canvas);
+  };
+  // The visible part of a page, sharp at the current zoom.
+  const tasks = new Map();
+  const detail = async (slot) => {
+    tasks.get(slot)?.cancel?.();
+    slot.querySelector('.fp-detail')?.remove();
+    if (zoom <= 1) return;
+    const sr = slot.getBoundingClientRect(), vr = pages.getBoundingClientRect();
+    const x0 = Math.max(0, vr.left - sr.left), y0 = Math.max(0, vr.top - sr.top);
+    const x1 = Math.min(sr.width, vr.right - sr.left), y1 = Math.min(sr.height, vr.bottom - sr.top);
+    if (x1 <= x0 || y1 <= y0) return;
+    const p = await doc.getPage(Number(slot.dataset.n)), vp1 = p.getViewport({ scale: 1 });
+    const scale = (sr.width * dpr) / vp1.width;
+    const vp = p.getViewport({ scale, offsetX: -x0 * dpr, offsetY: -y0 * dpr });
+    const c = h('canvas', { class: 'fp-detail', width: Math.ceil((x1 - x0) * dpr), height: Math.ceil((y1 - y0) * dpr),
+      style: `left:${x0}px;top:${y0}px;width:${x1 - x0}px;height:${y1 - y0}px` });
+    const task = p.render({ canvasContext: c.getContext('2d'), viewport: vp });
+    tasks.set(slot, task);
+    try { await task.promise; } catch { return; } // (cancelled: a newer one is on its way)
+    slot.querySelector('.fp-detail')?.remove();
+    slot.append(c);
   };
   const io = new IntersectionObserver((list) => {
     for (const e of list) if (e.isIntersecting) draw(e.target).catch(() => {});
@@ -3928,9 +3953,19 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
     const px = pages.scrollLeft + ox, py = pages.scrollTop + oy;
     pages.style.setProperty('--zoom', String(zoom));
     pages.classList.toggle('zoomed', zoom > 1);
+    pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); // (drawn for the old zoom; drawn again when it settles)
     pages.scrollLeft = px * (zoom / old) - ox; pages.scrollTop = py * (zoom / old) - oy;
   };
-  const sharpen = () => { for (const sl of slots) { const b = sl.getBoundingClientRect(), r = pages.getBoundingClientRect(); if (b.bottom > r.top - 200 && b.top < r.bottom + 200) draw(sl).catch(() => {}); } };
+  const sharpen = () => {
+    const r = pages.getBoundingClientRect();
+    for (const sl of slots) {
+      const b = sl.getBoundingClientRect();
+      if (b.bottom > r.top && b.top < r.bottom) detail(sl).catch(() => {}); else if (sl.querySelector('.fp-detail')) { tasks.get(sl)?.cancel?.(); sl.querySelector('.fp-detail').remove(); }
+    }
+  };
+  // Scrolling while zoomed in: the newly shown part is drawn sharp once scrolling settles.
+  let settle = null;
+  pages.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(settle); settle = setTimeout(sharpen, 150); } }, { passive: true });
   let pinch = null, lastTap = 0;
   const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
