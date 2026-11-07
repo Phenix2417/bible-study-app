@@ -4013,6 +4013,27 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
     markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], parts[to]);
     sheet.scrollTo({ left: parts[to][0], top: parts[to][1], behavior: 'smooth' });
   };
+  // Enlarged, a tap near the bottom moves down a band (the same side of the page), near the top up one; past the
+  // bottom it goes to the next page's first part, and above the top to the page before's last part.
+  const stepDown = (dir) => {
+    const sheet = sheets[at - 1];
+    const maxY = sheet.scrollHeight - sheet.clientHeight, band = Math.max(1, sheet.clientHeight * (1 - OVERLAP));
+    const ys = []; for (let y = 0; y < maxY - 4; y += band) ys.push(Math.round(y)); ys.push(Math.max(0, maxY));
+    const row = ys.reduce((best, y, i) => (Math.abs(y - sheet.scrollTop) < Math.abs(ys[best] - sheet.scrollTop) ? i : best), 0);
+    const to = row + dir;
+    if (to < 0 || to >= ys.length) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); return; }
+    markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], [sheet.scrollLeft, ys[to]]);
+    sheet.scrollTo({ left: sheet.scrollLeft, top: ys[to], behavior: 'smooth' });
+  };
+  // Where a tap is: near a side (it moves across), else near the top or bottom (it moves down or up), else neither.
+  const tapAction = (x, y) => {
+    const side = sideOfTap(pages, x);
+    if (side) return () => (zoom > 1 ? step(side) : turn(side));
+    const r = pages.getBoundingClientRect(), zone = Math.min(r.height * 0.18, 120);
+    const v = y > r.bottom - zone ? 1 : y < r.top + zone ? -1 : 0;
+    if (v) return () => (zoom > 1 ? stepDown(v) : turn(v));
+    return null;
+  };
   let settle = null;
   pages.addEventListener('scroll', () => { clearTimeout(settle); settle = setTimeout(show, 80); }, { passive: true });
   const turn = (dir) => {
@@ -4040,13 +4061,17 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
     const t = e.changedTouches[0];
     if (!down || Date.now() - down.time > 350 || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10) { down = null; return; }
     down = null; lastTap = Date.now();
-    const side = sideOfTap(pages, t.clientX);
-    if (side) { clearTimeout(tapTimer); tapTimer = setTimeout(() => (zoom > 1 ? step(side) : turn(side)), 280); }
+    const act = tapAction(t.clientX, t.clientY);
+    if (act) { clearTimeout(tapTimer); tapTimer = setTimeout(act, 280); }
   });
   // A mouse: click a side to turn; Ctrl + wheel (a trackpad pinch) zooms. Keys: ← → turn the page.
-  pages.addEventListener('click', (e) => { if (e.pointerType === 'mouse' || e.detail && !('ontouchstart' in window)) { const side = sideOfTap(pages, e.clientX); if (side) (zoom > 1 ? step(side) : turn(side)); } });
+  pages.addEventListener('click', (e) => { if (e.pointerType === 'mouse' || e.detail && !('ontouchstart' in window)) tapAction(e.clientX, e.clientY)?.(); });
   pages.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); clearTimeout(pages.sharpenTimer); pages.sharpenTimer = setTimeout(sharpen, 200); }, { passive: false });
-  const onKey = (e) => { const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0; if (d) (zoom > 1 ? step(d) : turn(d)); };
+  const onKey = (e) => {
+    const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
+    const v = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    if (d) (zoom > 1 ? step(d) : turn(d)); else if (v) { e.preventDefault(); (zoom > 1 ? stepDown(v) : turn(v)); }
+  };
   document.addEventListener('keydown', onKey); cleanups.push(() => document.removeEventListener('keydown', onKey));
   // Zoomed in, moving around the page: the newly shown part is drawn sharp once it settles.
   sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(pages.panTimer); pages.panTimer = setTimeout(sharpen, 150); } }, { passive: true }));
