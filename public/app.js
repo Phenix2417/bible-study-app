@@ -68,6 +68,8 @@ const ICONS = {
   crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
   chevronRight: '<path d="m9 18 6-6-6-6"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  flowDown: '<path d="M6 4v16"/><path d="m3 17 3 3 3-3"/><path d="M18 4v16"/><path d="m15 17 3 3 3-3"/>',
+  flowAcross: '<path d="M4 6h16"/><path d="m17 3 3 3-3 3"/><path d="M4 18h16"/><path d="m17 15 3 3-3 3"/>',
   enlarge: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
   shrink: '<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/>',
   phone: '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>',
@@ -3898,12 +3900,12 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const count = h('div', { class: 'fp-count' }, `1 / ${doc.numPages}`);
   // Enlarge: the page twice the screen's width, read a part at a time (see `step`); the button then shrinks it back.
   const sizeBtn = h('button', { class: 'fp-size-btn', type: 'button' }); // (a floating icon over the page: Enlarge 2×)
-  const colsBtn = h('button', { class: 'fp-size-btn fp-size-cols', type: 'button', hidden: true }); // (Enlarge by columns, for a page of 3 or more)
+  const flowBtn = h('button', { class: 'fp-size-btn fp-flow-btn', type: 'button' }); // (the page's reading order: down the columns, or across)
   // Enlarged: an arrow on the edge to tap (or swipe towards) for the next part — the right edge for a page read
   // across, the bottom for one in columns. Only a mark: taps go through it to the page.
   const nextHint = h('div', { class: 'fp-next-hint', hidden: true, 'aria-hidden': 'true' });
   body.classList.add('grey');
-  body.replaceChildren(pages, count, sizeBtn, colsBtn, nextHint);
+  body.replaceChildren(pages, count, sizeBtn, flowBtn, nextHint);
   const dpr = Math.min(devicePixelRatio || 1, 3);
   const base = (await doc.getPage(1)).getViewport({ scale: 1 });
   const sheets = [];
@@ -4000,6 +4002,14 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   let enlargeBy = 'double';
   const colsOf = (sheet) => { const n = sheet?.dataset.colx ? JSON.parse(sheet.dataset.colx).length : 0; return n > 2 ? n : 0; };
   const colsTimes = (n) => n - 0.5;
+  // What the size button's next tap does: enlarge 2×, enlarge by the columns (a page of 3 or more), or shrink.
+  const sizeNext = () => {
+    const n = colsOf(sheets[at - 1]);
+    if (zoom <= 1) return 'double';
+    return n && !(enlargeBy === 'columns') ? 'columns' : 'shrink';
+  };
+  const flows = { ...(opts.flows || {}) };
+  const downOf = (sheet) => (sheet && flows[sheet.dataset.n] ? flows[sheet.dataset.n] === 'down' : sheet?.dataset.cols === '1');
   const enlargeTimes = (sheet) => (enlargeBy === 'columns' && colsOf(sheet) ? colsTimes(colsOf(sheet)) : ENLARGE);
   const enlargeZoom = (sheet) => { const ratio = ratioOf(sheet), fw = Math.min(sheet.clientWidth - 16, (sheet.clientHeight - 16) * ratio); return (enlargeTimes(sheet) * sheet.clientWidth) / fw; };
   // Shade, for a moment, the part of the screen that was also on the screen before (where you left off).
@@ -4016,20 +4026,18 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   };
   const showSize = () => {
     setTimeout(() => updateHint(), 60);
-    // Each Enlarge button shows how many times it enlarges; the one in use shows Shrink instead.
-    const n = colsOf(sheets[at - 1]), colsOn = zoom > 1 && enlargeBy === 'columns' && !!n, dblOn = zoom > 1 && !colsOn;
-    const paint = (btn, on, times) => {
-      btn.replaceChildren(svg(on ? ICONS.shrink : ICONS.enlarge), on ? '' : h('span', { class: 'fp-size-n', 'aria-hidden': 'true' }, String(times)));
-      const label = on ? tr('Shrink') : `${tr('Enlarge')} ${times}×`;
-      btn.setAttribute('aria-label', label); btn.title = label;
-    };
-    // Enlarged: just the one Shrink button. Not enlarged: a second button only on a page of 3 or more columns, and the
-    // numbers only when there are two to choose from.
-    paint(sizeBtn, dblOn, 2);
-    sizeBtn.hidden = colsOn;
-    colsBtn.hidden = !n || dblOn;
-    if (n) paint(colsBtn, colsOn, colsTimes(n));
-    if (!n || zoom > 1) sizeBtn.querySelector('.fp-size-n')?.remove();
+    // One button. On a page of 3 or more columns it goes 2× → 2.5× (columns less a half) → back, showing the size its
+    // next tap gives; on other pages, Enlarge ↔ Shrink, with no number.
+    const n = colsOf(sheets[at - 1]), next = sizeNext();
+    const times = next === 'double' ? 2 : next === 'columns' ? colsTimes(n) : null;
+    sizeBtn.replaceChildren(svg(next === 'shrink' ? ICONS.shrink : ICONS.enlarge), n && times ? h('span', { class: 'fp-size-n', 'aria-hidden': 'true' }, String(times)) : '');
+    const label = next === 'shrink' ? tr('Shrink') : n ? `${tr('Enlarge')} ${times}×` : tr('Enlarge');
+    sizeBtn.setAttribute('aria-label', label); sizeBtn.title = label;
+    // The reading-order button shows the page's order now.
+    const down = downOf(sheets[at - 1]);
+    flowBtn.replaceChildren(svg(down ? ICONS.flowDown : ICONS.flowAcross));
+    const fl = tr(down ? 'Reading order: down the columns' : 'Reading order: across');
+    flowBtn.setAttribute('aria-label', fl); flowBtn.title = fl;
   };
   // Make the page shown enlarged, at its first part ('start': top left) or its last ('end': bottom right).
   const enlargeHere = (where = 'start') => {
@@ -4044,14 +4052,21 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     });
   };
   const shrinkHere = () => { const sheet = sheets[at - 1]; zoom = 1; enlarged = false; sheet?.classList.remove('zoomed'); if (sheet) { fit(sheet); sheet.scrollLeft = sheet.scrollTop = 0; } pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); showSize(); };
-  // A button: enlarge by its number (from the page's start, or from the same column when switching sizes); the one in use shrinks.
-  const sizeClick = (how) => () => {
-    const inUse = zoom > 1 && (how === 'columns' ? enlargeBy === 'columns' && colsOf(sheets[at - 1]) : !(enlargeBy === 'columns' && colsOf(sheets[at - 1])));
-    if (inUse) { shrinkHere(); return; }
-    enlargeBy = how; enlarged = true; enlargeHere('start');
-  };
-  sizeBtn.addEventListener('click', sizeClick('double'));
-  colsBtn.addEventListener('click', sizeClick('columns'));
+  sizeBtn.addEventListener('click', () => {
+    const next = sizeNext();
+    if (next === 'shrink') { shrinkHere(); return; }
+    enlargeBy = next; enlarged = true; enlargeHere('start');
+  });
+  // Reading order, per page (kept for a shelf book): down each column first, or across then down. It decides which way
+  // the left and right taps (and the arrow) go through the page's parts.
+  flowBtn.addEventListener('click', () => {
+    const sheet = sheets[at - 1];
+    if (!sheet) return;
+    const v = downOf(sheet) ? 'across' : 'down';
+    flows[sheet.dataset.n] = v; opts.onFlow?.(Number(sheet.dataset.n), v);
+    toast(v === 'down' ? 'Reading order: down the columns' : 'Reading order: across');
+    showSize();
+  });
   const pageAt = () => Math.max(1, Math.min(doc.numPages, Math.round(Math.abs(pages.scrollLeft) / pages.clientWidth) + 1));
   // Which page is showing; a new page is shown at its normal size (or enlarged, at its first or last part, if enlarged).
   const show = () => {
@@ -4071,7 +4086,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const maxX = Math.max(0, sheet.scrollWidth - sheet.clientWidth), maxY = Math.max(0, sheet.scrollHeight - sheet.clientHeight);
     const band = Math.max(1, sheet.clientHeight * (1 - OVERLAP));
     let xs = maxX > 4 ? [0, maxX] : [0];
-    const cols = sheet.dataset.cols === '1', colx = cols && sheet.dataset.colx ? JSON.parse(sheet.dataset.colx) : null;
+    const cols = downOf(sheet), colx = sheet.dataset.colx ? JSON.parse(sheet.dataset.colx) : null;
     if (colx && maxX > 4) {
       const pg = sheet.firstChild, pr = pg.getBoundingClientRect(), sr = sheet.getBoundingClientRect(), [cl, , cr] = cropOf(sheet);
       const left = pr.left - sr.left - sheet.clientLeft + sheet.scrollLeft;
@@ -5799,7 +5814,7 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
       setTimeout(() => { input.focus(); input.select(); }, 50);
     };
     openPdfPages(b.title, doc, (b.position?.chapter ?? 0) + 1, { onPage: save, menu,
-      view: { bookId: b.id, trim: store.get(`pdfTrim.${b.id}`, false), onTrim: (on) => store.set(`pdfTrim.${b.id}`, on) }, onReady: (c) => { ctl = c; },
+      view: { bookId: b.id, flows: store.get(`pdfFlow.${b.id}`, {}), onFlow: (n, v) => store.set(`pdfFlow.${b.id}`, { ...store.get(`pdfFlow.${b.id}`, {}), [n]: v }), trim: store.get(`pdfTrim.${b.id}`, false), onTrim: (on) => store.set(`pdfTrim.${b.id}`, on) }, onReady: (c) => { ctl = c; },
       onClose: () => { clearTimeout(timer); if (b.position) api('PUT', `/api/library/${b.id}`, { position: b.position }).catch(() => {}); doc.destroy(); if (state.tab === 'books') renderLibrary(); } });
     return;
   }
