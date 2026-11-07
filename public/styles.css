@@ -1016,12 +1016,12 @@ span.verse-card-text { display: block; }
   background: var(--surface-2); color: var(--on-bg); box-shadow: 0 4px 18px rgba(0,0,0,.25); }
 .pdf-word-text { font-weight: 600; margin-right: 6px; max-width: 50vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pdf-word-bubble .icon-btn { background: none; color: var(--primary); }
-/* Enlarged PDF page: where to tap or swipe for the next part (right edge, or bottom for a page in columns). */
-.fp-next-hint { position: absolute; z-index: 3; display: flex; align-items: center; gap: 4px; border: 0; cursor: pointer;
-  background: rgba(0,0,0,.45); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.25); font: inherit; font-size: 13px; font-weight: 500; animation: hint-in .2s; }
+/* Enlarged PDF page: where to tap or swipe for the next part (right edge, or bottom for a page in columns) — just a light arrow. */
+.fp-next-hint { position: absolute; z-index: 3; display: flex; align-items: center; gap: 2px; border: 0; padding: 6px; cursor: pointer;
+  background: none; box-shadow: none; color: rgba(140, 140, 140, .55); font: inherit; font-size: 12px; font-weight: 500; animation: hint-in .2s; }
 .fp-next-hint[hidden] { display: none; }
-.fp-next-hint .line-icon { width: 26px; height: 26px; }
-.fp-next-hint[data-edge="right"] { right: 0; top: 50%; transform: translateY(-50%); padding: 14px 4px 14px 8px; border-radius: 18px 0 0 18px; flex-direction: column; }
+.fp-next-hint .line-icon { width: 34px; height: 34px; stroke-width: 2.5; }
+.fp-next-hint[data-edge="right"] { right: 0; top: 50%; transform: translateY(-50%); flex-direction: column; }
 .fp-next-hint[data-edge="right"] span { writing-mode: vertical-rl; }
-.fp-next-hint[data-edge="bottom"] { left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); padding: 4px 16px; border-radius: 18px; }
+.fp-next-hint[data-edge="bottom"] { left: 50%; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); }
 @keyframes hint-in { from { opacity: 0; } }
