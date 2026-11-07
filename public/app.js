@@ -4088,17 +4088,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     try { await task.promise; } catch { return; }
     pg.append(c);
   };
-  const setZoom = (z, cx, cy) => {
-    const sheet = sheets[at - 1], old = zoom;
-    zoom = Math.max(1, Math.min(5, z));
-    if (zoom === old || !sheet) return;
-    const r = sheet.getBoundingClientRect(), ox = cx - r.left, oy = cy - r.top;
-    const px = sheet.scrollLeft + ox, py = sheet.scrollTop + oy;
-    pages.querySelectorAll('.fp-detail').forEach((c) => c.remove());
-    fit(sheet);
-    sheet.classList.toggle('zoomed', zoom > 1);
-    sheet.scrollLeft = px * (zoom / old) - ox; sheet.scrollTop = py * (zoom / old) - oy;
-  };
+
   // Enlarged: the page about twice the screen's width — a little less, so its left and right parts overlap by a strip
   // (as the bands going down do), and you can see where you left off.
   let enlarged = false, arriveAt = 'start';
@@ -4147,13 +4137,22 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     flowBtn.setAttribute('aria-label', fl); flowBtn.title = fl;
   };
   // Make the page shown enlarged, at its first part ('start': top left) or its last ('end': bottom right).
+  // where: 'start' (its first part), 'end' (its last), or 'same' — from one size to another, the part at the new size
+  // nearest to what was in the middle of the view (from the whole page: the first part).
   const enlargeHere = (where = 'start') => {
     const sheet = sheets[at - 1];
     if (!sheet) return;
+    const keep = where === 'same' && sheet.classList.contains('zoomed');
+    const fx = (sheet.scrollLeft + sheet.clientWidth / 2) / sheet.scrollWidth, fy = (sheet.scrollTop + sheet.clientHeight / 2) / sheet.scrollHeight;
     zoom = enlargeZoom(sheet); fit(sheet); sheet.classList.add('zoomed');
     pages.querySelectorAll('.fp-detail').forEach((c) => c.remove());
     requestAnimationFrame(() => {
-      const { parts } = partsOf(sheet), p = where === 'end' ? parts.at(-1) : parts[0]; // (its first part, or its last)
+      const { parts } = partsOf(sheet);
+      let p = where === 'end' ? parts.at(-1) : parts[0];
+      if (keep) {
+        const tx = fx * sheet.scrollWidth - sheet.clientWidth / 2, ty = fy * sheet.scrollHeight - sheet.clientHeight / 2;
+        p = parts.reduce((b, q) => (Math.hypot(q[0] - tx, q[1] - ty) < Math.hypot(b[0] - tx, b[1] - ty) ? q : b), parts[0]);
+      }
       sheet.scrollLeft = p[0]; sheet.scrollTop = p[1];
       showSize(); sharpen();
     });
@@ -4165,7 +4164,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (next === 'shrink') { shrinkHere(); flashZoom(); return; }
     enlargeBy = next; enlarged = true;
     if (next === 'double') { choosing = true; choosingTimer = setTimeout(() => { choosing = false; showSize(); }, 2500); }
-    enlargeHere('start'); flashZoom();
+    enlargeHere('same'); flashZoom();
   });
   // Reading order, per page (kept for a shelf book): down each column first, or across then down. It decides which way
   // the left and right taps (and the arrow) go through the page's parts.
@@ -4489,7 +4488,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     return true;
   };
   const doubleTap = (x, y) => { const side = sideOfTap(pages, x); if (side) { clearSel(); turn(side); } else zoomAt(x, y); };
-  // A double tap goes through the sizes, around the spot tapped: the whole page → 2× → 2.5× → the whole page again.
+  // A double tap goes through the sizes: the whole page → 2× (its first part) → 2.5× (the part nearest the one in view) → the whole page.
   const zoomAt = (cx, cy) => {
     clearSel();
     clearTimeout(choosingTimer); choosing = false;
@@ -4499,8 +4498,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     hideBarsToMove();
     if (zoom > 1 && enlargeBy === 'wider') { shrinkHere(); flashZoom(); return; }
     enlarged = true; enlargeBy = zoom > 1 ? 'wider' : 'double';
-    setZoom(enlargeZoom(sheet), cx, cy);
-    showSize(); sharpen(); flashZoom();
+    enlargeHere('same'); flashZoom(); // (the same parts as the size button: from the whole page, the first)
   };
   pages.addEventListener('scroll', () => { if (sel && pageAt() !== sel.n) clearSel(); }, { passive: true });
   cleanups.push(clearSel);
