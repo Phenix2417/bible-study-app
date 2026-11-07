@@ -4526,9 +4526,30 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
       const p = down.pan;
       if (p && (down.panning || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10)) {
         e.preventDefault();
-        if (!down.panning) { down.panning = true; clearTimeout(tapTimer); hideBarsToMove(); }
+        if (!down.panning) {
+          down.panning = true; clearTimeout(tapTimer); hideBarsToMove();
+          p.ox = down.x; p.oy = down.y; p.lock = undefined;
+        }
+        let dx = t.clientX - p.ox, dy = t.clientY - p.oy;
+        // A move within a small angle of straight across (or down) moves the page only that way, so a finger's wobble
+        // doesn't shake it; a clearly slanting one moves it both ways. Which it is shows once the finger has gone a
+        // little way; till then, only the way it's mostly going.
+        if (p.lock === undefined) {
+          if (Math.hypot(dx, dy) < 28) { if (Math.abs(dx) >= Math.abs(dy)) dy = 0; else dx = 0; }
+          else {
+            const ang = Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI;
+            p.lock = ang < 25 ? 'x' : ang > 65 ? 'y' : null;
+            // Both ways from here on: the way held still so far starts from where the page is (nothing jumps).
+            if (p.lock === null) { if (Math.abs(dx) >= Math.abs(dy)) { p.fy = p.maxY ? p.sheet.scrollTop / p.maxY : 0; p.oy = t.clientY; dy = 0; } else { p.fx = p.maxX ? p.sheet.scrollLeft / p.maxX : 0; p.ox = t.clientX; dx = 0; } }
+          }
+        }
+        // Going on clearly the other way too, the lock lets go (from where the page is, so nothing jumps).
+        if (p.lock === 'x' && Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx) * 0.6) { p.fy = p.maxY ? p.sheet.scrollTop / p.maxY : 0; p.oy = t.clientY - 0; dy = 0; p.lock = null; }
+        if (p.lock === 'y' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 0.6) { p.fx = p.maxX ? p.sheet.scrollLeft / p.maxX : 0; p.ox = t.clientX - 0; dx = 0; p.lock = null; }
+        if (p.lock === 'x') dy = 0;
+        if (p.lock === 'y') dx = 0;
         // (The page follows the finger, as when moving paper: finger right, the page goes right — the view, left.)
-        const fx = Math.min(1, Math.max(0, p.fx - (t.clientX - down.x) / p.w)), fy = Math.min(1, Math.max(0, p.fy - (t.clientY - down.y) / p.hr));
+        const fx = Math.min(1, Math.max(0, p.fx - dx / p.w)), fy = Math.min(1, Math.max(0, p.fy - dy / p.hr));
         p.sheet.scrollLeft = fx * p.maxX;
         p.sheet.scrollTop = fy * p.maxY;
         return;
