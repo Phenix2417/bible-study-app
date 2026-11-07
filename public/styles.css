@@ -1025,13 +1025,16 @@ span.verse-card-text { display: block; }
 .fp-page .pdf-handle.start::after { border-top-right-radius: 0; }
 .fp-page .pdf-handle.end::after { border-top-left-radius: 0; }
 .sel-toolbar.pdf-sel-bar { z-index: 29; }
-/* Enlarged PDF page: where to tap or swipe for the next part (right edge, or bottom for a page in columns) — just a light arrow. */
-.fp-next-hint { position: absolute; z-index: 3; display: flex; align-items: center; gap: 2px; border: 0; padding: 6px; pointer-events: none;
-  background: none; box-shadow: none; color: rgba(140, 140, 140, .55); font: inherit; font-size: 12px; font-weight: 500; animation: hint-in .2s; }
+/* Enlarged PDF page: where to tap or swipe for the next part (right edge, or bottom for a page in columns) — a light arrow in a round outline. */
+.fp-next-hint { position: absolute; z-index: 3; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; box-sizing: border-box;
+  padding: 0; border: 2px solid currentColor; border-radius: 50%; pointer-events: none;
+  background: none; box-shadow: none; color: rgba(140, 140, 140, .55); animation: hint-in .2s; }
 .fp-next-hint[hidden] { display: none; }
-.fp-next-hint .line-icon { width: 34px; height: 34px; stroke-width: 2.5; }
-.fp-next-hint[data-edge="right"] { right: 0; top: 50%; transform: translateY(-50%); flex-direction: column; }
+.fp-next-hint .line-icon { width: 26px; height: 26px; stroke-width: 2.5; }
+.fp-next-hint[data-edge="right"] { right: 6px; top: 50%; transform: translateY(-50%); }
+.fp-next-hint[data-edge="right"] .line-icon { margin-left: 2px; } /* (an arrow looks centred a touch towards where it points) */
 .fp-next-hint[data-edge="bottom"] { left: 50%; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); }
+.fp-next-hint[data-edge="bottom"] .line-icon { margin-top: 2px; }
 @keyframes hint-in { from { opacity: 0; } }
 /* PDF reader with its bars and buttons hidden (a tap in the middle of the page): only the page, and the arrow. */
 .chrome-hidden .fp-top, .chrome-hidden .fp-size-btn, .chrome-hidden .fp-count { display: none; }
