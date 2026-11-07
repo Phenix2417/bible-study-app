@@ -1087,7 +1087,7 @@ img { -webkit-user-drag: none; }
   border: 0; color: inherit; font: inherit; font-size: 16px; text-align: left; touch-action: pan-y; transition: transform .2s ease; }
 .bookmark-row.open .bookmark-go { transform: translateX(calc(-1 * var(--reveal, 80px))); }
 .bookmark-go .line-icon { width: 20px; height: 20px; color: var(--primary); flex: none; }
-.bookmark-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bookmark-label { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; } /* (a long title goes on to the next line) */
 .bookmark-when { color: var(--muted); font-size: 13px; flex: none; }
 .row-trash { position: absolute; right: 0; top: 0; bottom: 0; width: 80px; display: grid; place-items: center; border: 0; background: var(--error); color: var(--on-error); }
 .row-trash .line-icon { width: 24px; height: 24px; }
