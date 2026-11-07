@@ -4031,7 +4031,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
     if (side) return () => (zoom > 1 ? step(side) : turn(side));
     const r = pages.getBoundingClientRect(), zone = Math.min(r.height * 0.18, 120);
     const v = y > r.bottom - zone ? 1 : y < r.top + zone ? -1 : 0;
-    if (v) return () => (zoom > 1 ? stepDown(v) : turn(v));
+    if (v && zoom > 1) return () => stepDown(v); // (not enlarged, a tap at the top or bottom does nothing)
     return null;
   };
   let settle = null;
@@ -4070,7 +4070,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
   const onKey = (e) => {
     const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
     const v = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-    if (d) (zoom > 1 ? step(d) : turn(d)); else if (v) { e.preventDefault(); (zoom > 1 ? stepDown(v) : turn(v)); }
+    if (d) (zoom > 1 ? step(d) : turn(d)); else if (v && zoom > 1) { e.preventDefault(); stepDown(v); }
   };
   document.addEventListener('keydown', onKey); cleanups.push(() => document.removeEventListener('keydown', onKey));
   // Zoomed in, moving around the page: the newly shown part is drawn sharp once it settles.
