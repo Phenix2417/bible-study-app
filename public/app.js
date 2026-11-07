@@ -4003,10 +4003,12 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const colsOf = (sheet) => { const n = sheet?.dataset.colx ? JSON.parse(sheet.dataset.colx).length : 0; return n > 2 ? n : 0; };
   const colsTimes = (n) => n - 0.5;
   // What the size button's next tap does: enlarge 2×, enlarge by the columns (a page of 3 or more), or shrink.
+  // (Just after enlarging 2× on such a page, it offers 2.5× for a moment, then turns into Shrink.)
+  let choosing = false, choosingTimer = null;
   const sizeNext = () => {
     const n = colsOf(sheets[at - 1]);
     if (zoom <= 1) return 'double';
-    return n && !(enlargeBy === 'columns') ? 'columns' : 'shrink';
+    return n && choosing && enlargeBy !== 'columns' ? 'columns' : 'shrink';
   };
   const flows = { ...(opts.flows || {}) };
   const downOf = (sheet) => (sheet && flows[sheet.dataset.n] ? flows[sheet.dataset.n] === 'down' : sheet?.dataset.cols === '1');
@@ -4054,8 +4056,11 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const shrinkHere = () => { const sheet = sheets[at - 1]; zoom = 1; enlarged = false; sheet?.classList.remove('zoomed'); if (sheet) { fit(sheet); sheet.scrollLeft = sheet.scrollTop = 0; } pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); showSize(); };
   sizeBtn.addEventListener('click', () => {
     const next = sizeNext();
+    clearTimeout(choosingTimer); choosing = false;
     if (next === 'shrink') { shrinkHere(); return; }
-    enlargeBy = next; enlarged = true; enlargeHere('start');
+    enlargeBy = next; enlarged = true;
+    if (next === 'double' && colsOf(sheets[at - 1])) { choosing = true; choosingTimer = setTimeout(() => { choosing = false; showSize(); }, 2500); }
+    enlargeHere('start');
   });
   // Reading order, per page (kept for a shelf book): down each column first, or across then down. It decides which way
   // the left and right taps (and the arrow) go through the page's parts.
