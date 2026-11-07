@@ -1072,3 +1072,6 @@ span.verse-card-text { display: block; }
 html, body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 input, textarea, [contenteditable="true"], [contenteditable=""] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 img { -webkit-user-drag: none; }
+
+/* For an instant while going back: the screen blank (see the phone's back, in app.js). */
+.nav-blank body > * { visibility: hidden !important; }

@@ -6498,10 +6498,20 @@ function goUp() {
 }
 // The phone's back: one step of its history stands in for the app; going back uses it, and it's put back after — but
 // from the Bible (nothing open) it's let go, so the phone leaves the app.
+// (The phone shows a picture of where its back leads, taken when that step was put back. So the step is put back with
+// the screen blank for an instant: the picture is the app's plain background — not a copy of the screen being left.)
 {
+  const blankThen = (fn) => {
+    document.documentElement.classList.add('nav-blank');
+    requestAnimationFrame(() => requestAnimationFrame(() => { fn(); document.documentElement.classList.remove('nav-blank'); }));
+  };
   const guard = () => { try { history.pushState({ app: 1 }, ''); } catch { /* fine */ } };
-  if (!history.state?.app) guard();
-  window.addEventListener('popstate', () => { if (goUp()) guard(); else history.back(); });
+  if (!history.state?.app) blankThen(guard);
+  window.addEventListener('popstate', () => {
+    if (closeTopmost()) { blankThen(guard); return; }
+    if (!(PARENT[state.tab] || TAB_ORDER.indexOf(state.tab) > 0)) { history.back(); return; } // (the Bible: out of the app)
+    blankThen(() => { guard(); goUp(); });
+  });
 }
 function slideBack() { history.back(); } // (the same as the phone's back: up a step, or out of the app)
 // Slides in from the very edges (24px), everywhere but over a PDF or a file being looked at (which have their own):
