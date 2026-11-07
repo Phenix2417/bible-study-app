@@ -3890,10 +3890,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
   const pages = h('div', { class: 'fp-pdf book' });
   const count = h('div', { class: 'fp-count' }, `1 / ${doc.numPages}`);
   // Enlarge: the page twice the screen's width, read a part at a time (see `step`); the button then shrinks it back.
-  const sizeBtn = h('button', { class: 'fp-size-btn', type: 'button' });
-  const bottom = h('div', { class: 'fp-bottom' }, sizeBtn);
+  const sizeBtn = h('button', { class: 'fp-size-btn', type: 'button' }); // (a floating icon over the page)
   body.classList.add('grey');
-  body.replaceChildren(pages, count, bottom);
+  body.replaceChildren(pages, count, sizeBtn);
   const dpr = Math.min(devicePixelRatio || 1, 3);
   const base = (await doc.getPage(1)).getViewport({ scale: 1 });
   const sheets = [];
@@ -3960,8 +3959,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
   let enlarged = false, arriveAt = 'start';
   const enlargeZoom = (sheet) => { const ratio = Number(sheet.dataset.ratio), fw = Math.min(sheet.clientWidth - 16, (sheet.clientHeight - 16) * ratio); return (2 * sheet.clientWidth) / fw; };
   const showSize = () => {
-    sizeBtn.replaceChildren(svg(zoom > 1 ? ICONS.shrink : ICONS.enlarge), h('span', {}, zoom > 1 ? 'Shrink' : 'Enlarge'));
-    sizeBtn.setAttribute('aria-label', tr(zoom > 1 ? 'Shrink' : 'Enlarge'));
+    sizeBtn.replaceChildren(svg(zoom > 1 ? ICONS.shrink : ICONS.enlarge));
+    sizeBtn.setAttribute('aria-label', tr(zoom > 1 ? 'Shrink' : 'Enlarge')); sizeBtn.title = tr(zoom > 1 ? 'Shrink' : 'Enlarge');
   };
   // Make the page shown enlarged, at its first part ('start': top left) or its last ('end': bottom right).
   const enlargeHere = (where = 'start') => {
