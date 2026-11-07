@@ -3963,11 +3963,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const doc = own ? await openPdfBytes(buf) : buf;
   if (own) cleanups.push(() => doc.destroy());
   const pages = h('div', { class: 'fp-pdf book' });
-  // As in every reader: the title above the page, where and how far through below it (the page sits between them).
-  const info = readerInfo();
-  const pdfTitle = opts.title || body.closest('.file-preview')?.querySelector('.fp-title')?.textContent || '';
-  const pageInfo = (n) => info.set({ title: pdfTitle, at: partOfWhole(true, n, doc.numPages), progress: n / doc.numPages });
-  body.classList.add('has-info');
+
   // Enlarge: the page twice the screen's width, read a part at a time (see `step`); the button then shrinks it back.
   const sizeBtn = h('button', { class: 'fp-size-btn', type: 'button' }); // (a floating icon over the page: Enlarge 2×)
   const flowBtn = h('button', { class: 'fp-size-btn fp-flow-btn', type: 'button' }); // (the page's reading order: down the columns, or across)
@@ -3983,7 +3979,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     clearTimeout(zoomBadgeTimer); zoomBadgeTimer = setTimeout(() => { zoomBadge.hidden = true; }, 2500);
   };
   body.classList.add('grey');
-  body.replaceChildren(info.top, pages, info.bottom, sizeBtn, flowBtn, nextHint, zoomBadge);
+  body.replaceChildren(pages, sizeBtn, flowBtn, nextHint, zoomBadge);
   const dpr = Math.min(devicePixelRatio || 1, 3);
   const base = (await doc.getPage(1)).getViewport({ scale: 1 });
   const sheets = [];
@@ -4154,7 +4150,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const n = Math.max(1, Math.min(doc.numPages, Math.round(pages.scrollLeft / pages.clientWidth) + 1));
     if (n === at) return;
     if (zoom > 1) { const prev = sheets[at - 1]; zoom = 1; prev.classList.remove('zoomed'); fit(prev); prev.scrollLeft = prev.scrollTop = 0; pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); }
-    at = n; pageInfo(n); onPage?.(n);
+    at = n; onPage?.(n);
     // A new page hides the bars and buttons (a tap in the middle shows them again).
     viewBars(body, false);
     if (enlarged) enlargeHere(arriveAt); else showSize();
@@ -4524,7 +4520,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(pages.panTimer); pages.panTimer = setTimeout(() => { sharpen(); updateHint(); }, 150); } }, { passive: true }));
   const onResize = () => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; };
   addEventListener('resize', onResize); cleanups.push(() => removeEventListener('resize', onResize));
-  requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; pageInfo(at); showSize(); });
+  requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; showSize(); });
   // For the reader's menu.
   return {
     get trim() { return trim; },

@@ -1041,11 +1041,9 @@ span.verse-card-text { display: block; }
 .chrome-hidden > .fp-foot { transform: translateY(110%); }
 .chrome-hidden .fp-size-btn { transform: translateY(calc(100% + 28px + env(safe-area-inset-bottom, 0px))); opacity: 0; pointer-events: none; }
 
-/* Every reader's lines above and below the text (what's being read; where, and how far through). The bars slide over
-   them; the text (a PDF's page) sits between them. */
+/* Every reader's lines above and below the text (what's being read; where, and how far through), but a PDF's. The bars
+   slide over them. */
 .file-preview .b-running, .file-preview .b-progress { z-index: 4; }
-.fp-body.has-info { padding-top: calc(38px + env(safe-area-inset-top, 0px)); padding-bottom: calc(42px + env(safe-area-inset-bottom, 0px)); }
-.fp-body.has-info .fp-size-btn { bottom: calc(54px + env(safe-area-inset-bottom, 0px)); }
 .fp-scroll { padding-top: calc(48px + env(safe-area-inset-top, 0px)); padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
 .reader-page > .b-running { z-index: 11; }   /* (under the Bible's header) */
 .reader-page > .b-progress { z-index: 9; }   /* (under the tabs) */
