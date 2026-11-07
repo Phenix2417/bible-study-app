@@ -4559,7 +4559,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   pages.addEventListener('scroll', () => { clearTimeout(settle); settle = setTimeout(show, 80); }, { passive: true });
   const turn = (dir) => {
     hideBarsToMove();
-    turnBook(at - 1 + dir, doc.numPages, dir, (i) => pages.scrollTo({ left: i * pages.clientWidth, behavior: 'smooth' }));
+    // (The page it's going to is told at once — a reload during the slide still comes back to it.)
+    turnBook(at - 1 + dir, doc.numPages, dir, (i) => { onPage?.(i + 1); pages.scrollTo({ left: i * pages.clientWidth, behavior: 'smooth' }); });
   };
   // Double-tap (or the Enlarge button) to zoom — no pinching; a single tap near a side turns the page (it waits a moment, for a double tap).
   let pinch = null, lastTap = 0, lastTapAt = [0, 0], tapTimer = null, down = null;
@@ -6141,6 +6142,7 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
     let timer = null;
     const save = (n) => {
       b.position = { chapter: n - 1, frac: 0, progress: n / doc.numPages };
+      state.pdfAt = b.position; saveScreen();
       clearTimeout(timer); timer = setTimeout(() => api('PUT', `/api/library/${b.id}`, { position: b.position }).catch(() => {}), 800);
     };
     // The reader's ⋯: only what works while reading (the book's own options are on the shelf).
@@ -6354,6 +6356,7 @@ function showBookToolbar() {
 function saveBookPosition(now) {
   const b = lib.current;
   if (!b || !lib.where) return;
+  clearTimeout(lib.screenTimer); lib.screenTimer = setTimeout(saveScreen, 200); // (the place, on the phone, at once)
   lib.info?.set({ progress: lib.where().progress });
   clearTimeout(lib.saveTimer);
   const go = () => {
@@ -6407,7 +6410,9 @@ function saveScreen() {
   try {
     localStorage.setItem('bs.screen', JSON.stringify({ tab: state.tab, notesTab: state.notesTab,
       chat: state.tab === 'chat' && state.chat ? state.chat : null, book: state.tab === 'book' ? lib.current?.id : null,
-      pdf: state.openPdf || null, verse: state.tab === 'commentary' ? cm.returnVerse : null }));
+      pdf: state.openPdf || null, verse: state.tab === 'commentary' ? cm.returnVerse : null,
+      // Where in it, at once (the server hears a moment later — a reload can come first).
+      at: state.openPdf ? state.pdfAt : state.tab === 'book' && lib.where ? lib.where() : null }));
   } catch { /* fine */ }
 }
 async function restoreScreen() {
@@ -6421,6 +6426,7 @@ async function restoreScreen() {
     try {
       const books = lib.books || (lib.books = (await api('GET', '/api/library')).books);
       const b = books.find((x) => x.id === (s.pdf || s.book));
+      if (b && s.at && Number.isInteger(s.at.chapter)) b.position = { ...(b.position || {}), ...s.at }; // (the place it was left)
       if (b && s.pdf) { state.tab = 'books'; render(); openLibraryBook(b); return true; }
       if (b) { lib.current = b; state.tab = 'book'; }
       else state.tab = 'books';
