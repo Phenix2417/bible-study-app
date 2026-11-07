@@ -6087,10 +6087,13 @@ async function placeIn(b, book, chapter, printed = null, pageText = null) {
   let path = [toc[at]];
   for (let k = at - 1; k >= 0 && path[0].depth > 0; k--) if (toc[k].depth < path[0].depth) path.unshift(toc[k]);
   if (path.length > 1) path = path.filter((t) => !WRAPPER.test(t.label.trim()));
-  const names = pdf ? path.map((t) => withoutPageNumber(t, outlinePageOffset(toc))) : await Promise.all(path.map(async (t) => await printedHeading(b, book, t) || t.label));
-  // A Bible's chapter ("撒下-2Sa 21" under "撒母耳记下 (2Samuel)", under "旧约"): just the book's full name and the number.
-  const last = /^(.*?)[\s.:：-]*(\d{1,3})$/u.exec(names.at(-1) || '');
-  if (names.length > 1 && last && shortFor(last[1], names.at(-2))) return { main: `${names.at(-2)} ${last[2]}`, sub: page };
+  // A Bible's chapter ("撒下-2Sa 21" under "撒母耳记下 (2Samuel)", under "旧约"): just the book's full name and the chapter.
+  const labels = path.map((t) => t.label);
+  const last = /^(.*?)[\s.:：-]*(\d{1,3})$/u.exec(labels.at(-1) || '');
+  if (!pdf && labels.length > 1 && last && shortFor(last[1], labels.at(-2))) return { main: `${withoutNumbers(labels.at(-2))} ${last[2]}`, sub: null };
+  // No numbers but the printed page (a PDF) and the chapter's (an ebook's heading, as printed: "Chapter 2 The Beginning").
+  const names = pdf ? labels.map(withoutNumbers)
+    : [await printedHeading(b, book, path[0]) || labels[0], ...labels.slice(1).map(withoutNumbers)];
   const sub = [names.slice(1).join(' › '), page].filter(Boolean).join(' · ');
   return { main: names[0], sub: sub || null };
 }
@@ -6103,25 +6106,15 @@ function shortFor(short, full) {
   for (const ch of b) if (ch === a[i]) i++;
   return i === a.length && a[0] === b[0];
 }
-// A PDF outline entry often ends with its page number, as a printed contents page does ("Space debris 84"): that goes.
-// It's the page number when it's the page's printed label, or when it's off from the page's place in the file by the
-// same amount as most of the outline's numbers are (a book's page numbers, front matter aside). "Apollo 11" keeps its 11,
-// and so does a number that names the part ("Chapter 3").
-// (At the end — "Space debris 84" — or the start — "58 We will see what will become of his dreams".)
-const PAGE_NO = /^(.*\S)[\s.·…]+(\d{1,4})\s*$/, PAGE_NO_FIRST = /^(\d{1,4})[\s.·…]+(\D.*)$/;
-const pageNoOf = (label) => { const m = PAGE_NO.exec(label) || PAGE_NO_FIRST.exec(label); if (!m) return null;
-  return PAGE_NO.test(label) ? { n: Number(m[2]), rest: m[1] } : { n: Number(m[1]), rest: m[2] }; };
-function outlinePageOffset(toc) {
-  if (toc.pageOffset !== undefined) return toc.pageOffset;
-  const seen = new Map();
-  for (const t of toc) { const m = pageNoOf(t.label); if (m) { const d = m.n - (t.chapter + 1); seen.set(d, (seen.get(d) || 0) + 1); } }
-  const [best, n] = [...seen].sort((x, y) => y[1] - x[1])[0] || [null, 0];
-  return (toc.pageOffset = n >= 2 && n >= toc.length * 0.4 ? best : null);
-}
-function withoutPageNumber(t, offset) {
-  const m = pageNoOf(t.label || '');
-  if (!m || /\b(chapter|part|lesson|section|unit|book|volume|vol|day|week|psalms?|session|module|step|appendix|no)\.?$/i.test(m.rest)) return t.label;
-  return String(m.n) === String(t.printed) || (offset != null && m.n - (t.chapter + 1) === offset) ? m.rest.replace(/^[\s.·…]+|[\s.·…]+$/g, '') : t.label;
+// A name without its numbers ("58 We will see …", "Space debris 84", "Lesson 5: Mercy" → "Mercy"): the numbers kept are
+// only the printed page (a PDF) and the chapter (an ebook), shown apart. ("2Samuel", a name, isn't a number.)
+function withoutNumbers(label) {
+  const out = String(label)
+    .replace(/\b(chapter|part|lesson|section|unit|book|volume|vol\.?|day|week|session|module|step|appendix|no\.?)\s+(\d+(?:[.:：]\d+)*)\s*[:：.,，-]?\s*/giu, '')
+    .replace(/第\s*[\d一二三四五六七八九十百千零〇两]+\s*[章节節课課卷篇部回]\s*[:：.,，-]?\s*/gu, '')
+    .replace(/(^|[\s(（\[·…,，:：-])\d+(?:[.:：]\d+)*(?=$|[\s)）\].·…,，:：;-])/gu, '$1')
+    .replace(/[(（\[]\s*[)）\]]/g, '').replace(/\s+/g, ' ').replace(/^[\s.·…,，:：;-]+|[\s.·…,，:：;-]+$/gu, '').trim();
+  return out || label;
 }
 // A contents entry that only holds the others ("Contents", "Table of contents", "目录") isn't a part of the book.
 const WRAPPER = /^(contents|table of contents|toc|bookmarks|目录|目錄)$/i;
