@@ -2594,7 +2594,7 @@ function moreMenu(items, { lang: withLanguage = true } = {}) {
     closeMenu();
     closeMenu = close; // the menu that's open is the one an outside tap, a scroll or a new screen closes
     // Every ⋯ menu ends with the interface language switch (shown in the other language, so it can be found).
-    const all = withLanguage ? [...items, { id: 'ui-language', label: LANG === 'zh' ? 'English interface' : '中文界面', icon: ICONS.versions, action: () => switchLanguage(), lang: true }] : items;
+    const all = withLanguage ? [...items.filter(Boolean), { id: 'ui-language', label: LANG === 'zh' ? 'English interface' : '中文界面', icon: ICONS.versions, action: () => switchLanguage(), lang: true }] : items.filter(Boolean);
     menu = h('div', { class: 'more-menu', role: 'menu', 'aria-label': 'More options' },
       ...all.map(({ id, label, icon, toggle, action, popover, lang }) => {
         const item = h('button', { id, class: 'menu-item', type: 'button', role: toggle ? 'menuitemcheckbox' : 'menuitem' },
@@ -3162,6 +3162,7 @@ const KNOWN_CHINESE = [[/和合|\bCUV\b/i, '和合本', '和合本'], [/新译�
 // (Or a function that puts it there, e.g. for a book sent in chat.)
 // onAdded: what to do once the Bible is added (e.g. open the shelf book in the Bible reader).
 async function checkBibleEpub(bufPromise, fileName, file = null, repair = null, onAdded = null) {
+  const startTab = state.tab; // (asked to open it: it opens once added, unless you've gone to another screen by then)
   const status = h('p', { class: 'confirm-text' }, 'Reading your Bible…');
   const body = h('div', {}, status);
   const close = openSheet(() => [h('h2', {}, 'Add a Bible'), body], { label: 'Check Bible' });
@@ -3293,7 +3294,7 @@ async function checkBibleEpub(bufPromise, fileName, file = null, repair = null, 
           }
           // The Bibles being read stay as they were: the new ones are in the list of versions (or a tap on the note
           // above opens them).
-          if (!repair && stillOpen) onAdded?.(added);
+          if (!repair && (stillOpen || (state.tab === startTab && !document.querySelector('.file-preview')))) onAdded?.(added);
         } catch (err) {
           // Don't leave half-saved versions behind (a repair keeps its version: try again).
           for (const v of added) await api('DELETE', `/api/my-versions/${v.id}`).catch(() => {});
@@ -5972,16 +5973,23 @@ async function pageCover(heading, text, title) {
   return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
 }
 
+// An EPUB on the shelf, in the Bible reader: its translations side by side, if it's been added as a Bible. If not, it's
+// offered to be added (the app reads its books, chapters and verses and shows what it found first), and once added
+// the new Bibles open. (From the shelf's book options and the ebook reader's ⋯.)
+async function openAsBible(b) {
+  const found = await bibleVersionsOf(b);
+  if (found.length) return openLibraryBook(b);
+  if (!await confirmSheet({ title: 'Open as Bible', message: `“${b.title}” isn't in the Bible reader yet. Add it as a Bible? The app reads its books, chapters and verses and shows you what it found first.`, action: 'Add as Bible', danger: false })) return;
+  checkBibleEpub(authFetch(`/api/library/${b.id}/file`).then((r) => r.arrayBuffer()), b.title, null, null, (added) => {
+    if (state.tab === 'book') saveBookPosition(true);
+    state.version = added[0].id; store.set('version', state.version);
+    state.parallel = added[1]?.id || null; store.set('parallel', state.parallel);
+    clearSelection(); state.tab = 'read'; render();
+  });
+}
 function bookOptions(b, { onSaved = renderLibrary, onDeleted = renderLibrary } = {}) {
-  // Open in the Bible reader: only for an ebook imported as Bible versions (shown once that's known).
-  // Not imported yet: offer to import it as a Bible, then open it there.
-  const bibleRow = h('button', { class: 'option-row', type: 'button', onclick: async () => {
-    const found = await bibleVersionsOf(b);
-    closeSheet();
-    if (found.length) return openLibraryBook(b);
-    if (!await confirmSheet({ title: 'Open as Bible', message: `“${b.title}” isn't in the Bible reader yet. Add it as a Bible? The app reads its books, chapters and verses and shows you what it found first.`, action: 'Add as Bible', danger: false })) return;
-    checkBibleEpub(authFetch(`/api/library/${b.id}/file`).then((r) => r.arrayBuffer()), b.title, null, null, () => openLibraryBook(b));
-  } }, svg(ICONS.read), h('span', {}, 'Open as Bible'));
+  // Open in the Bible reader (adding it as a Bible first, when it isn't one yet).
+  const bibleRow = h('button', { class: 'option-row', type: 'button', onclick: () => { closeSheet(); openAsBible(b); } }, svg(ICONS.read), h('span', {}, 'Open as Bible'));
   // A new cover: a picture from the book, a page of the book, or a photo from the phone — shrunk to a small JPEG.
   const setCover = async (cover) => {
     if (!cover) { toast("That picture couldn't be used."); return; }
@@ -6390,6 +6398,7 @@ async function renderBookReader() {
       { id: 'bk-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => showBookNotes() },
       ...bookmarkItems(bookPlace,
         () => bookmarksPage(b.title, (x) => x.kind === 'book' && x.book === b.id, (x) => show(x.chapter, { frac: x.frac || 0 }))),
+      b.format === 'epub' ? { id: 'bk-bible', label: 'Open as Bible', icon: ICONS.read, action: () => { saveBookPosition(true); openAsBible(b); } } : null,
       { id: 'bk-size', label: 'Text size', icon: ICONS.sliders, action: () => { setBars(true); sizePanel.hidden = false; sizeBtn.setAttribute('aria-expanded', 'true'); } },
       { id: 'bk-info', label: 'Book info', icon: ICONS.info, action: () => (book ? bookInfoSheet(epubInfo(book), b) : shelfBookInfo(b)) },
       gesturesItem('book'),
