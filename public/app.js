@@ -6480,13 +6480,25 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   // it waits until the last one is done).
   const hadController = !!navigator.serviceWorker.controller;
   let pendingReload = false;
-  const reloadIfIdle = () => { if (pendingReload && !document.querySelector('.scrim') && !state.selection && !chatUploads.length) location.reload(); };
+  const reloadIfIdle = () => {
+    if (!pendingReload || document.querySelector('.scrim') || state.selection || chatUploads.length) return;
+    try { sessionStorage.setItem('bs.updated', '1'); } catch { /* fine */ } // (to say so once it's reloaded)
+    location.reload();
+  };
   document.addEventListener('uploads-done', () => setTimeout(reloadIfIdle, 1500));
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) { pendingReload = true; reloadIfIdle(); } });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reloadIfIdle(); });
   document.addEventListener('click', () => setTimeout(reloadIfIdle, 0));
   navigator.serviceWorker.register('/sw.js').then((reg) => {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg?.update?.().catch(() => {}); });
+    setInterval(() => { if (document.visibilityState === 'visible') reg?.update?.().catch(() => {}); }, 60000); // (a new version, within a minute)
   }).catch(() => {});
+  // Just reloaded for a new version: say so at the top.
+  try {
+    if (sessionStorage.getItem('bs.updated')) {
+      sessionStorage.removeItem('bs.updated');
+      setTimeout(() => notifyTop({ title: tr('App updated'), body: tr('The new version is ready.'), icon: ICONS.refresh }), 800);
+    }
+  } catch { /* fine */ }
 }
 if (state.auth) start(); else renderAuth();
