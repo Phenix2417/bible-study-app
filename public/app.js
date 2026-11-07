@@ -6048,11 +6048,12 @@ async function openedShelfBooks(list) {
   return opened;
 }
 async function pdfOutlineOf(b) {
-  const key = `pdfOutline.${b.id}`, kept = store.get(key, null);
+  const key = `pdfOutline2.${b.id}`, kept = store.get(key, null);
   if (kept) return kept;
   const doc = await openShelfPdf(b);
   const out = [];
   try {
+    const labels = await doc.getPageLabels().catch(() => null); // (the page numbers as printed, when the PDF has them)
     const walk = async (items, depth) => {
       for (const it of items || []) {
         let page = -1;
@@ -6061,7 +6062,7 @@ async function pdfOutlineOf(b) {
           if (Array.isArray(dest)) page = typeof dest[0] === 'number' ? dest[0] : await doc.getPageIndex(dest[0]);
         } catch { /* no page for it */ }
         const label = String(it.title || '').replace(/\s+/g, ' ').trim();
-        if (label && page >= 0) out.push({ label, chapter: page, depth });
+        if (label && page >= 0) out.push({ label, chapter: page, depth, printed: labels?.[page] || null });
         await walk(it.items, depth + 1);
       }
     };
@@ -6083,12 +6084,47 @@ async function placeIn(b, book, chapter, printed = null, pageText = null) {
     if (pdf) return { main: page };
     return { main: book?.chapterTitle?.(chapter) || await printedHeading(b, book, { chapter, anchor: '', label: '' }) || chapterLabel(chapter) };
   }
-  const path = [toc[at]];
+  let path = [toc[at]];
   for (let k = at - 1; k >= 0 && path[0].depth > 0; k--) if (toc[k].depth < path[0].depth) path.unshift(toc[k]);
-  const names = pdf ? path.map((t) => t.label) : await Promise.all(path.map(async (t) => await printedHeading(b, book, t) || t.label));
+  if (path.length > 1) path = path.filter((t) => !WRAPPER.test(t.label.trim()));
+  const names = pdf ? path.map((t) => withoutPageNumber(t, outlinePageOffset(toc))) : await Promise.all(path.map(async (t) => await printedHeading(b, book, t) || t.label));
+  // A Bible's chapter ("撒下-2Sa 21" under "撒母耳记下 (2Samuel)", under "旧约"): just the book's full name and the number.
+  const last = /^(.*?)[\s.:：-]*(\d{1,3})$/u.exec(names.at(-1) || '');
+  if (names.length > 1 && last && shortFor(last[1], names.at(-2))) return { main: `${names.at(-2)} ${last[2]}`, sub: page };
   const sub = [names.slice(1).join(' › '), page].filter(Boolean).join(' · ');
   return { main: names[0], sub: sub || null };
 }
+// Is short a short form of full ("撒下-2Sa" of "撒母耳记下 (2Samuel)", "Gen" of "Genesis")? Its letters and digits, in order, in full's.
+function shortFor(short, full) {
+  const keep = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const a = keep(short), b = keep(full);
+  if (!a || a.length >= b.length) return false;
+  let i = 0;
+  for (const ch of b) if (ch === a[i]) i++;
+  return i === a.length && a[0] === b[0];
+}
+// A PDF outline entry often ends with its page number, as a printed contents page does ("Space debris 84"): that goes.
+// It's the page number when it's the page's printed label, or when it's off from the page's place in the file by the
+// same amount as most of the outline's numbers are (a book's page numbers, front matter aside). "Apollo 11" keeps its 11,
+// and so does a number that names the part ("Chapter 3").
+// (At the end — "Space debris 84" — or the start — "58 We will see what will become of his dreams".)
+const PAGE_NO = /^(.*\S)[\s.·…]+(\d{1,4})\s*$/, PAGE_NO_FIRST = /^(\d{1,4})[\s.·…]+(\D.*)$/;
+const pageNoOf = (label) => { const m = PAGE_NO.exec(label) || PAGE_NO_FIRST.exec(label); if (!m) return null;
+  return PAGE_NO.test(label) ? { n: Number(m[2]), rest: m[1] } : { n: Number(m[1]), rest: m[2] }; };
+function outlinePageOffset(toc) {
+  if (toc.pageOffset !== undefined) return toc.pageOffset;
+  const seen = new Map();
+  for (const t of toc) { const m = pageNoOf(t.label); if (m) { const d = m.n - (t.chapter + 1); seen.set(d, (seen.get(d) || 0) + 1); } }
+  const [best, n] = [...seen].sort((x, y) => y[1] - x[1])[0] || [null, 0];
+  return (toc.pageOffset = n >= 2 && n >= toc.length * 0.4 ? best : null);
+}
+function withoutPageNumber(t, offset) {
+  const m = pageNoOf(t.label || '');
+  if (!m || /\b(chapter|part|lesson|section|unit|book|volume|vol|day|week|psalms?|session|module|step|appendix|no)\.?$/i.test(m.rest)) return t.label;
+  return String(m.n) === String(t.printed) || (offset != null && m.n - (t.chapter + 1) === offset) ? m.rest.replace(/^[\s.·…]+|[\s.·…]+$/g, '') : t.label;
+}
+// A contents entry that only holds the others ("Contents", "Table of contents", "目录") isn't a part of the book.
+const WRAPPER = /^(contents|table of contents|toc|bookmarks|目录|目錄)$/i;
 // The heading printed at a contents entry in an ebook, if it numbers what the entry doesn't (its label: '' = any heading).
 const NUMBERED = /\d|\b[ivxlc]+\b|[一二三四五六七八九十百千零〇两]/i;
 const chapterPages = new Map(); // `${book id}:${chapter}` -> the chapter, rendered (once)
