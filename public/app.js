@@ -6485,7 +6485,7 @@ function backScreen() {
   render();
   return true;
 }
-// A slide to the right goes back (to the screen before; from the first, out of the app) — anywhere but on the pages read by turning (the Bible, a book, a PDF, the commentary,
+// A slide to the right from the very left edge goes back (to the screen before; from the first, out of the app) — anywhere but on the pages read by turning (the Bible, a book, a PDF, the commentary,
 // where it turns the page), over a sheet or menu, or on something that itself scrolls sideways.
 {
   let start = null;
@@ -6495,7 +6495,9 @@ function backScreen() {
     if (e.touches.length !== 1 || !state.auth || ['read', 'book', 'commentary'].includes(state.tab)) return;
     if (document.querySelector('.file-preview, .scrim, .more-menu, .msg-pop, .toc-page, .sel-toolbar') || state.selection) return;
     if (e.target.closest?.('input, textarea, [contenteditable], .handle') || scrollsSideways(e.target)) return;
-    const t = e.touches[0]; start = { x: t.clientX, y: t.clientY, time: Date.now() };
+    const t = e.touches[0];
+    if (t.clientX > 24) return; // (only from the very left edge, as the phone's own back — a slide across the screen does its own thing)
+    start = { x: t.clientX, y: t.clientY, time: Date.now() };
   }, { passive: true });
   document.addEventListener('touchend', (e) => {
     if (!start) return;
