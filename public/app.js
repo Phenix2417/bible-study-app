@@ -3946,6 +3946,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     pg.querySelector('.fp-base')?.remove();
     pg.prepend(canvas);
     if (!sheet.dataset.crop) { sheet.dataset.crop = JSON.stringify(findCrop(canvas)); if (trim) fit(sheet); }
+    if (!sheet.dataset.cols) textColumns(p).then((c) => { sheet.dataset.cols = c ? '1' : '0'; }).catch(() => { sheet.dataset.cols = '0'; });
     placeCrop(sheet);
   };
   const io = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) draw(e.target).catch(() => {}); }, { root: pages, rootMargin: '0px 100%' });
@@ -4041,10 +4042,21 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   };
   // Enlarged, a tap near the bottom moves down a band (the same side of the page), near the top up one; past the
   // bottom it goes to the next page's first part, and above the top to the page before's last part.
+  // A page set in small columns of text is read down each side first: top left, bottom left, top right, bottom right,
+  // then the next page's top left (and the other way going up).
   const stepDown = (dir) => {
     const sheet = sheets[at - 1];
-    const maxY = sheet.scrollHeight - sheet.clientHeight, band = Math.max(1, sheet.clientHeight * (1 - OVERLAP));
+    const maxX = sheet.scrollWidth - sheet.clientWidth, maxY = sheet.scrollHeight - sheet.clientHeight, band = Math.max(1, sheet.clientHeight * (1 - OVERLAP));
     const ys = []; for (let y = 0; y < maxY - 4; y += band) ys.push(Math.round(y)); ys.push(Math.max(0, maxY));
+    if (sheet.dataset.cols === '1') {
+      const xs = maxX > 4 ? [0, maxX] : [0], parts = xs.flatMap((x) => ys.map((y) => [x, y]));
+      const here = parts.reduce((best, p, i) => (Math.hypot(p[0] - sheet.scrollLeft, p[1] - sheet.scrollTop) < Math.hypot(parts[best][0] - sheet.scrollLeft, parts[best][1] - sheet.scrollTop) ? i : best), 0);
+      const to = here + dir;
+      if (to < 0 || to >= parts.length) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); return; }
+      markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], parts[to]);
+      sheet.scrollTo({ left: parts[to][0], top: parts[to][1], behavior: 'smooth' });
+      return;
+    }
     const row = ys.reduce((best, y, i) => (Math.abs(y - sheet.scrollTop) < Math.abs(ys[best] - sheet.scrollTop) ? i : best), 0);
     const to = row + dir;
     if (to < 0 || to >= ys.length) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); return; }
@@ -4121,6 +4133,26 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     goTo(n) { const k = Math.max(1, Math.min(doc.numPages, n)); pages.scrollTo({ left: (k - 1) * pages.clientWidth }); },
     pages: doc.numPages,
   };
+}
+// Whether a page is set in columns of text: its lines start in two or more places well apart, where many narrow lines begin.
+async function textColumns(page) {
+  const tc = await page.getTextContent(), W = page.getViewport({ scale: 1 }).width;
+  const lines = [];
+  let end = null, base = null;
+  for (const it of tc.items) {
+    if (!it.str?.trim()) continue;
+    const x = it.transform[4], y = it.transform[5];
+    if (base === null || Math.abs(y - base) > 1 || x < end - 2 || x > end + W * 0.04) lines.push({ x, w: it.width });
+    else lines[lines.length - 1].w = x + it.width - lines[lines.length - 1].x;
+    end = x + it.width; base = y;
+  }
+  const narrow = lines.filter((l) => l.w < W * 0.55 && l.w > W * 0.08);
+  if (narrow.length < 8) return null;
+  const starts = [];
+  for (const l of narrow.sort((p, q) => p.x - q.x)) { const c = starts.find((t) => Math.abs(t.x - l.x) < W * 0.03); if (c) c.n++; else starts.push({ x: l.x, n: 1 }); }
+  const cols = [];
+  for (const x of starts.filter((t) => t.n >= 4).map((t) => t.x / W).sort((p, q) => p - q)) if (!cols.length || x - cols[cols.length - 1] > 0.15) cols.push(x);
+  return cols.length >= 2 ? cols : null;
 }
 // A PDF's pages as printed, full screen, from a given page. menu: a button for the top bar; onClose: when it's closed.
 function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, onClose = null, view = {}, onReady = null } = {}) {
