@@ -552,16 +552,13 @@ function noteCard(n, { onClick, friend, onEdit, onDelete, title, menu, over, und
   noteQuote(n),
   n.body ? h('p', { class: 'note-body' }, noteBodyNodes(n.body)) : null);
 }
-// A note card in a list of notes: slide it to the left for its pencil and trash can (a tap closes them again).
-function slidingNoteCard(n, { onClick, onEdit, onDelete, title, over, under } = {}) {
-  const behind = h('div', { class: 'row-actions' },
-    h('button', { class: 'row-edit', type: 'button', 'aria-label': 'Edit note', title: 'Edit note', onclick: () => { row.classList.remove('open'); onEdit(); } }, svg(ICONS.pencil)),
-    h('button', { class: 'row-trash', type: 'button', 'aria-label': 'Delete', title: 'Delete', onclick: () => { row.classList.remove('open'); onDelete(row); } }, svg(ICONS.trash)));
-  const card = noteCard(n, { title, over, under, onClick: () => { if (row.classList.contains('open')) { row.classList.remove('open'); return; } onClick(); } });
-  card.classList.add('slide-front');
-  const row = h('div', { class: 'note-row' }, behind, card);
-  slideToReveal(row, card, 160);
-  return row;
+// A note card in a list of notes, with its ⋯ (Edit, Share to chat, Delete) as everywhere else; close: closes the list.
+// A notes page's subtitle: "16 in <book>" (or "Shelf · 16"); just the name when there are none.
+const notesCount = (k, where, inBook) => (!k ? where : inBook && LANG !== 'zh' ? `${k} in ${where}` : `${where} · ${k}${LANG === 'zh' ? ' 条' : ''}`);
+// (onRemoved: once it's deleted and gone from the list, e.g. to count again.)
+function listNoteCard(n, { onClick, close, title, over, under, onRemoved } = {}) {
+  const card = noteCard(n, { title, over, under, onClick, menu: noteActions(n, { close, afterDelete: () => { card.remove(); onRemoved?.(); } }) });
+  return card;
 }
 // A note's highlighted words; a note on two versions read side by side shows the second's under the first's.
 function noteQuote(n) {
@@ -3383,7 +3380,7 @@ function goTo(pos, verse, select) {
 
 /* ---------------- Notes (from the Bible's ⋯) ---------------- */
 // The Bible's highlights and notes, as a page like a book's notes: mine (or friends' shared with me), newest first.
-// A tap opens one in the reader; slide one left to edit or delete it.
+// A tap opens one in the reader; its ⋯ edits, shares or deletes it.
 async function bibleNotesPage() {
   const list = h('div', { class: 'b-notes-cards' });
   const banner = h('div');
@@ -3401,8 +3398,8 @@ async function bibleNotesPage() {
     sub.textContent = notes.length ? `${whose} · ${notes.length}${LANG === 'zh' ? ' 条' : ''}` : whose;
     list.replaceChildren(...(notes.length ? notes.map((n) => {
       if (!mine) return noteCard(n, { friend: true, onClick: () => { close(); if (n.versionLabel || n.alt?.label) friendNoteChoice(n); else openNoteInReader(n); } });
-      return slidingNoteCard(n, { onClick: () => { close(); openNoteInReader(n); }, onEdit: () => { close(); noteEditor(n); },
-        onDelete: () => confirmDeleteNote(n, () => draw(false)) });
+      const card = noteCard(n, { onClick: () => { close(); openNoteInReader(n); }, menu: noteActions(n, { close, afterDelete: () => draw(false) }) });
+      return card;
     }) : [h('p', { class: 'empty-inline' }, mine ? 'No notes yet. In the Bible tab, hold a word to start a highlight.'
       : "Nothing here yet. Friends' notes appear once they turn on “Can see my notes” for you.")]));
   };
@@ -6005,7 +6002,7 @@ function openShelfBookAt(bookId, at) {
   lib.openAt = { book: b.id, ...at };
   openLibraryBook(b, { asEbook: true });
 }
-// Every shelf book's highlights and notes, newest first; slide one left to edit or delete it.
+// Every shelf book's highlights and notes, newest first; each with its ⋯ to edit or delete it.
 // (only: one book's, from its options on the shelf.)
 async function shelfNotesPage(only = null) {
   const books = only ? [only] : lib.books || (lib.books = (await api('GET', '/api/library')).books);
@@ -6014,14 +6011,14 @@ async function shelfNotesPage(only = null) {
   }));
   const all = books.flatMap((b) => (lib.notes.get(b.id) || []).map((n) => [b, n])).sort(([, x], [, y]) => newestFirst(x, y));
   const opened = await openedShelfBooks(all.map(([b]) => b));
-  const where = only ? only.title : tr('Shelf');
-  const sub = h('span', {}, all.length ? (only && LANG !== 'zh' ? `${all.length} in ${where}` : `${where} · ${all.length}${LANG === 'zh' ? ' 条' : ''}`) : where);
+  const sub = h('span');
+  let left = all.length;
+  const count = () => { sub.textContent = notesCount(left, only ? only.title : tr('Shelf'), !!only); };
+  count();
   readerPage('Notes', sub, (close) => h('div', { class: 'toc-list b-notes-list' }, ...(all.length ? all.map(([b, n]) => {
     const place = shelfPlace(b, opened.get(b.id), n.chapter, n.page);
-    return slidingNoteCard(n, { title: place.main, over: only ? null : b.title, under: place.sub,
-      onClick: () => { close(); openShelfBookAt(b.id, { chapter: n.chapter, block: b.format === 'pdf' ? 0 : n.start.verse }); },
-      onEdit: () => { close(); noteEditor(n); },
-      onDelete: (row) => confirmDeleteNote(n, () => row.remove()) });
+    return listNoteCard(n, { title: place.main, over: only ? null : b.title, under: place.sub, close, onRemoved: () => { left--; count(); },
+      onClick: () => { close(); openShelfBookAt(b.id, { chapter: n.chapter, block: b.format === 'pdf' ? 0 : n.start.verse }); } });
   }) : [h('p', { class: 'empty-inline' }, only ? 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.'
     : 'No highlights or notes in your books yet. Hold a word to select text, then pick a colour or Note.')])));
 }
@@ -6381,10 +6378,13 @@ function bookContentsPage(book, title, chapter, go) {
 // A shelf book's highlights and notes, newest first. place(note): where it is (a chapter, a page); go(note): open it there.
 function bookNotesPage(b, place, go) {
   const notes = (lib.notes.get(b.id) || []).slice().sort(newestFirst);
-  readerPage('Notes', notes.length ? (LANG === 'zh' ? `${b.title} · ${notes.length} 条` : `${notes.length} in ${b.title}`) : b.title,
+  const sub = h('span');
+  let left = notes.length;
+  const count = () => { sub.textContent = notesCount(left, b.title, true); };
+  count();
+  readerPage('Notes', sub,
     (close) => h('div', { class: 'toc-list b-notes-list' }, ...(notes.length
-      ? notes.map((n) => slidingNoteCard(n, { title: place(n), onClick: () => { close(); go(n); },
-        onEdit: () => { close(); noteEditor(n); }, onDelete: (row) => confirmDeleteNote(n, () => row.remove()) }))
+      ? notes.map((n) => listNoteCard(n, { title: place(n), close, onClick: () => { close(); go(n); }, onRemoved: () => { left--; count(); } }))
       : [h('p', { class: 'empty-inline' }, 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.')])));
 }
 // Go to a page or a chapter by its number (1–max), from a small sheet.
