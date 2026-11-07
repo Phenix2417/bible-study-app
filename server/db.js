@@ -177,5 +177,7 @@ export function openDb(file) {
   if (!db.prepare('PRAGMA table_info(notes)').all().some((c) => c.name === 'parts')) db.exec('ALTER TABLE notes ADD COLUMN parts TEXT');
   if (!db.prepare('PRAGMA table_info(notes)').all().some((c) => c.name === 'alt_range')) db.exec('ALTER TABLE notes ADD COLUMN alt_range TEXT');
   if (!db.prepare('PRAGMA table_info(notes)').all().some((c) => c.name === 'version')) db.exec("ALTER TABLE notes ADD COLUMN version TEXT NOT NULL DEFAULT 'web'");
+  // A note in a PDF keeps the page's number as printed in the book (its place in the file can differ).
+  if (!db.prepare('PRAGMA table_info(library_notes)').all().some((c) => c.name === 'page_label')) db.exec('ALTER TABLE library_notes ADD COLUMN page_label TEXT');
   return db;
 }

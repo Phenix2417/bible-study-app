@@ -190,10 +190,10 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     deleteLibraryBook: q('DELETE FROM library_books WHERE id = ? AND user_id = ?'),
     libraryNotes: q('SELECT * FROM library_notes WHERE user_id = ? AND book_id = ? ORDER BY created_at'),
     libraryNote: q('SELECT * FROM library_notes WHERE id = ?'),
-    upsertLibraryNote: q(`INSERT INTO library_notes (id, user_id, book_id, chapter, block_start, word_start, block_end, word_end, color, quote, body, created_at, updated_at)
-      VALUES (:id, :user_id, :book_id, :chapter, :block_start, :word_start, :block_end, :word_end, :color, :quote, :body, :created, :now)
+    upsertLibraryNote: q(`INSERT INTO library_notes (id, user_id, book_id, chapter, block_start, word_start, block_end, word_end, color, quote, body, page_label, created_at, updated_at)
+      VALUES (:id, :user_id, :book_id, :chapter, :block_start, :word_start, :block_end, :word_end, :color, :quote, :body, :page_label, :created, :now)
       ON CONFLICT (id) DO UPDATE SET chapter = :chapter, block_start = :block_start, word_start = :word_start, block_end = :block_end,
-        word_end = :word_end, color = :color, quote = :quote, body = :body, updated_at = :now`),
+        word_end = :word_end, color = :color, quote = :quote, body = :body, page_label = COALESCE(:page_label, page_label), updated_at = :now`),
     deleteLibraryNote: q('DELETE FROM library_notes WHERE id = ? AND user_id = ?'),
     myVersions: q('SELECT * FROM user_versions WHERE user_id = ? ORDER BY created_at'),
     userVersion: q('SELECT * FROM user_versions WHERE id = ? AND user_id = ?'),
@@ -205,7 +205,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     deleteLibraryBookNotes: q('DELETE FROM library_notes WHERE book_id = ? AND user_id = ?'),
   });
   const libraryNoteOut = (n) => ({ id: n.id, lib: n.book_id, chapter: n.chapter, start: { verse: n.block_start, word: n.word_start },
-    end: { verse: n.block_end, word: n.word_end }, color: n.color, quote: n.quote, body: n.body, createdAt: n.created_at, updatedAt: n.updated_at });
+    end: { verse: n.block_end, word: n.word_end }, color: n.color, quote: n.quote, body: n.body, ...(n.page_label ? { page: n.page_label } : {}), createdAt: n.created_at, updatedAt: n.updated_at });
   const libraryOut = (b) => ({ id: b.id, title: b.title, author: b.author, format: b.format, size: b.size, hasCover: !!b.has_cover, sha256: b.sha256 || null,
     position: b.position ? JSON.parse(b.position) : null, createdAt: b.created_at, openedAt: b.opened_at });
   const cleanText = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -619,6 +619,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
       if (typeof body !== 'string' || body.length > 10000) throw new HttpError(400, 'Note is too long');
       stmt.upsertLibraryNote.run({ id, user_id: me.id, book_id: b.lib, chapter: b.chapter, block_start: b.start.verse, word_start: b.start.word,
         block_end: b.end.verse, word_end: b.end.word, color: b.color, quote: b.quote.trim(), body,
+        page_label: typeof b.page === 'string' && b.page.trim() ? b.page.trim().slice(0, 20) : null,
         created: Number.isInteger(b.createdAt) ? Math.min(b.createdAt, now()) : now(), now: now() });
       return { note: libraryNoteOut(stmt.libraryNote.get(id)) };
     }, true],

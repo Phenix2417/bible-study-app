@@ -339,7 +339,7 @@ function ref(n) {
   if (n.lib) { // a note in one of the person's own books
     const t = lib.books?.find((x) => x.id === n.lib)?.title || lib.current?.title || 'Book';
     const bk = lib.books?.find((x) => x.id === n.lib) || (lib.current?.id === n.lib ? lib.current : null);
-    const ch = bk?.format === 'pdf' ? pageLabel(n.chapter + 1) : lib.opened.get(n.lib)?.chapterTitle(n.chapter);
+    const ch = bk?.format === 'pdf' ? pageLabel(n.page || lib.pageOf?.get(n.lib)?.(n.chapter + 1) || n.chapter + 1) : lib.opened.get(n.lib)?.chapterTitle(n.chapter);
     return ch && ch !== t ? `${t} · ${ch}` : t;
   }
   const b = bookName(n.book);
@@ -3968,6 +3968,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // (null: a page before the numbering starts — the cover, the front pages)
   const printedOf = (n) => labels?.[n - 1] || (printed.get(n) != null ? String(printed.get(n)) : offset == null ? String(n) : n + offset > 0 ? String(n + offset) : null);
   const labelOf = (n) => printedOf(n) ?? String(n);
+  // (While a shelf PDF is open, its notes elsewhere — the Notes page — can show the printed page too.)
+  if (opts.bookId) (lib.pageOf ||= new Map()).set(opts.bookId, (n) => printedOf(n));
   const findPrinted = async (n) => {
     if (labels || printed.has(n)) return;
     printed.set(n, null);
@@ -4314,10 +4316,11 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const notesHere = (n) => (bookId ? (lib.notes.get(bookId) || []).filter((x) => x.chapter === n - 1) : []);
   const paintMarks = async (sheet) => {
     const n = Number(sheet.dataset.n), pg = sheet.firstChild;
-    pg.querySelectorAll('.pdf-mark').forEach((el) => el.remove());
+    const turn = (sheet.markTurn = (sheet.markTurn || 0) + 1); // (only the latest drawing counts: no doubles)
     const notes = notesHere(n);
-    if (!notes.length) return;
-    const words = await wordsOf(n);
+    const words = notes.length ? await wordsOf(n) : [];
+    if (turn !== sheet.markTurn) return;
+    pg.querySelectorAll('.pdf-mark').forEach((el) => el.remove());
     for (const note of notes) for (const box of lineBoxes(words, note.start.verse, note.end.verse)) {
       pg.append(h('div', { class: `pdf-mark${note.body ? ' noted' : ''}`, dataset: { c: note.color, note: note.id }, style: boxStyle(sheet, box) }));
     }
@@ -4397,7 +4400,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   let selBar = null;
   const showSelBar = (sheet, words, a, b, dict = false) => {
     const quote = quoteOf(words, a, b).slice(0, 4000), tokens = words.slice(a, b + 1).map((wd) => wd.text);
-    const draft = bookId ? (color) => ({ id: newId(), lib: bookId, chapter: sel.n - 1, start: { verse: a, word: 0 }, end: { verse: b, word: 0 }, color, quote, body: '' }) : null;
+    const draft = bookId ? (color) => ({ id: newId(), lib: bookId, chapter: sel.n - 1, start: { verse: a, word: 0 }, end: { verse: b, word: 0 }, color, quote, body: '',
+      ...(printedOf(sel.n) != null ? { page: printedOf(sel.n) } : {}) }) : null;
     const bar = bookBubble({ draft, quote: () => quote, done: clearSel, noteFirstDone: true, tokens, place: placeBar, className: 'pdf-sel-bar' });
     selBar = bar;
     document.body.append(bar);
@@ -4634,6 +4638,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     // Go to a page by the number printed on it.
     goToLabel(text) { const n = indexOfLabel(text); if (n >= 1 && n <= doc.numPages) this.goTo(n); else toast('There is no such page.'); },
     get label() { return printedOf(at) ?? ''; },
+    labelOf: (n) => printedOf(n),
     get labels() { let first = 1; while (first < doc.numPages && printedOf(first) == null) first++; return [labelOf(first), labelOf(doc.numPages)]; },
     pages: doc.numPages,
     doc,
@@ -6076,7 +6081,7 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
     let ctl = null;
     const menu = moreMenu([
       { id: 'pdf-goto', label: 'Go to page…', icon: ICONS.contents, action: () => ctl && askNumber('page', ctl.pages, ctl.label, (t) => ctl.goToLabel(t), { free: true, range: ctl.labels }) },
-      { id: 'pdf-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => bookNotesPage(b, (n) => pageLabel(n.chapter + 1), (n) => ctl?.goTo(n.chapter + 1)) },
+      { id: 'pdf-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => bookNotesPage(b, (n) => pageLabel(n.page || ctl?.labelOf(n.chapter + 1) || n.chapter + 1), (n) => ctl?.goTo(n.chapter + 1)) },
       { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
       { id: 'pdf-info', label: 'Book info', icon: ICONS.info, action: async () => bookInfoSheet(await pdfInfo(doc), b) },
       gesturesItem('pdf'),
