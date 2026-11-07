@@ -68,6 +68,7 @@ const ICONS = {
   crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
   chevronRight: '<path d="m9 18 6-6-6-6"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  hand: '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11.5v-2a1.5 1.5 0 0 1 3 0V12"/><path d="M14 10.5a1.5 1.5 0 0 1 3 0V12"/><path d="M17 11.5a1.5 1.5 0 0 1 3 0V16a6 6 0 0 1-6 6h-2a6 6 0 0 1-5-2.7L4.3 15a1.5 1.5 0 0 1 2.4-1.8L8 15"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5h.01"/>',
   flowDown: '<path d="M6 4v16"/><path d="m3 17 3 3 3-3"/><path d="M18 4v16"/><path d="m15 17 3 3 3-3"/>',
   flowAcross: '<path d="M4 6h16"/><path d="m17 3 3 3-3 3"/><path d="M4 18h16"/><path d="m17 15 3 3-3 3"/>',
@@ -693,13 +694,10 @@ async function renderReader() {
       { id: 'word-marks', label: 'Dictionary counts', icon: ICONS.dictionary, toggle: { get: () => state.markWords, set: (on) => { state.markWords = on; store.set('markWords', on); markBibleWords(); } } },
       { id: 'text-size', label: 'Text size', icon: ICONS.serifAa, popover: textSizeControl },
       { id: 'bible-info', label: 'Bible info', icon: ICONS.info, action: () => bibleInfo(state.version) },
+      gesturesItem('bible'),
     ])),
     scroller);
   enableChapterSwipe(scroller, body, goChapter);
-  if (!store.get('seenReadTip', false)) { // the instructions used to sit above the text; show them once instead
-    store.set('seenReadTip', true);
-    setTimeout(() => toast('Tip: hold a word or tap a verse number to select. Swipe sideways or tap either side to change chapter.'), 600);
-  }
   mount(screen);
   reader.mode = 'bible';
   reader.body = body;
@@ -2707,6 +2705,7 @@ function renderCommentaryPage() {
     titleBar({ back: backToBible, backLabel: `Back to ${meta.name} ${chapter}`, title: 'Commentary', sub: h('div', { class: 'fp-sub' }, `${meta.name} ${chapter}`),
       menu: moreMenu([
         { id: 'side-edit-list', label: 'Edit commentary list', icon: ICONS.editShelf, toggle: { get: () => cm.manageOpen, set: setManageOpen, announce: false } },
+        gesturesItem('commentary'),
       ]) }),
     cm.chips);
   new ResizeObserver(() => { cm.scroller.style.paddingTop = `${head.offsetHeight + 10}px`; }).observe(head);
@@ -3827,7 +3826,8 @@ async function previewChatFile(f) {
   const foot = h('div', { class: 'fp-foot', hidden: true });
   let infoOf = null; // (a book's info, once it's open)
   const menu = moreMenu([...(f.expired ? [{ id: 'fp-save', label: 'Save', icon: ICONS.arrowDown, run: () => saveChatFile(f) }] : chatFileActions(f, { before: () => close() })),
-    ...(isBookFile(f) && !f.expired ? [{ id: 'fp-info', label: 'Book info', icon: ICONS.info, run: () => (infoOf ? infoOf() : toast('Opening…')) }] : [])]
+    ...(isBookFile(f) && !f.expired ? [{ id: 'fp-info', label: 'Book info', icon: ICONS.info, run: () => (infoOf ? infoOf() : toast('Opening…')) }] : []),
+    ...(!f.expired && (isBookFile(f) || /\.pdf$/i.test(f.name) || f.kind === 'pdf') ? [(({ action, ...it }) => ({ ...it, run: action }))(gesturesItem(/\.pdf$/i.test(f.name) ? 'pdf' : 'preview'))] : [])]
     .map(({ run, ...it }) => ({ ...it, action: run })), { lang: false });
   const { box, close } = fullScreenView({ title: cleanBookTitle(f.book?.title || '') || (isBookName(f.name) ? cleanBookName(f.name) : f.name),
     sub: f.expiresAt && !f.expired ? expiryLine(f, 'fp-expiry') : null, menu, body, foot, cleanups });
@@ -5877,6 +5877,51 @@ async function bibleVersionsOf(b) {
 
 // asEbook: open an imported Bible as the ebook anyway (from the book's options).
 /* ----- Shared by every reader (shelf books, PDFs, books opened from a chat) ----- */
+// Gestures: how to use the page, for each kind of reader (in its ⋯ menu, near the end, before the language switch).
+const GESTURES = {
+  bible: [
+    ['Tap near a side, or swipe', 'Next or previous chapter'],
+    ['Tap in the middle', 'Show or hide the bars'],
+    ['Hold a word', 'Select text; drag the handles to select more'],
+    ['Double tap a word', 'Its dictionary entry'],
+    ['Tap a verse number twice, or hold it', 'Select the whole verse'],
+    ['Tap a highlight', 'Its note'],
+    ['Read on down the page', 'The bars slide away'],
+  ],
+  book: [
+    ['Tap near a side, or swipe', 'Next or previous chapter'],
+    ['Tap in the middle', 'Show or hide the bars'],
+    ['Hold a word', 'Select text; drag the handles to select more'],
+    ['Double tap a word', 'Its dictionary entry'],
+    ['Tap a highlight', 'Its note'],
+    ['Tap a link', 'Go to that place in the book'],
+  ],
+  pdf: [
+    ['Tap near a side', 'Next or previous page (enlarged: the next or previous part)'],
+    ['Double tap near a side', 'Straight to the next or previous page'],
+    ['Double tap elsewhere', 'Zoom: whole page, 2×, 2.5×'],
+    ['Tap in the middle', 'Show or hide the bars and buttons'],
+    ['One finger (enlarged)', 'Move the page'],
+    ['Two fingers (enlarged)', 'Move the page as it is'],
+    ['Hold a word', 'Select text; drag the handles to select more'],
+    ['Tap a highlight', 'Its note'],
+  ],
+  commentary: [
+    ['Swipe', 'Next or previous commentary'],
+    ['Tap in the middle', 'Show or hide the bars'],
+    ['Hold a word', 'Select text; drag the handles to select more'],
+    ['Double tap a word', 'Its dictionary entry'],
+  ],
+  preview: [
+    ['Tap near a side, or swipe', 'Next or previous chapter'],
+    ['Tap in the middle', 'Show or hide the bars'],
+  ],
+};
+function gesturesSheet(kind) {
+  openSheet(() => [h('h2', {}, 'Gestures'),
+    h('div', { class: 'info-rows' }, ...GESTURES[kind].map(([g, does]) => h('div', { class: 'info-row' }, h('span', { class: 'info-label' }, g), h('span', { class: 'info-value' }, does))))], { label: 'Gestures' });
+}
+const gesturesItem = (kind) => ({ id: `gestures-${kind}`, label: 'Gestures', icon: ICONS.hand, action: () => gesturesSheet(kind) });
 // What a book says about itself — an EPUB's details, a PDF's document properties — as one plain record.
 function epubInfo(book) {
   const i = book.info || {};
@@ -6034,6 +6079,7 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
       { id: 'pdf-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => bookNotesPage(b, (n) => pageLabel(n.chapter + 1), (n) => ctl?.goTo(n.chapter + 1)) },
       { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
       { id: 'pdf-info', label: 'Book info', icon: ICONS.info, action: async () => bookInfoSheet(await pdfInfo(doc), b) },
+      gesturesItem('pdf'),
     ], { lang: false });
     try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
     openPdfPages(b.title, doc, (b.position?.chapter ?? 0) + 1, { onPage: save, menu,
@@ -6072,6 +6118,7 @@ async function renderBookReader() {
       { id: 'bk-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => showBookNotes() },
       { id: 'bk-size', label: 'Text size', icon: ICONS.sliders, action: () => { setBars(true); sizePanel.hidden = false; sizeBtn.setAttribute('aria-expanded', 'true'); } },
       { id: 'bk-info', label: 'Book info', icon: ICONS.info, action: () => (book ? bookInfoSheet(epubInfo(book), b) : shelfBookInfo(b)) },
+      gesturesItem('book'),
     ], { lang: false }) });
   const toolbar = h('nav', { class: 'b-toolbar', 'aria-label': 'Book' }, barBtn('Contents', ICONS.contents, () => showContents()),
     barBtn('Notes', ICONS.notes, () => showBookNotes()), sizeBtn,
