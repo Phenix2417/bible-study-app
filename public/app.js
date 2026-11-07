@@ -4059,10 +4059,11 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     setTimeout(() => updateHint(), 60);
     // One button: 2× → (2.5× for a moment) → Shrink.
     const next = sizeNext();
-    // The number is the size it's at now (none on the whole page), not the next one.
+    // Enlarge shows the size its tap gives; Shrink, the size it's at now.
     const now = zoom > 1 ? (enlargeBy === 'wider' ? WIDER : 2) : null;
-    sizeBtn.replaceChildren(svg(next === 'shrink' ? ICONS.shrink : ICONS.enlarge), now ? h('span', { class: 'fp-size-n', 'aria-hidden': 'true' }, String(now)) : '');
-    const label = next === 'shrink' ? `${tr('Shrink')} (${now}×)` : `${tr('Enlarge')} ${next === 'wider' ? WIDER : 2}×`;
+    const n = next === 'shrink' ? now : next === 'wider' ? WIDER : 2;
+    sizeBtn.replaceChildren(svg(next === 'shrink' ? ICONS.shrink : ICONS.enlarge), n ? h('span', { class: 'fp-size-n', 'aria-hidden': 'true' }, String(n)) : '');
+    const label = next === 'shrink' ? `${tr('Shrink')} (${now}×)` : `${tr('Enlarge')} ${n}×`;
     sizeBtn.setAttribute('aria-label', label); sizeBtn.title = label;
     // The reading-order button shows the page's order now.
     const down = downOf(sheets[at - 1]);
