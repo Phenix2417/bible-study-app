@@ -4170,33 +4170,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
       }
       sheet.scrollLeft = p[0]; sheet.scrollTop = p[1];
       showSize(); sharpen();
-      if (enlargeBy !== 'wider') outlineParts(sheet, WIDER); // (at 2×: where 2.5×'s parts are)
     });
   };
-  const shrinkHere = () => { const sheet = sheets[at - 1]; zoom = 1; enlarged = false; sheet?.classList.remove('zoomed'); if (sheet) { fit(sheet); sheet.scrollLeft = sheet.scrollTop = 0; } pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); showSize(); if (sheet) requestAnimationFrame(() => outlineParts(sheet, ENLARGE)); };
-  // For a moment, the outlines of the parts at the next size up, drawn on the page (on the whole page: 2×'s; at 2×: 2.5×'s)
-  // — to see where a double tap will land. Worked out as partsOf does, for that size.
-  const outlineParts = (sheet, times) => {
-    const pg = sheet.firstChild;
-    pg.querySelectorAll('.fp-part-outline').forEach((el) => el.remove());
-    clearTimeout(pg.outlineTimer);
-    const cw = sheet.clientWidth, ch = sheet.clientHeight, ratio = ratioOf(sheet);
-    const pw = times * cw, ph = pw / ratio; // (the enlarged page: `times` screens wide)
-    const maxX = Math.max(0, pw + 16 - cw), maxY = Math.max(0, ph + 16 - ch);
-    const k = maxX > 4 ? Math.max(2, Math.ceil(times - 0.01)) : 1;
-    const xs = Array.from({ length: k }, (_, i) => (k === 1 ? 0 : (maxX * i) / (k - 1)));
-    const band = Math.max(1, ch * (1 - OVERLAP)), nb = maxY > 4 ? Math.ceil(maxY / band - 0.01) : 0;
-    const ys = Array.from({ length: nb + 1 }, (_, i) => (nb ? (maxY * i) / nb : 0));
-    const clamp = (v) => Math.min(1, Math.max(0, v));
-    for (const y of ys) for (const x of xs) {
-      const l = clamp((x - 8) / pw), t = clamp((y - 8) / ph), r = clamp((x - 8 + cw) / pw), b = clamp((y - 8 + ch) / ph);
-      pg.append(h('div', { class: 'fp-part-outline', 'aria-hidden': 'true', style: `left:${l * 100}%;top:${t * 100}%;width:${(r - l) * 100}%;height:${(b - t) * 100}%` }));
-    }
-    pg.outlineTimer = setTimeout(() => {
-      pg.querySelectorAll('.fp-part-outline').forEach((el) => el.classList.add('out'));
-      setTimeout(() => pg.querySelectorAll('.fp-part-outline.out').forEach((el) => el.remove()), 400);
-    }, 2500);
-  };
+  const shrinkHere = () => { const sheet = sheets[at - 1]; zoom = 1; enlarged = false; sheet?.classList.remove('zoomed'); if (sheet) { fit(sheet); sheet.scrollLeft = sheet.scrollTop = 0; } pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); showSize(); };
   sizeBtn.addEventListener('click', () => {
     const next = sizeNext();
     clearTimeout(choosingTimer); choosing = false;

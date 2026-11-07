@@ -1064,7 +1064,3 @@ span.verse-card-text { display: block; }
 .fp-page .pdf-note-mark { position: absolute; z-index: 2; margin: 0; padding: 0; border: 0; box-shadow: 0 1px 3px rgba(0,0,0,.25);
   transform: translate(-55%, -40%); } /* (on the highlight's top right corner: a PDF's words can't move aside for it) */
 
-/* For a moment after a change of size: the outlines of the parts at the next size up. */
-.fp-page .fp-part-outline { position: absolute; z-index: 1; pointer-events: none; box-sizing: border-box;
-  border: 2px dashed #f2b705; /* (yellow) */ border-radius: 4px; transition: opacity .35s; }
-.fp-page .fp-part-outline.out { opacity: 0; }
