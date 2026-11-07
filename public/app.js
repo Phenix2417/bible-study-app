@@ -4317,7 +4317,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     // Enlarged: taps along the page's reading direction go through its parts in order (and on to the next page);
     // taps across it only move the view that way. A page in small columns reads down; others across.
     const down = sheets[at - 1]?.dataset.cols === '1';
-    if (side) return () => (down ? nudge('x', side) : step(side));
+    if (side) return () => (down && side > 0 ? nudge('x', side) : step(side)); // (the left always goes back a part, or a page)
     if (v) return () => (down ? step(v) : nudge('y', v));
     return null;
   };
@@ -4369,7 +4369,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
       if (Math.hypot(dx, dy) > 40 && Date.now() - down.time < 800) {
         down = null; clearTimeout(tapTimer);
         const cols = sheets[at - 1]?.dataset.cols === '1';
-        if (Math.abs(dx) > Math.abs(dy)) { const side = dx < 0 ? 1 : -1; cols ? nudge('x', side) : step(side); }
+        if (Math.abs(dx) > Math.abs(dy)) { const side = dx < 0 ? 1 : -1; cols && side > 0 ? nudge('x', side) : step(side); }
         else { const v = dy < 0 ? 1 : -1; cols ? step(v) : nudge('y', v); }
         return;
       }
@@ -4411,7 +4411,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
     const v = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     const down = sheets[at - 1]?.dataset.cols === '1';
-    if (d) (zoom > 1 ? (down ? nudge('x', d) : step(d)) : turn(d)); else if (v && zoom > 1) { e.preventDefault(); down ? step(v) : nudge('y', v); }
+    if (d) (zoom > 1 ? (down && d > 0 ? nudge('x', d) : step(d)) : turn(d)); else if (v && zoom > 1) { e.preventDefault(); down ? step(v) : nudge('y', v); }
   };
   document.addEventListener('keydown', onKey); cleanups.push(() => document.removeEventListener('keydown', onKey));
   // Zoomed in, moving around the page: the newly shown part is drawn sharp once it settles.
