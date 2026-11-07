@@ -3897,8 +3897,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // Enlarge: the page twice the screen's width, read a part at a time (see `step`); the button then shrinks it back.
   const sizeBtn = h('button', { class: 'fp-size-btn', type: 'button' }); // (a floating icon over the page)
   // Enlarged: an arrow on the edge to tap (or swipe towards) for the next part — the right edge for a page read
-  // across, the bottom for one in columns; on the last part it says the next tap turns the page. Tapping it goes on.
-  const nextHint = h('button', { class: 'fp-next-hint', type: 'button', hidden: true, 'aria-label': 'Next part' });
+  // across, the bottom for one in columns. Only a mark: taps go through it to the page.
+  const nextHint = h('div', { class: 'fp-next-hint', hidden: true, 'aria-hidden': 'true' });
   body.classList.add('grey');
   body.replaceChildren(pages, count, sizeBtn, nextHint);
   const dpr = Math.min(devicePixelRatio || 1, 3);
@@ -4055,11 +4055,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const maxX = sheet.scrollWidth - sheet.clientWidth, maxY = sheet.scrollHeight - sheet.clientHeight;
     const last = sheet.scrollLeft > maxX - 4 && sheet.scrollTop > maxY - 4;
     nextHint.dataset.edge = cols ? 'bottom' : 'right';
-    nextHint.replaceChildren(...[svg(cols ? ICONS.chevronDown : ICONS.chevronRight), last && at < doc.numPages ? h('span', {}, 'Next page') : null].filter(Boolean));
-    nextHint.setAttribute('aria-label', tr(last ? 'Next page' : 'Next part'));
+    nextHint.replaceChildren(svg(cols ? ICONS.chevronDown : ICONS.chevronRight));
     nextHint.hidden = last && at >= doc.numPages; // (the end of the book: nothing further)
   };
-  nextHint.addEventListener('click', () => step(1));
   // A word on the page: the one under a point (from the page's text and where each piece of it is drawn), or null.
   const texts = new Map();
   const wordAt = async (cx, cy) => {
