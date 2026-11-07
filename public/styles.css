@@ -983,3 +983,11 @@ span.verse-card-text { display: block; }
 .top-note-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .top-note-title { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top-note-body { font-size: 13px; color: var(--muted); }
+/* A PDF like a book: pages side by side, one to a screen, swiped or tapped across. */
+.fp-pdf.book { flex: 1; min-height: 0; display: flex; flex-direction: row; align-items: stretch; gap: 0; padding: 0; overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; touch-action: pan-x pan-y; }
+.fp-pdf.book::-webkit-scrollbar { display: none; }
+.fp-sheet { flex: 0 0 100%; width: 100%; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; touch-action: pan-x pan-y; }
+.fp-sheet.zoomed { overflow: auto; display: block; padding: 8px; }
+.fp-pdf.book .fp-page { width: auto; flex: none; margin: 0 auto; }

@@ -3877,105 +3877,102 @@ async function pdfPictures(doc, pages = 12, max = 24) {
   }
   return out;
 }
-// buf: the PDF's bytes, or a PDF already open (left open afterwards); start: the page to show first; onPage(n): the
-// page being read now (the one at the top of the screen), as it changes.
+// A PDF's pages side by side like a book, one page to a screen, each fitted to it. Swipe, or tap near a side, to turn
+// the page (as in books and the Bible); pinch or double-tap to zoom the page (then drag to look around it; swiping on
+// past its edge turns the page). buf: the PDF's bytes, or a PDF already open (left open afterwards); start: the page
+// to show first; onPage(n): the page shown now, as it changes.
 async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
   const own = !(buf && typeof buf.getPage === 'function');
   const doc = own ? await openPdfBytes(buf) : buf;
   if (own) cleanups.push(() => doc.destroy());
-  const pages = h('div', { class: 'fp-pdf' });
+  const pages = h('div', { class: 'fp-pdf book' });
   const count = h('div', { class: 'fp-count' }, `1 / ${doc.numPages}`);
   body.classList.add('grey');
   body.replaceChildren(pages, count);
-  const first = await doc.getPage(1), base = first.getViewport({ scale: 1 });
-  const slots = [];
-  for (let n = 1; n <= doc.numPages; n++) {
-    const slot = h('div', { class: 'fp-page', dataset: { n: String(n) }, style: `aspect-ratio:${base.width}/${base.height}` });
-    slots.push(slot); pages.append(slot);
-  }
-  // Each page is drawn once at the screen's width; zoomed in, the part on screen is drawn again over it, sharp at the
-  // zoom (a whole page that big would be more than a phone will draw, and come out blurred).
   const dpr = Math.min(devicePixelRatio || 1, 3);
-  const drawn = new Map(); // page -> the width it was drawn for
-  const draw = async (slot) => {
-    const n = Number(slot.dataset.n), want = Math.min(2400, Math.round(slot.clientWidth / zoom * dpr));
-    if (drawn.get(n) >= want * 0.9) return; drawn.set(n, want);
+  const base = (await doc.getPage(1)).getViewport({ scale: 1 });
+  const sheets = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const pg = h('div', { class: 'fp-page', dataset: { n: String(n) } });
+    const sheet = h('div', { class: 'fp-sheet', dataset: { n: String(n), ratio: String(base.width / base.height) } }, pg);
+    sheets.push(sheet); pages.append(sheet);
+  }
+  let zoom = 1, at = Math.max(1, Math.min(start, doc.numPages));
+  // A page's size on screen: as large as fits (times the zoom, for the page being zoomed).
+  const fit = (sheet) => {
+    const pg = sheet.firstChild, ratio = Number(sheet.dataset.ratio);
+    const w = sheet.clientWidth - 16, hgt = sheet.clientHeight - 16;
+    const fw = Math.min(w, hgt * ratio), z = Number(sheet.dataset.n) === at ? zoom : 1;
+    pg.style.width = `${Math.round(fw * z)}px`; pg.style.height = `${Math.round((fw / ratio) * z)}px`;
+  };
+  const fitAll = () => sheets.forEach(fit);
+  const drawn = new Map();
+  const draw = async (sheet) => {
+    const n = Number(sheet.dataset.n), pg = sheet.firstChild;
     const p = await doc.getPage(n), vp1 = p.getViewport({ scale: 1 });
-    slot.style.aspectRatio = `${vp1.width}/${vp1.height}`;
-    const scale = want / vp1.width, vp = p.getViewport({ scale });
+    if (Math.abs(vp1.width / vp1.height - Number(sheet.dataset.ratio)) > 0.01) { sheet.dataset.ratio = String(vp1.width / vp1.height); fit(sheet); }
+    const want = Math.min(2400, Math.round((pg.clientWidth / (n === at ? zoom : 1)) * dpr));
+    if (drawn.get(n) >= want * 0.9) return; drawn.set(n, want);
+    const vp = p.getViewport({ scale: want / vp1.width });
     const canvas = h('canvas', { class: 'fp-base', width: Math.floor(vp.width), height: Math.floor(vp.height) });
     await p.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-    slot.querySelector('.fp-base')?.remove();
-    slot.prepend(canvas);
+    pg.querySelector('.fp-base')?.remove();
+    pg.prepend(canvas);
   };
-  // The visible part of a page, sharp at the current zoom.
-  const tasks = new Map();
-  const detail = async (slot) => {
-    tasks.get(slot)?.cancel?.();
-    slot.querySelector('.fp-detail')?.remove();
-    if (zoom <= 1) return;
-    const sr = slot.getBoundingClientRect(), vr = pages.getBoundingClientRect();
-    const x0 = Math.max(0, vr.left - sr.left), y0 = Math.max(0, vr.top - sr.top);
-    const x1 = Math.min(sr.width, vr.right - sr.left), y1 = Math.min(sr.height, vr.bottom - sr.top);
-    if (x1 <= x0 || y1 <= y0) return;
-    const p = await doc.getPage(Number(slot.dataset.n)), vp1 = p.getViewport({ scale: 1 });
-    const scale = (sr.width * dpr) / vp1.width;
-    const vp = p.getViewport({ scale, offsetX: -x0 * dpr, offsetY: -y0 * dpr });
-    const c = h('canvas', { class: 'fp-detail', width: Math.ceil((x1 - x0) * dpr), height: Math.ceil((y1 - y0) * dpr),
-      style: `left:${x0}px;top:${y0}px;width:${x1 - x0}px;height:${y1 - y0}px` });
-    const task = p.render({ canvasContext: c.getContext('2d'), viewport: vp });
-    tasks.set(slot, task);
-    try { await task.promise; } catch { return; } // (cancelled: a newer one is on its way)
-    slot.querySelector('.fp-detail')?.remove();
-    slot.append(c);
-  };
-  const io = new IntersectionObserver((list) => {
-    for (const e of list) if (e.isIntersecting) draw(e.target).catch(() => {});
-  }, { root: pages, rootMargin: '600px 0px' });
-  slots.forEach((s) => io.observe(s));
+  const io = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) draw(e.target).catch(() => {}); }, { root: pages, rootMargin: '0px 100%' });
+  sheets.forEach((sh) => io.observe(sh));
   cleanups.push(() => io.disconnect());
-  let shown = 0;
-  const where = () => {
-    const top = pages.getBoundingClientRect().top + pages.clientHeight / 3;
-    const n = Number(slots.find((sl) => sl.getBoundingClientRect().bottom > top)?.dataset.n || slots.length);
-    if (n === shown) return;
-    shown = n; count.textContent = `${n} / ${doc.numPages}`; onPage?.(n);
+  // Zoomed in: the part of the page on screen, drawn again sharp at the zoom (a whole page that big would blur).
+  let task = null;
+  const sharpen = async () => {
+    task?.cancel?.(); task = null;
+    const sheet = sheets[at - 1], pg = sheet?.firstChild;
+    pages.querySelectorAll('.fp-detail').forEach((c) => c.remove());
+    if (!pg || zoom <= 1) return;
+    const pr = pg.getBoundingClientRect(), vr = sheet.getBoundingClientRect();
+    const x0 = Math.max(0, vr.left - pr.left), y0 = Math.max(0, vr.top - pr.top);
+    const x1 = Math.min(pr.width, vr.right - pr.left), y1 = Math.min(pr.height, vr.bottom - pr.top);
+    if (x1 <= x0 || y1 <= y0) return;
+    const p = await doc.getPage(at), vp1 = p.getViewport({ scale: 1 });
+    const vp = p.getViewport({ scale: (pr.width * dpr) / vp1.width, offsetX: -x0 * dpr, offsetY: -y0 * dpr });
+    const c = h('canvas', { class: 'fp-detail', width: Math.ceil((x1 - x0) * dpr), height: Math.ceil((y1 - y0) * dpr), style: `left:${x0}px;top:${y0}px;width:${x1 - x0}px;height:${y1 - y0}px` });
+    task = p.render({ canvasContext: c.getContext('2d'), viewport: vp });
+    try { await task.promise; } catch { return; }
+    pg.append(c);
   };
-  pages.addEventListener('scroll', where, { passive: true });
-
-  // Zoom (the pages only — not the title bar): pinch with two fingers, or double-tap a spot (again to go back).
-  // The spot under the fingers stays put; when the pinch ends, the pages in view are drawn again, sharp at the new size.
-  let zoom = 1;
   const setZoom = (z, cx, cy) => {
-    const old = zoom; zoom = Math.max(1, Math.min(5, z));
-    if (zoom === old) return;
-    const r = pages.getBoundingClientRect(), ox = cx - r.left, oy = cy - r.top;
-    const px = pages.scrollLeft + ox, py = pages.scrollTop + oy;
-    pages.style.setProperty('--zoom', String(zoom));
-    pages.classList.toggle('zoomed', zoom > 1);
-    pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); // (drawn for the old zoom; drawn again when it settles)
-    pages.scrollLeft = px * (zoom / old) - ox; pages.scrollTop = py * (zoom / old) - oy;
+    const sheet = sheets[at - 1], old = zoom;
+    zoom = Math.max(1, Math.min(5, z));
+    if (zoom === old || !sheet) return;
+    const r = sheet.getBoundingClientRect(), ox = cx - r.left, oy = cy - r.top;
+    const px = sheet.scrollLeft + ox, py = sheet.scrollTop + oy;
+    pages.querySelectorAll('.fp-detail').forEach((c) => c.remove());
+    fit(sheet);
+    sheet.classList.toggle('zoomed', zoom > 1);
+    sheet.scrollLeft = px * (zoom / old) - ox; sheet.scrollTop = py * (zoom / old) - oy;
   };
-  const sharpen = () => {
-    const r = pages.getBoundingClientRect();
-    for (const sl of slots) {
-      const b = sl.getBoundingClientRect();
-      if (b.bottom > r.top && b.top < r.bottom) detail(sl).catch(() => {}); else if (sl.querySelector('.fp-detail')) { tasks.get(sl)?.cancel?.(); sl.querySelector('.fp-detail').remove(); }
-    }
+  // Which page is showing; a new page is shown at its normal size.
+  const show = () => {
+    const n = Math.max(1, Math.min(doc.numPages, Math.round(pages.scrollLeft / pages.clientWidth) + 1));
+    if (n === at) return;
+    if (zoom > 1) { const prev = sheets[at - 1]; zoom = 1; prev.classList.remove('zoomed'); fit(prev); prev.scrollLeft = prev.scrollTop = 0; pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); }
+    at = n; count.textContent = `${n} / ${doc.numPages}`; onPage?.(n);
   };
-  // Scrolling while zoomed in: the newly shown part is drawn sharp once scrolling settles.
   let settle = null;
-  pages.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(settle); settle = setTimeout(sharpen, 150); } }, { passive: true });
-  let pinch = null, lastTap = 0;
+  pages.addEventListener('scroll', () => { clearTimeout(settle); settle = setTimeout(show, 80); }, { passive: true });
+  const turn = (dir) => {
+    const n = at + dir;
+    if (n < 1 || n > doc.numPages) { toast(dir > 0 ? 'This is the end of the book.' : 'This is the beginning of the book.'); return; }
+    pages.scrollTo({ left: (n - 1) * pages.clientWidth, behavior: 'smooth' });
+  };
+  // Pinch and double-tap to zoom; a single tap near a side turns the page (it waits a moment, for a double tap).
+  let pinch = null, lastTap = 0, tapTimer = null, down = null;
   const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
   pages.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2) { pinch = { d: dist(e.touches), z: zoom }; e.preventDefault(); return; }
-    if (e.touches.length === 1) {
-      const now = Date.now(), t = e.touches[0];
-      if (now - lastTap < 300) { e.preventDefault(); setZoom(zoom > 1 ? 1 : 2.5, t.clientX, t.clientY); lastTap = 0; setTimeout(sharpen, 50); }
-      else lastTap = now;
-    }
+    if (e.touches.length === 2) { clearTimeout(tapTimer); pinch = { d: dist(e.touches), z: zoom }; e.preventDefault(); return; }
+    const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now() };
+    if (Date.now() - lastTap < 300) { clearTimeout(tapTimer); e.preventDefault(); setZoom(zoom > 1 ? 1 : 2.5, t.clientX, t.clientY); lastTap = 0; setTimeout(sharpen, 60); down = null; }
   }, { passive: false });
   pages.addEventListener('touchmove', (e) => {
     if (!pinch || e.touches.length !== 2) return;
@@ -3983,10 +3980,24 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
     const [cx, cy] = mid(e.touches);
     setZoom(pinch.z * dist(e.touches) / pinch.d, cx, cy);
   }, { passive: false });
-  pages.addEventListener('touchend', (e) => { if (pinch && e.touches.length < 2) { pinch = null; sharpen(); } });
-  // With a mouse or trackpad: Ctrl + wheel (a trackpad pinch) zooms the same way.
+  pages.addEventListener('touchend', (e) => {
+    if (pinch) { if (e.touches.length < 2) { pinch = null; sharpen(); } return; }
+    const t = e.changedTouches[0];
+    if (!down || Date.now() - down.time > 350 || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10) { down = null; return; }
+    down = null; lastTap = Date.now();
+    const side = sideOfTap(pages, t.clientX);
+    if (side) { clearTimeout(tapTimer); tapTimer = setTimeout(() => turn(side), 280); }
+  });
+  // A mouse: click a side to turn; Ctrl + wheel (a trackpad pinch) zooms. Keys: ← → turn the page.
+  pages.addEventListener('click', (e) => { if (e.pointerType === 'mouse' || e.detail && !('ontouchstart' in window)) { const side = sideOfTap(pages, e.clientX); if (side) turn(side); } });
   pages.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); clearTimeout(pages.sharpenTimer); pages.sharpenTimer = setTimeout(sharpen, 200); }, { passive: false });
-  requestAnimationFrame(() => { if (start > 1) slots[Math.min(start, slots.length) - 1]?.scrollIntoView({ block: 'start' }); shown = start; count.textContent = `${Math.min(start, slots.length)} / ${doc.numPages}`; });
+  const onKey = (e) => { if (e.key === 'ArrowRight' || e.key === 'PageDown') turn(1); else if (e.key === 'ArrowLeft' || e.key === 'PageUp') turn(-1); };
+  document.addEventListener('keydown', onKey); cleanups.push(() => document.removeEventListener('keydown', onKey));
+  // Zoomed in, moving around the page: the newly shown part is drawn sharp once it settles.
+  sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(pages.panTimer); pages.panTimer = setTimeout(sharpen, 150); } }, { passive: true }));
+  const onResize = () => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; };
+  addEventListener('resize', onResize); cleanups.push(() => removeEventListener('resize', onResize));
+  requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; count.textContent = `${at} / ${doc.numPages}`; });
 }
 // A PDF's pages as printed, full screen, from a given page. menu: a button for the top bar; onClose: when it's closed.
 function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, onClose = null } = {}) {
