@@ -4136,25 +4136,28 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const nearest = (list, v) => list.reduce((b, x, i) => (Math.abs(x - v) < Math.abs(list[b] - v) ? i : b), 0);
   // The part to go to next (dir +1) or back to (-1) in the page's reading order, from wherever the view is now (moved
   // with two fingers, say): going on, never one behind it; going back, never one ahead. Past either end: -1 or
-  // parts.length. (A view a little off a column, or side, counts as in it; down the page, any way on counts.)
+  // parts.length. (The view counts as in the column, or row, nearest to it; along it, any way on counts.)
   const partTo = (sheet, dir) => {
     const { xs, ys, parts } = partsOf(sheet), down = downOf(sheet);
     const key = (p) => (down ? p : [p[1], p[0]]); // the reading order's first measure, then its second
     const firsts = down ? xs : ys;
     const gap = firsts.length > 1 ? Math.min(...firsts.slice(1).map((v, i) => v - firsts[i])) : Infinity;
     const cur = key([sheet.scrollLeft, sheet.scrollTop]);
-    const cmp = (k) => (Math.abs(k[0] - cur[0]) > Math.min(gap * 0.4, 1e9) ? k[0] - cur[0] : Math.abs(k[1] - cur[1]) > 4 ? k[1] - cur[1] : 0);
-    if (dir > 0) { const i = parts.findIndex((p) => cmp(key(p)) > 0); return { parts, to: i < 0 ? parts.length : i }; }
-    let i = -1;
-    parts.forEach((p, j) => { if (cmp(key(p)) < 0) i = j; });
-    return { parts, to: i };
+    const cmp = (k) => (Math.abs(k[0] - cur[0]) > Math.min(gap * 0.5, 1e9) ? k[0] - cur[0] : Math.abs(k[1] - cur[1]) > 4 ? k[1] - cur[1] : 0);
+    let to = -1;
+    if (dir > 0) { to = parts.findIndex((p) => cmp(key(p)) > 0); if (to < 0) to = parts.length; } else parts.forEach((p, j) => { if (cmp(key(p)) < 0) to = j; });
+    // Staying in the same column (or row), the view only moves along it — straight down (or across) from where it is,
+    // not over to where that column's parts usually stand; only a move to the next column (or row) lines up with it.
+    let point = parts[to] || null;
+    if (point && Math.abs(key(point)[0] - cur[0]) <= Math.min(gap * 0.5, 1e9)) point = down ? [sheet.scrollLeft, point[1]] : [point[0], sheet.scrollTop];
+    return { parts, to, point };
   };
   const step = (dir) => {
     const sheet = sheets[at - 1];
-    const { parts, to } = partTo(sheet, dir);
+    const { parts, to, point } = partTo(sheet, dir);
     if (to < 0 || to >= parts.length) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); return; }
-    markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], parts[to]);
-    sheet.scrollTo({ left: parts[to][0], top: parts[to][1], behavior: 'smooth' });
+    markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], point);
+    sheet.scrollTo({ left: point[0], top: point[1], behavior: 'smooth' });
   };
   // Show or hide the title bar, the Enlarge button and the page counter (not the arrow); the page then uses the room.
   const toggleChrome = () => {
@@ -4165,7 +4168,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const sheet = sheets[at - 1];
     if (!sheet || zoom <= 1) { nextHint.hidden = true; return; }
     const x = sheet.scrollLeft, y = sheet.scrollTop;
-    const { parts, to } = partTo(sheet, 1), next = parts[to];
+    const { point: next } = partTo(sheet, 1);
     // It stays at the right edge (where to tap or swipe for the next part), and points the way
     // the view will go next: from the bottom of a column up to the top of the next, say; to the right for the next page.
     const angle = next ? (Math.atan2(next[1] - y, next[0] - x) * 180) / Math.PI : 0;
