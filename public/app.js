@@ -4040,12 +4040,12 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   };
   const showSize = () => {
     setTimeout(() => updateHint(), 60);
-    // One button: 2× → (2.5× for a moment) → Shrink, showing the size its next tap gives (on Shrink, the size now).
+    // One button: 2× → (2.5× for a moment) → Shrink.
     const next = sizeNext();
-    // (On Shrink, the number is the size it's at now.)
-    const times = next === 'double' ? 2 : next === 'wider' ? WIDER : enlargeBy === 'wider' ? WIDER : 2;
-    sizeBtn.replaceChildren(svg(next === 'shrink' ? ICONS.shrink : ICONS.enlarge), times ? h('span', { class: 'fp-size-n', 'aria-hidden': 'true' }, String(times)) : '');
-    const label = next === 'shrink' ? `${tr('Shrink')} (${times}×)` : `${tr('Enlarge')} ${times}×`;
+    // The number is the size it's at now (none on the whole page), not the next one.
+    const now = zoom > 1 ? (enlargeBy === 'wider' ? WIDER : 2) : null;
+    sizeBtn.replaceChildren(svg(next === 'shrink' ? ICONS.shrink : ICONS.enlarge), now ? h('span', { class: 'fp-size-n', 'aria-hidden': 'true' }, String(now)) : '');
+    const label = next === 'shrink' ? `${tr('Shrink')} (${now}×)` : `${tr('Enlarge')} ${next === 'wider' ? WIDER : 2}×`;
     sizeBtn.setAttribute('aria-label', label); sizeBtn.title = label;
     // The reading-order button shows the page's order now.
     const down = downOf(sheets[at - 1]);
