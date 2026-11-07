@@ -681,6 +681,8 @@ async function renderReader() {
     reader.hideBars = true; // turning the page hides the title bar and toolbar (a tap in the middle brings them back)
     goTo(to);
   };
+  // The bookmark: this chapter (at the verse at the top of the screen).
+  const biblePlace = () => { const v = topVisibleVerse() || 1; return { kind: 'bible', book: state.pos.book, chapter: state.pos.chapter, verse: v, version: state.version, label: `${bookName(state.pos.book)} ${state.pos.chapter}:${v}` }; };
   const screen = h('main', { class: 'screen reader-page' },
     h('header', { class: 'r-head' },
       // The book name opens the list of books; the chapter number opens this book's chapters.
@@ -689,10 +691,11 @@ async function renderReader() {
         h('button', { type: 'button', onclick: () => openPicker({ chapters: true }), 'aria-label': `Chapter ${chapter}. Choose a chapter` }, String(chapter)),
         h('button', { type: 'button', class: 'r-version', onclick: () => openVersionPicker(), 'aria-label': `${versionInfo().name}. Choose a Bible version` },
           state.parallel && state.parallel !== state.version ? `${versionInfo().short} + ${versionInfo(state.parallel).short}` : versionInfo().short)),
+      bookmarkButton(biblePlace),
       moreMenu([
       { id: 'bible-version', label: 'Bible versions', icon: ICONS.versions, action: () => openVersionPicker() },
       { id: 'open-commentary', label: 'Commentary', icon: ICONS.commentaryBooks, action: () => openCommentaryPage(topVisibleVerse()) },
-      ...bookmarkItems(() => { const v = topVisibleVerse() || 1; return { kind: 'bible', book: state.pos.book, chapter: state.pos.chapter, verse: v, version: state.version, label: `${bookName(state.pos.book)} ${state.pos.chapter}:${v}` }; },
+      ...bookmarkItems(biblePlace,
         () => bookmarksPage(tr('Bible'), (b) => b.kind === 'bible', (b) => goTo({ book: b.book, chapter: b.chapter }, b.verse || null))),
       { id: 'show-friends', label: "Friends' notes", icon: ICONS.friendsNotes, toggle: { get: () => state.showFriends, set: setShowFriends } },
       { id: 'word-marks', label: 'Dictionary counts', icon: ICONS.dictionary, toggle: { get: () => state.markWords, set: (on) => { state.markWords = on; store.set('markWords', on); markBibleWords(); } } },
@@ -3881,17 +3884,20 @@ function chatFileActions(f, { save = true, before = () => {} } = {}) {
 function saveChatFile(f) { const a = h('a', { href: chatFileUrl(f), download: f.name }); document.body.append(a); a.click(); a.remove(); }
 // The title bar of every page you go into (a book, a PDF, a file, a conversation, the commentary, a book's contents
 // or notes): back on the left, the title in the middle (and a line under it), its ⋯ on the right — all alike.
-function titleBar({ back, backLabel = 'Back', title, titleClass = '', sub = null, menu = null, className = '' }) {
+// actions: buttons before the ⋯ (a bookmark, say).
+function titleBar({ back, backLabel = 'Back', title, titleClass = '', sub = null, menu = null, actions = [], className = '' }) {
   return h('header', { class: `title-bar ${className}`.trim() },
     h('button', { class: 'icon-btn tb-back', type: 'button', 'aria-label': backLabel, title: backLabel, onclick: back }, svg(ICONS.back)),
+    actions.length ? h('span', { class: 'tb-spacer', 'aria-hidden': 'true' }) : null, // (balancing them, so the title stays in the middle)
     h('div', { class: 'fp-heading' }, h('div', { class: `fp-title ${titleClass}`.trim() }, title), sub),
+    ...actions,
     menu || h('span', { class: 'tb-spacer', 'aria-hidden': 'true' })); // (keeps the title in the middle)
 }
 // A full-screen view (a chat file, a shelf PDF): the same title bar — back, the title (and a line under it), its ⋯ —
 // over its body (and a bar below). Back or Escape closes it (a sheet, menu or page on top closes first), running cleanups.
-function fullScreenView({ title, titleClass = 'file-name', sub = null, menu = null, body, foot = null, cleanups = [] }) {
+function fullScreenView({ title, titleClass = 'file-name', sub = null, menu = null, actions = [], body, foot = null, cleanups = [] }) {
   const box = h('div', { class: 'file-preview', role: 'dialog', 'aria-label': title },
-    titleBar({ back: () => close(), backLabel: 'Close', title, titleClass, sub, menu, className: 'fp-top' }),
+    titleBar({ back: () => close(), backLabel: 'Close', title, titleClass, sub, menu, actions, className: 'fp-top' }),
     body, foot);
   function close() { closeMenu(); for (const c of cleanups) { try { c(); } catch { /* gone */ } } box.remove(); stopEscape(); }
   const stopEscape = escapeCloses(close, '.scrim, .more-menu, .toc-page');
@@ -4782,10 +4788,10 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   };
 }
 // A PDF's pages as printed, full screen, from a given page. menu: a button for the top bar; onClose: when it's closed.
-function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, onClose = null, view = {}, onReady = null } = {}) {
+function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, actions = [], onClose = null, view = {}, onReady = null } = {}) {
   const cleanups = onClose ? [onClose] : [];
   const body = h('div', { class: 'fp-body' }, h('p', { class: 'empty-inline' }, 'Opening…'));
-  fullScreenView({ title, titleClass: 'lib-title', menu, body, cleanups });
+  fullScreenView({ title, titleClass: 'lib-title', menu, actions, body, cleanups });
   previewPdf(doc, body, cleanups, start, onPage, view).then((ctl) => onReady?.(ctl)).catch(() => body.replaceChildren(h('p', { class: 'error' }, "This PDF couldn't be shown.")));
 }
 // A picture, full screen; a tap closes it.
@@ -5995,10 +6001,12 @@ const bookmarks = { list: null };
 async function loadBookmarks() {
   try { bookmarks.list = (await api('GET', '/api/bookmarks')).bookmarks; store.set(`bookmarks.${uid()}`, bookmarks.list); }
   catch { bookmarks.list ??= store.get(`bookmarks.${uid()}`, []); }
+  refreshBookmarkButtons();
   return bookmarks.list;
 }
 function saveBookmarks() {
   store.set(`bookmarks.${uid()}`, bookmarks.list);
+  refreshBookmarkButtons();
   api('PUT', '/api/bookmarks', { bookmarks: bookmarks.list }).catch((e) => toast(e instanceof OfflineError ? "You're offline: the bookmark is kept on this phone for now." : e.message));
 }
 const bookmarkAt = (kind, book, chapter) => (bookmarks.list || []).find((b) => b.kind === kind && b.book === book && b.chapter === chapter);
@@ -6010,12 +6018,26 @@ function toggleBookmark(place) {
   saveBookmarks();
   toast(had ? 'Bookmark removed' : 'Bookmarked');
 }
-// The menu items, the same in every reader: Bookmark (ticked when this place has one) and Bookmarks (the list).
+// In every reader: a bookmark button in the title bar (filled when this chapter or page has one; a tap adds it or takes
+// it off), and Bookmarks (the list) in the ⋯ menu.
+const bookmarkButtons = new Set();
+function bookmarkButton(place) {
+  const btn = h('button', { class: 'icon-btn bm-btn', type: 'button', 'aria-pressed': 'false', onclick: () => { let p = null; try { p = place(); } catch { /* still opening */ } if (p) toggleBookmark(p); } }, svg(ICONS.bookmark));
+  btn.refresh = () => {
+    let p = null;
+    try { p = place(); } catch { /* (the reader still opening) */ }
+    const on = !!(p && bookmarkAt(p.kind, p.book, p.chapter));
+    btn.setAttribute('aria-pressed', String(on));
+    const label = tr(on ? 'Remove bookmark' : 'Bookmark'); btn.setAttribute('aria-label', label); btn.title = label;
+  };
+  btn.refresh();
+  for (const b of bookmarkButtons) if (!b.isConnected && b !== btn) bookmarkButtons.delete(b);
+  bookmarkButtons.add(btn);
+  return btn;
+}
+const refreshBookmarkButtons = () => bookmarkButtons.forEach((b) => b.isConnected && b.refresh());
 function bookmarkItems(place, list) {
-  return [
-    { id: 'bookmark', label: 'Bookmark', icon: ICONS.bookmark, toggle: { announce: false, get: () => { const p = place(); return !!(p && bookmarkAt(p.kind, p.book, p.chapter)); }, set: () => { const p = place(); if (p) toggleBookmark(p); } } },
-    { id: 'bookmarks', label: 'Bookmarks', icon: ICONS.bookmarks, action: list },
-  ];
+  return [{ id: 'bookmarks', label: 'Bookmarks', icon: ICONS.bookmarks, action: list }];
 }
 // A reader's bookmarks as a full page, in order; a tap goes there, the ✕ takes one off.
 function bookmarksPage(sub, which, go) {
@@ -6225,14 +6247,16 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
     let timer = null;
     const save = (n) => {
       b.position = { chapter: n - 1, frac: 0, progress: n / doc.numPages };
-      state.pdfAt = b.position; saveScreen();
+      state.pdfAt = b.position; saveScreen(); markBtn.refresh();
       clearTimeout(timer); timer = setTimeout(() => api('PUT', `/api/library/${b.id}`, { position: b.position }).catch(() => {}), 800);
     };
     // The reader's ⋯: only what works while reading (the book's own options are on the shelf).
     let ctl = null;
+    const pdfPlace = () => { const ch = b.position?.chapter ?? 0; return { kind: 'pdf', book: b.id, chapter: ch, title: b.title, label: pageLabel(ctl?.labelOf(ch + 1) || ch + 1) }; };
+    const markBtn = bookmarkButton(pdfPlace);
     const menu = moreMenu([
       { id: 'pdf-goto', label: 'Go to page…', icon: ICONS.contents, action: () => ctl && askNumber('page', ctl.pages, ctl.label, (t) => ctl.goToLabel(t), { free: true, range: ctl.labels }) },
-      ...bookmarkItems(() => { const ch = b.position?.chapter ?? 0; return { kind: 'pdf', book: b.id, chapter: ch, title: b.title, label: pageLabel(ctl?.labelOf(ch + 1) || ch + 1) }; },
+      ...bookmarkItems(pdfPlace,
         () => bookmarksPage(b.title, (x) => x.kind === 'pdf' && x.book === b.id, (x) => ctl?.goTo(x.chapter + 1))),
       { id: 'pdf-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => bookNotesPage(b, (n) => pageLabel(n.page || ctl?.labelOf(n.chapter + 1) || n.chapter + 1), (n) => ctl?.goTo(n.chapter + 1)) },
       { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
@@ -6241,7 +6265,7 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
     ], { lang: false });
     try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
     state.openPdf = b.id; saveScreen();
-    openPdfPages(b.title, doc, (b.position?.chapter ?? 0) + 1, { onPage: save, menu,
+    openPdfPages(b.title, doc, (b.position?.chapter ?? 0) + 1, { onPage: save, menu, actions: [markBtn],
       view: { bookId: b.id, flows: store.get(`pdfFlow.${b.id}`, {}), onFlow: (n, v) => store.set(`pdfFlow.${b.id}`, { ...store.get(`pdfFlow.${b.id}`, {}), [n]: v }), trim: store.get(`pdfTrim.${b.id}`, false), onTrim: (on) => store.set(`pdfTrim.${b.id}`, on) }, onReady: (c) => { ctl = c; },
       onClose: () => { state.openPdf = null; saveScreen(); clearTimeout(timer); if (b.position) api('PUT', `/api/library/${b.id}`, { position: b.position }).catch(() => {}); doc.destroy(); if (state.tab === 'books') renderLibrary(); } });
     return;
@@ -6268,14 +6292,16 @@ async function renderBookReader() {
   const sizePanel = h('div', { class: 'b-size-panel', role: 'group', 'aria-label': 'Text size', hidden: true }, textSizeControl());
   const sizeBtn = barBtn('Text size', ICONS.sliders, () => { sizePanel.hidden = !sizePanel.hidden; sizeBtn.setAttribute('aria-expanded', String(!sizePanel.hidden)); });
   sizeBtn.setAttribute('aria-expanded', 'false');
-  // (The same title bar as a PDF's or a file's: back, the book's title, its options.)
-  const topBar = titleBar({ back: toLibrary, backLabel: 'Back to shelf', title: b.title, titleClass: 'lib-title', className: 'b-topbar',
+  // (The same title bar as a PDF's or a file's: back, the book's title, its bookmark, its options.)
+  const bookPlace = () => { if (!book || !lib.where) return null; const w = lib.where(); return { kind: 'book', book: b.id, chapter: w.chapter, frac: w.frac, title: b.title, label: book.chapterTitle(w.chapter) || chapterLabel(w.chapter) }; };
+  const markBtn = bookmarkButton(bookPlace);
+  const topBar = titleBar({ back: toLibrary, backLabel: 'Back to shelf', title: b.title, titleClass: 'lib-title', className: 'b-topbar', actions: [markBtn],
     // ⋯: only what works while reading (the book's own options — rename, cover, delete — are on the shelf).
     menu: moreMenu([
       { id: 'bk-contents', label: 'Contents', icon: ICONS.contents, action: () => showContents() },
       { id: 'bk-goto', label: 'Go to chapter…', icon: ICONS.read, action: () => goToChapter() },
       { id: 'bk-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => showBookNotes() },
-      ...bookmarkItems(() => { if (!book || !lib.where) return null; const w = lib.where(); return { kind: 'book', book: b.id, chapter: w.chapter, frac: w.frac, title: b.title, label: book.chapterTitle(w.chapter) || chapterLabel(w.chapter) }; },
+      ...bookmarkItems(bookPlace,
         () => bookmarksPage(b.title, (x) => x.kind === 'book' && x.book === b.id, (x) => show(x.chapter, { frac: x.frac || 0 }))),
       { id: 'bk-size', label: 'Text size', icon: ICONS.sliders, action: () => { setBars(true); sizePanel.hidden = false; sizeBtn.setAttribute('aria-expanded', 'true'); } },
       { id: 'bk-info', label: 'Book info', icon: ICONS.info, action: () => (book ? bookInfoSheet(epubInfo(book), b) : shelfBookInfo(b)) },
@@ -6325,6 +6351,7 @@ async function renderBookReader() {
     paint();
     const ct = book.chapterTitle(chapter);
     info.set({ title: ct && ct !== b.title ? `${b.title} · ${ct}` : b.title, at: partOfWhole(book.kind === 'pdf', chapter + 1, book.chapters.length) });
+    markBtn.refresh();
     if (slide) slideIn(body, slide);
     requestAnimationFrame(() => {
       const target = (anchor && body.querySelector(`#${CSS.escape(ANCHOR_PREFIX + anchor)}`)) || (block && lib.blocks[block - 1]);

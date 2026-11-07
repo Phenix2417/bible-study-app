@@ -1082,3 +1082,8 @@ img { -webkit-user-drag: none; }
 .bookmark-go .line-icon { width: 20px; height: 20px; color: var(--primary); flex: none; }
 .bookmark-go > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bookmark-when { color: var(--muted); font-size: 13px; flex: none; }
+
+/* The bookmark button in a reader's title bar: filled when this chapter or page is bookmarked. */
+.bm-btn[aria-pressed="true"] svg { fill: currentColor; }
+.bm-btn[aria-pressed="true"] { color: var(--primary); }
+.r-head .bm-btn { margin-left: auto; }
