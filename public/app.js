@@ -3858,9 +3858,7 @@ async function previewChatFile(f) {
   catch { return box.isConnected && fail(tr("Couldn't load this file. Check your connection and try again.")); }
   if (!box.isConnected) return;
   if (isPdf) {
-    const pageLine = h('div', { class: 'fp-sub' });
-    box.querySelector('.fp-heading')?.append(pageLine);
-    return previewPdf(buf, body, cleanups, 1, null, { pageLine })
+    return previewPdf(buf, body, cleanups)
       .then((ctl) => { infoOf = async () => bookInfoSheet(await pdfInfo(ctl.doc), { format: 'pdf', size: f.size }); })
       .catch(() => fail(tr("This PDF couldn't be shown.")));
   }
@@ -3992,10 +3990,10 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     } catch { /* not readable: carried on from others */ }
     if (n === at) showPageLine();
   };
-  // The page shown, in the title bar's line: its number as printed, of the last page's number as printed.
-  const showPageLine = () => {
-    if (opts.pageLine) opts.pageLine.textContent = printedOf(at) == null ? '' : partOfWhole(true, printedOf(at), labelOf(doc.numPages));
-  };
+  // The page shown, floating at the bottom right (it slides away with the buttons): its number as printed, of the last
+  // page's number as printed; none on the pages before the numbering starts.
+  const pageNo = h('div', { class: 'fp-page-no', 'aria-live': 'polite' });
+  const showPageLine = () => { pageNo.textContent = printedOf(at) == null ? '' : `${printedOf(at)} / ${labelOf(doc.numPages)}`; };
   // A page by its printed number (or, failing that, its place in the file).
   const indexOfLabel = (text) => {
     const t = String(text).trim();
@@ -4020,7 +4018,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     clearTimeout(zoomBadgeTimer); zoomBadgeTimer = setTimeout(() => { zoomBadge.hidden = true; }, 2500);
   };
   body.classList.add('grey');
-  body.replaceChildren(pages, sizeBtn, flowBtn, nextHint, zoomBadge);
+  body.replaceChildren(pages, sizeBtn, flowBtn, pageNo, nextHint, zoomBadge);
   const dpr = Math.min(devicePixelRatio || 1, 3);
   const base = (await doc.getPage(1)).getViewport({ scale: 1 });
   const sheets = [];
@@ -4585,9 +4583,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
 function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, onClose = null, view = {}, onReady = null } = {}) {
   const cleanups = onClose ? [onClose] : [];
   const body = h('div', { class: 'fp-body' }, h('p', { class: 'empty-inline' }, 'Opening…'));
-  const pageLine = h('div', { class: 'fp-sub' });
-  fullScreenView({ title, titleClass: 'lib-title', sub: pageLine, menu, body, cleanups });
-  view = { ...view, pageLine };
+  fullScreenView({ title, titleClass: 'lib-title', menu, body, cleanups });
   previewPdf(doc, body, cleanups, start, onPage, view).then((ctl) => onReady?.(ctl)).catch(() => body.replaceChildren(h('p', { class: 'error' }, "This PDF couldn't be shown.")));
 }
 // A picture, full screen; a tap closes it.

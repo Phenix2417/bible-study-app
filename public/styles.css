@@ -1036,10 +1036,10 @@ span.verse-card-text { display: block; }
 /* A full-screen view's bars and buttons lie over the page and slide away (and back) without moving it — as the readers' do. */
 .file-preview > .fp-top { position: absolute; top: 0; left: 0; right: 0; z-index: 5; transition: transform .22s ease; }
 .file-preview > .fp-foot { position: absolute; bottom: 0; left: 0; right: 0; z-index: 5; transition: transform .22s ease; }
-.fp-size-btn { transition: transform .22s ease, opacity .22s ease; }
+.fp-size-btn, .fp-page-no { transition: transform .22s ease, opacity .22s ease; }
 .chrome-hidden > .fp-top { transform: translateY(-110%); }
 .chrome-hidden > .fp-foot { transform: translateY(110%); }
-.chrome-hidden .fp-size-btn { transform: translateY(calc(100% + 28px + env(safe-area-inset-bottom, 0px))); opacity: 0; pointer-events: none; }
+.chrome-hidden .fp-size-btn, .chrome-hidden .fp-page-no { transform: translateY(calc(100% + 28px + env(safe-area-inset-bottom, 0px))); opacity: 0; pointer-events: none; }
 
 /* Every reader's lines above and below the text (what's being read; where, and how far through), but a PDF's. The bars
    slide over them. */
@@ -1054,3 +1054,9 @@ span.verse-card-text { display: block; }
 .info-label { color: var(--muted); font-size: 14px; }
 .info-value { font-size: 15px; overflow-wrap: anywhere; }
 .info-desc { color: var(--on-bg); font-size: 15px; line-height: 1.5; margin: 12px 0 4px; white-space: pre-line; }
+
+/* A PDF's page number, floating at the bottom right (it slides away with the buttons). */
+.fp-page-no { position: absolute; z-index: 3; right: 14px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); pointer-events: none;
+  font-size: 15px; font-weight: 600; color: var(--on-bg); font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 3px var(--bg), 0 0 6px var(--bg), 0 0 10px var(--bg); }
+.fp-page-no:empty { display: none; }
