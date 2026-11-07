@@ -4335,13 +4335,14 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     paintSel();
     return true;
   };
-  // A double tap zooms, as in any PDF reader: enlarged around the spot tapped, or (enlarged) back to the whole page.
+  // A double tap goes through the sizes, around the spot tapped: the whole page → 2× → 2.5× → the whole page again.
   const zoomAt = (cx, cy) => {
     clearSel();
-    if (zoom > 1) { shrinkHere(); return; }
+    clearTimeout(choosingTimer); choosing = false;
     const sheet = sheets[at - 1];
     if (!sheet) return;
-    enlarged = true; enlargeBy = 'double';
+    if (zoom > 1 && enlargeBy === 'wider') { shrinkHere(); return; }
+    enlarged = true; enlargeBy = zoom > 1 ? 'wider' : 'double';
     setZoom(enlargeZoom(sheet), cx, cy);
     showSize(); sharpen();
   };
