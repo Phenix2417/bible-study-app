@@ -4500,13 +4500,14 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   pages.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) { clearTimeout(tapTimer); clearTimeout(longTimer); down = null; pinch = { d: dist(e.touches), z: zoom, mid: mid(e.touches) }; e.preventDefault(); return; }
     const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now(), hadSel: !!sel };
-    // Enlarged, one finger moves the view over the whole page, as on a small map of it: a stretch half the screen wide
-    // (and as tall as the page's shape makes it) stands for the whole page, its start where the finger lands standing
-    // for where the view is now. Each new touch starts again from where the view is.
+    // Enlarged, one finger moves the view over the whole page, as on a small map of it: a stretch half the screen wide,
+    // and as tall as the page's shape makes it (a 3:4 page, 4/3 of that), stands for all the way the view can go — edge
+    // to edge, top to bottom; where the finger lands stands for where the view is now. Each new touch starts again from there.
     const sheet = sheets[at - 1];
     if (zoom > 1 && sheet) {
       const pg = sheet.firstChild, w = window.innerWidth / 2, hr = w * (pg.offsetHeight / Math.max(1, pg.offsetWidth));
-      down.pan = { sheet, w, hr, fx: (sheet.scrollLeft + sheet.clientWidth / 2) / sheet.scrollWidth, fy: (sheet.scrollTop + sheet.clientHeight / 2) / sheet.scrollHeight };
+      const maxX = Math.max(0, sheet.scrollWidth - sheet.clientWidth), maxY = Math.max(0, sheet.scrollHeight - sheet.clientHeight);
+      down.pan = { sheet, w, hr, maxX, maxY, fx: maxX ? sheet.scrollLeft / maxX : 0, fy: maxY ? sheet.scrollTop / maxY : 0 };
     }
     // A double tap (at the same spot) zooms in there, or back out.
     if (Date.now() - lastTap < 300 && Math.hypot(t.clientX - lastTapAt[0], t.clientY - lastTapAt[1]) < 30) { clearTimeout(tapTimer); e.preventDefault(); zoomAt(t.clientX, t.clientY); lastTap = 0; down = null; return; }
@@ -4527,8 +4528,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
         e.preventDefault();
         if (!down.panning) { down.panning = true; clearTimeout(tapTimer); hideBarsToMove(); }
         const fx = Math.min(1, Math.max(0, p.fx + (t.clientX - down.x) / p.w)), fy = Math.min(1, Math.max(0, p.fy + (t.clientY - down.y) / p.hr));
-        p.sheet.scrollLeft = fx * p.sheet.scrollWidth - p.sheet.clientWidth / 2;
-        p.sheet.scrollTop = fy * p.sheet.scrollHeight - p.sheet.clientHeight / 2;
+        p.sheet.scrollLeft = fx * p.maxX;
+        p.sheet.scrollTop = fy * p.maxY;
         return;
       }
     }
