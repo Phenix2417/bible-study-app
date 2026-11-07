@@ -4352,6 +4352,11 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     clearTimeout(choosingTimer); choosing = false;
     const sheet = sheets[at - 1];
     if (!sheet) return;
+    // (A double tap hides the bars and buttons, as any tap on the page but a single one in the middle does; the spot
+    // tapped stays under the finger though the page moves up into their room.)
+    const top0 = sheet.getBoundingClientRect().top;
+    hideBarsToMove();
+    cy += sheet.getBoundingClientRect().top - top0;
     if (zoom > 1 && enlargeBy === 'wider') { shrinkHere(); flashZoom(); return; }
     enlarged = true; enlargeBy = zoom > 1 ? 'wider' : 'double';
     setZoom(enlargeZoom(sheet), cx, cy);
@@ -4385,6 +4390,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   let settle = null;
   pages.addEventListener('scroll', () => { clearTimeout(settle); settle = setTimeout(show, 80); }, { passive: true });
   const turn = (dir) => {
+    hideBarsToMove();
     turnBook(at - 1 + dir, doc.numPages, dir, (i) => pages.scrollTo({ left: i * pages.clientWidth, behavior: 'smooth' }));
   };
   // Double-tap (or the Enlarge button) to zoom — no pinching; a single tap near a side turns the page (it waits a moment, for a double tap).
