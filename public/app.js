@@ -4500,14 +4500,13 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   pages.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) { clearTimeout(tapTimer); clearTimeout(longTimer); down = null; pinch = { d: dist(e.touches), z: zoom, mid: mid(e.touches) }; e.preventDefault(); return; }
     const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now(), hadSel: !!sel };
-    // Enlarged, one finger moves the page, all of it within a short reach: a stretch half the screen wide,
-    // and as tall as the page's shape makes it (a 3:4 page, 4/3 of that), stands for all the way the view can go — edge
-    // to edge, top to bottom; where the finger lands stands for where the view is now. Each new touch starts again from there.
+    // Enlarged, one finger moves the page, all of it within a short reach: a stretch half the screen wide, and as tall
+    // as the page's shape makes it (a page 3 wide and 4 tall: 4/3 of that), stands for the whole page — so the page moves
+    // the same for the finger's every step either way, and stops at its edges. Each new touch starts from where it is.
     const sheet = sheets[at - 1];
     if (zoom > 1 && sheet) {
-      const pg = sheet.firstChild, w = window.innerWidth / 2, hr = w * (pg.offsetHeight / Math.max(1, pg.offsetWidth));
-      const maxX = Math.max(0, sheet.scrollWidth - sheet.clientWidth), maxY = Math.max(0, sheet.scrollHeight - sheet.clientHeight);
-      down.pan = { sheet, w, hr, maxX, maxY, fx: maxX ? sheet.scrollLeft / maxX : 0, fy: maxY ? sheet.scrollTop / maxY : 0 };
+      const pg = sheet.firstChild, scale = pg.offsetWidth / (window.innerWidth / 2);
+      down.pan = { sheet, scale, left: sheet.scrollLeft, top: sheet.scrollTop };
     }
     // A double tap (at the same spot) zooms in there, or back out.
     if (Date.now() - lastTap < 300 && Math.hypot(t.clientX - lastTapAt[0], t.clientY - lastTapAt[1]) < 30) { clearTimeout(tapTimer); e.preventDefault(); zoomAt(t.clientX, t.clientY); lastTap = 0; down = null; return; }
@@ -4540,18 +4539,17 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
             const ang = Math.atan2(Math.abs(dy), Math.abs(dx)) * 180 / Math.PI;
             p.lock = ang < 25 ? 'x' : ang > 65 ? 'y' : null;
             // Both ways from here on: the way held still so far starts from where the page is (nothing jumps).
-            if (p.lock === null) { if (Math.abs(dx) >= Math.abs(dy)) { p.fy = p.maxY ? p.sheet.scrollTop / p.maxY : 0; p.oy = t.clientY; dy = 0; } else { p.fx = p.maxX ? p.sheet.scrollLeft / p.maxX : 0; p.ox = t.clientX; dx = 0; } }
+            if (p.lock === null) { if (Math.abs(dx) >= Math.abs(dy)) { p.top = p.sheet.scrollTop; p.oy = t.clientY; dy = 0; } else { p.left = p.sheet.scrollLeft; p.ox = t.clientX; dx = 0; } }
           }
         }
         // Going on clearly the other way too, the lock lets go (from where the page is, so nothing jumps).
-        if (p.lock === 'x' && Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx) * 0.6) { p.fy = p.maxY ? p.sheet.scrollTop / p.maxY : 0; p.oy = t.clientY - 0; dy = 0; p.lock = null; }
-        if (p.lock === 'y' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 0.6) { p.fx = p.maxX ? p.sheet.scrollLeft / p.maxX : 0; p.ox = t.clientX - 0; dx = 0; p.lock = null; }
+        if (p.lock === 'x' && Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx) * 0.6) { p.top = p.sheet.scrollTop; p.oy = t.clientY; dy = 0; p.lock = null; }
+        if (p.lock === 'y' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 0.6) { p.left = p.sheet.scrollLeft; p.ox = t.clientX; dx = 0; p.lock = null; }
         if (p.lock === 'x') dy = 0;
         if (p.lock === 'y') dx = 0;
         // (The page follows the finger, as when moving paper: finger right, the page goes right — the view, left.)
-        const fx = Math.min(1, Math.max(0, p.fx - dx / p.w)), fy = Math.min(1, Math.max(0, p.fy - dy / p.hr));
-        p.sheet.scrollLeft = fx * p.maxX;
-        p.sheet.scrollTop = fy * p.maxY;
+        p.sheet.scrollLeft = p.left - dx * p.scale; // (the browser stops it at the page's edges)
+        p.sheet.scrollTop = p.top - dy * p.scale;
         return;
       }
     }
