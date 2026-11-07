@@ -4046,15 +4046,19 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
   const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
   pages.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2) { clearTimeout(tapTimer); pinch = { d: dist(e.touches), z: zoom }; e.preventDefault(); return; }
+    if (e.touches.length === 2) { clearTimeout(tapTimer); pinch = { d: dist(e.touches), z: zoom, mid: mid(e.touches) }; e.preventDefault(); return; }
     const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now() };
     if (Date.now() - lastTap < 300) { clearTimeout(tapTimer); e.preventDefault(); setZoom(zoom > 1 ? 1 : 2.5, t.clientX, t.clientY); if (zoom <= 1) enlarged = false; showSize(); lastTap = 0; setTimeout(sharpen, 60); down = null; }
   }, { passive: false });
+  // Two fingers: spread or pinch to zoom, and move together to move the page around (zoomed in, one finger only taps).
   pages.addEventListener('touchmove', (e) => {
     if (!pinch || e.touches.length !== 2) return;
     e.preventDefault();
     const [cx, cy] = mid(e.touches);
     setZoom(pinch.z * dist(e.touches) / pinch.d, cx, cy);
+    const sheet = sheets[at - 1];
+    if (sheet && zoom > 1) { sheet.scrollLeft -= cx - pinch.mid[0]; sheet.scrollTop -= cy - pinch.mid[1]; }
+    pinch.mid = [cx, cy];
   }, { passive: false });
   pages.addEventListener('touchend', (e) => {
     if (pinch) { if (e.touches.length < 2) { pinch = null; if (zoom <= 1) enlarged = false; showSize(); sharpen(); } return; }
