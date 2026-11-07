@@ -4042,6 +4042,56 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], parts[to]);
     sheet.scrollTo({ left: parts[to][0], top: parts[to][1], behavior: 'smooth' });
   };
+  // A word on the page: the one under a point (from the page's text and where each piece of it is drawn), or null.
+  const texts = new Map();
+  const wordAt = async (cx, cy) => {
+    const sheet = sheets[at - 1], pg = sheet?.firstChild;
+    if (!pg) return null;
+    const page = await doc.getPage(at);
+    if (!texts.has(at)) texts.set(at, await page.getTextContent());
+    const pr = pg.getBoundingClientRect(), [cl, ct, cr, cb] = cropOf(sheet);
+    const vp1 = page.getViewport({ scale: 1 }), fullW = pr.width / (cr - cl), fullH = pr.height / (cb - ct);
+    const vp = page.getViewport({ scale: fullW / vp1.width }), { Util } = await loadPdfjs();
+    const ox = pr.left - cl * fullW, oy = pr.top - ct * fullH;
+    for (const it of texts.get(at).items) {
+      const str = it.str || '';
+      if (!str.trim()) continue;
+      const m = Util.transform(vp.transform, it.transform), size = Math.hypot(m[2], m[3]) || 10;
+      const x = ox + m[4], base = oy + m[5], w = it.width * vp.scale;
+      if (cx < x || cx > x + w || cy < base - size || cy > base + size * 0.3) continue;
+      const i = Math.max(0, Math.min(str.length - 1, Math.floor(((cx - x) / w) * str.length)));
+      if (/[\u3040-\u30ff\u3400-\u9fff]/.test(str[i])) return { word: str[i], x: x + (w * i) / str.length, top: base - size, w: w / str.length, h: size * 1.25 };
+      const isW = (c) => /[\p{L}\p{N}'’-]/u.test(c);
+      if (!isW(str[i])) return null;
+      let a = i, b = i + 1;
+      while (a > 0 && isW(str[a - 1])) a--;
+      while (b < str.length && isW(str[b])) b++;
+      const word = str.slice(a, b).replace(/^['’-]+|['’-]+$/g, '');
+      return word ? { word, x: x + (w * a) / str.length, top: base - size, w: (w * (b - a)) / str.length, h: size * 1.25 } : null;
+    }
+    return null;
+  };
+  // The word selected: highlighted, with a bubble to look it up or copy it. Any tap, scroll or page change clears it.
+  let wordSel = null;
+  const clearWord = () => { wordSel?.forEach((el) => el.remove()); wordSel = null; };
+  const selectWordAt = async (cx, cy) => {
+    clearWord();
+    const hit = await wordAt(cx, cy).catch(() => null);
+    if (!hit) return;
+    navigator.vibrate?.(8);
+    const mark = h('div', { class: 'pdf-word-sel', style: `left:${hit.x - 2}px;top:${hit.top - 1}px;width:${hit.w + 4}px;height:${hit.h + 2}px` });
+    const bubble = h('div', { class: 'pdf-word-bubble', role: 'toolbar', 'aria-label': hit.word },
+      h('span', { class: 'pdf-word-text dict-word' }, hit.word),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Look up', title: 'Look up', onclick: () => { clearWord(); lookUpWord(hit.word); } }, svg(ICONS.dictionary)),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Copy', title: 'Copy', onclick: async () => { clearWord(); try { await navigator.clipboard.writeText(hit.word); toast('Copied'); } catch { toast("Couldn't copy"); } } }, svg(ICONS.copy)));
+    document.body.append(mark, bubble);
+    const bw = bubble.offsetWidth, bh = bubble.offsetHeight;
+    bubble.style.left = `${Math.max(8, Math.min(innerWidth - bw - 8, hit.x + hit.w / 2 - bw / 2))}px`;
+    bubble.style.top = `${hit.top - bh - 10 > 70 ? hit.top - bh - 10 : hit.top + hit.h + 10}px`;
+    wordSel = [mark, bubble];
+  };
+  pages.addEventListener('scroll', clearWord, { passive: true });
+  cleanups.push(clearWord);
   // Enlarged, a tap across the page's reading direction just moves the view that way — to the other side at the same
   // height, or a band up or down on the same side — and stops at the page's edge; only from the page's first part
   // (going back) or its last (going on) does it change the page, as any tap there does.
@@ -4081,13 +4131,15 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     pages.scrollTo({ left: (n - 1) * pages.clientWidth, behavior: 'smooth' });
   };
   // Pinch and double-tap to zoom; a single tap near a side turns the page (it waits a moment, for a double tap).
-  let pinch = null, lastTap = 0, tapTimer = null, down = null;
+  let pinch = null, lastTap = 0, lastTapAt = [0, 0], tapTimer = null, down = null;
   const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
   pages.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) { clearTimeout(tapTimer); pinch = { d: dist(e.touches), z: zoom, mid: mid(e.touches) }; e.preventDefault(); return; }
     const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now() };
-    if (Date.now() - lastTap < 300) { clearTimeout(tapTimer); e.preventDefault(); setZoom(zoom > 1 ? 1 : 2.5, t.clientX, t.clientY); if (zoom <= 1) enlarged = false; showSize(); lastTap = 0; setTimeout(sharpen, 60); down = null; }
+    clearWord();
+    // A double tap selects the word tapped (and does nothing anywhere else).
+    if (Date.now() - lastTap < 300 && Math.hypot(t.clientX - lastTapAt[0], t.clientY - lastTapAt[1]) < 30) { clearTimeout(tapTimer); e.preventDefault(); selectWordAt(t.clientX, t.clientY); lastTap = 0; down = null; }
   }, { passive: false });
   // Two fingers: spread or pinch to zoom, and move together to move the page around (zoomed in, one finger only taps).
   pages.addEventListener('touchmove', (e) => {
@@ -4103,12 +4155,13 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (pinch) { if (e.touches.length < 2) { pinch = null; if (zoom <= 1) enlarged = false; showSize(); sharpen(); } return; }
     const t = e.changedTouches[0];
     if (!down || Date.now() - down.time > 350 || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10) { down = null; return; }
-    down = null; lastTap = Date.now();
+    down = null; lastTap = Date.now(); lastTapAt = [t.clientX, t.clientY];
     const act = tapAction(t.clientX, t.clientY);
     if (act) { clearTimeout(tapTimer); tapTimer = setTimeout(act, 280); }
   });
   // A mouse: click a side to turn; Ctrl + wheel (a trackpad pinch) zooms. Keys: ← → turn the page.
-  pages.addEventListener('click', (e) => { if (e.pointerType === 'mouse' || e.detail && !('ontouchstart' in window)) tapAction(e.clientX, e.clientY)?.(); });
+  pages.addEventListener('click', (e) => { if (e.pointerType === 'mouse' || e.detail && !('ontouchstart' in window)) { if (e.detail === 1) { clearWord(); tapAction(e.clientX, e.clientY)?.(); } } });
+  pages.addEventListener('dblclick', (e) => { if (!('ontouchstart' in window)) selectWordAt(e.clientX, e.clientY); });
   pages.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); clearTimeout(pages.sharpenTimer); pages.sharpenTimer = setTimeout(sharpen, 200); }, { passive: false });
   const onKey = (e) => {
     const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
@@ -4118,6 +4171,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   };
   document.addEventListener('keydown', onKey); cleanups.push(() => document.removeEventListener('keydown', onKey));
   // Zoomed in, moving around the page: the newly shown part is drawn sharp once it settles.
+  sheets.forEach((sh) => sh.addEventListener('scroll', clearWord, { passive: true }));
   sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(pages.panTimer); pages.panTimer = setTimeout(sharpen, 150); } }, { passive: true }));
   const onResize = () => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; };
   addEventListener('resize', onResize); cleanups.push(() => removeEventListener('resize', onResize));
@@ -4135,6 +4189,20 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     goTo(n) { const k = Math.max(1, Math.min(doc.numPages, n)); pages.scrollTo({ left: (k - 1) * pages.clientWidth }); },
     pages: doc.numPages,
   };
+}
+// A word's meaning, from any page (e.g. a PDF): its English definitions and its Chinese translation.
+function lookUpWord(word) {
+  const defs = h('div', { class: 'dict-entry' }, h('p', { class: 'dict-muted' }, 'Looking up…'));
+  const zh = h('p', { class: 'trans-zh', lang: 'zh-Hans' }, '');
+  openSheet(() => [h('h2', { class: 'dict-word' }, word), zh, defs], { label: 'Look up' });
+  api('POST', '/api/translate', { text: word }).then((r) => { zh.textContent = r.text; }).catch(() => {});
+  const key = word.toLowerCase().replace(/[’]/g, "'");
+  if (!/^[a-z][a-z'-]{0,39}$/.test(key)) { defs.replaceChildren(); return; }
+  api('GET', `/api/define/${encodeURIComponent(key)}`).then((r) => {
+    if (!r.en?.length) { defs.replaceChildren(h('p', { class: 'dict-muted' }, 'No definition found.')); return; }
+    defs.replaceChildren(...r.en.map((g) => h('div', { class: 'dict-sense' }, h('div', { class: 'dict-pos' }, g.p),
+      h('ol', {}, ...g.defs.map((d) => h('li', { class: 'dict-en' }, d.d, d.ex ? h('div', { class: 'dict-ex' }, d.ex) : null))))));
+  }).catch((e) => defs.replaceChildren(h('p', { class: 'dict-muted' }, e instanceof OfflineError ? 'The dictionary needs a connection.' : e.message)));
 }
 // Whether a page is set in columns of text: its lines start in two or more places well apart, where many narrow lines begin.
 async function textColumns(page) {
@@ -4161,7 +4229,7 @@ function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, onClo
   const cleanups = onClose ? [onClose] : [];
   const body = h('div', { class: 'fp-body' }, h('p', { class: 'empty-inline' }, 'Opening…'));
   const close = () => { cleanups.forEach((c) => { try { c(); } catch { /* gone */ } }); box.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.scrim, .more-menu')) close(); }; // (a sheet or menu on top closes first)
   const box = h('div', { class: 'file-preview', role: 'dialog', 'aria-label': title },
     h('div', { class: 'fp-top' }, h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close', title: 'Close', onclick: close }, svg(ICONS.back)),
       h('div', { class: 'fp-heading' }, h('div', { class: 'fp-title lib-title' }, title)), menu), body);
