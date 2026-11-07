@@ -3885,7 +3885,7 @@ async function pdfPictures(doc, pages = 12, max = 24) {
   return out;
 }
 // A PDF's pages side by side like a book, one page to a screen, each fitted to it. Swipe, or tap near a side, to turn
-// the page (as in books and the Bible); pinch or double-tap to zoom the page (then drag to look around it; swiping on
+// the page (as in books and the Bible); double-tap or Enlarge to zoom the page (then two fingers move it around; swiping on
 // past its edge turns the page). buf: the PDF's bytes, or a PDF already open (left open afterwards); start: the page
 // to show first; onPage(n): the page shown now, as it changes.
 // opts.trim: show pages without their blank edges (opts.onTrim(on) when that's switched). Resolves to controls for
@@ -4316,12 +4316,12 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (n < 1 || n > doc.numPages) { toast(dir > 0 ? 'This is the end of the book.' : 'This is the beginning of the book.'); return; }
     pages.scrollTo({ left: (n - 1) * pages.clientWidth, behavior: 'smooth' });
   };
-  // Pinch and double-tap to zoom; a single tap near a side turns the page (it waits a moment, for a double tap).
+  // Double-tap (or the Enlarge button) to zoom — no pinching; a single tap near a side turns the page (it waits a moment, for a double tap).
   let pinch = null, lastTap = 0, lastTapAt = [0, 0], tapTimer = null, down = null;
   const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
   pages.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2) { clearTimeout(tapTimer); pinch = { d: dist(e.touches), z: zoom, mid: mid(e.touches) }; e.preventDefault(); return; }
+    if (e.touches.length === 2) { clearTimeout(tapTimer); clearTimeout(longTimer); down = null; pinch = { d: dist(e.touches), z: zoom, mid: mid(e.touches) }; e.preventDefault(); return; }
     const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now(), hadSel: !!sel };
     // A double tap (at the same spot) zooms in there, or back out.
     if (Date.now() - lastTap < 300 && Math.hypot(t.clientX - lastTapAt[0], t.clientY - lastTapAt[1]) < 30) { clearTimeout(tapTimer); e.preventDefault(); zoomAt(t.clientX, t.clientY); lastTap = 0; down = null; return; }
@@ -4330,7 +4330,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const d = down;
     longTimer = setTimeout(async () => { if (down === d && await selectAt(d.x, d.y)) { d.long = true; } }, 500);
   }, { passive: false });
-  // Two fingers: spread or pinch to zoom, and move together to move the page around (zoomed in, one finger only taps).
+  // Two fingers only move an enlarged page around (spreading or pinching them doesn't zoom); one finger only taps.
   let longTimer = null;
   pages.addEventListener('touchmove', (e) => {
     if (down && !pinch && e.touches.length === 1) {
@@ -4341,7 +4341,6 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (!pinch || e.touches.length !== 2) return;
     e.preventDefault();
     const [cx, cy] = mid(e.touches);
-    setZoom(pinch.z * dist(e.touches) / pinch.d, cx, cy);
     const sheet = sheets[at - 1];
     if (sheet && zoom > 1) { sheet.scrollLeft -= cx - pinch.mid[0]; sheet.scrollTop -= cy - pinch.mid[1]; }
     pinch.mid = [cx, cy];
@@ -4372,7 +4371,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     clearTimeout(tapTimer);
     tapTimer = setTimeout(async () => { const n = await noteAt(x, y); if (n) noteEditor(n); else (tapAction(x, y) || toggleChrome)(); }, 280);
   });
-  // A mouse: click a side to turn; Ctrl + wheel (a trackpad pinch) zooms. Keys: ← → turn the page.
+  // A mouse: click a side to turn; double-click zooms. Keys: ← → turn the page.
   pages.addEventListener('click', (e) => {
     if (!(e.pointerType === 'mouse' || e.detail && !('ontouchstart' in window)) || e.detail !== 1) return;
     if (mouseSelected) { mouseSelected = false; return; } // (the end of a drag that selected words)
@@ -4393,7 +4392,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     document.addEventListener('mousemove', move);
     document.addEventListener('mouseup', () => { document.removeEventListener('mousemove', move); mouseSelected = dragged; }, { once: true });
   });
-  pages.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); clearTimeout(pages.sharpenTimer); pages.sharpenTimer = setTimeout(sharpen, 200); }, { passive: false });
+  pages.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false }); // (no pinch-zoom on a trackpad either)
   const onKey = (e) => {
     const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
     const v = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
