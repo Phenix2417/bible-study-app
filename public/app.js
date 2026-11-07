@@ -65,6 +65,7 @@ const ICONS = {
   contents: '<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
   back: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
   enlarge: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
   shrink: '<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/>',
   phone: '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>',
@@ -3883,7 +3884,9 @@ async function pdfPictures(doc, pages = 12, max = 24) {
 // the page (as in books and the Bible); pinch or double-tap to zoom the page (then drag to look around it; swiping on
 // past its edge turns the page). buf: the PDF's bytes, or a PDF already open (left open afterwards); start: the page
 // to show first; onPage(n): the page shown now, as it changes.
-async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
+// opts.trim: show pages without their blank edges (opts.onTrim(on) when that's switched). Resolves to controls for
+// the reader's menu: { trim, setTrim(on), goTo(n), pages }.
+async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = {}) {
   const own = !(buf && typeof buf.getPage === 'function');
   const doc = own ? await openPdfBytes(buf) : buf;
   if (own) cleanups.push(() => doc.destroy());
@@ -3903,8 +3906,27 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
   }
   let zoom = 1, at = Math.max(1, Math.min(start, doc.numPages));
   // A page's size on screen: as large as fits (times the zoom, for the page being zoomed).
+  // Trim: each page's blank edges are found from the page as drawn (where there's ink), and left out.
+  let trim = !!opts.trim;
+  const cropOf = (sheet) => (trim && sheet.dataset.crop ? JSON.parse(sheet.dataset.crop) : [0, 0, 1, 1]); // left, top, right, bottom (0–1)
+  const ratioOf = (sheet) => { const [l, t, r, b] = cropOf(sheet); return Number(sheet.dataset.ratio) * (r - l) / (b - t); };
+  const placeCrop = (sheet) => {
+    const [l, t, r, b] = cropOf(sheet), c = sheet.firstChild.querySelector('.fp-base');
+    if (c) Object.assign(c.style, { width: `${100 / (r - l)}%`, height: `${100 / (b - t)}%`, left: `${(-l / (r - l)) * 100}%`, top: `${(-t / (b - t)) * 100}%` });
+  };
+  const findCrop = (canvas) => {
+    const W = canvas.width, H = canvas.height, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
+      const k = (y * W + x) * 4;
+      if (d[k] < 235 || d[k + 1] < 235 || d[k + 2] < 235) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    if (x1 < 0) return [0, 0, 1, 1];
+    const pad = 0.012, c = [Math.max(0, x0 / W - pad), Math.max(0, y0 / H - pad), Math.min(1, x1 / W + pad), Math.min(1, y1 / H + pad)];
+    return c[2] - c[0] > 0.97 && c[3] - c[1] > 0.97 ? [0, 0, 1, 1] : c;
+  };
   const fit = (sheet) => {
-    const pg = sheet.firstChild, ratio = Number(sheet.dataset.ratio);
+    const pg = sheet.firstChild, ratio = ratioOf(sheet);
     const w = sheet.clientWidth - 16, hgt = sheet.clientHeight - 16;
     const fw = Math.min(w, hgt * ratio), z = Number(sheet.dataset.n) === at ? zoom : 1;
     pg.style.width = `${Math.round(fw * z)}px`; pg.style.height = `${Math.round((fw / ratio) * z)}px`;
@@ -3915,13 +3937,16 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
     const n = Number(sheet.dataset.n), pg = sheet.firstChild;
     const p = await doc.getPage(n), vp1 = p.getViewport({ scale: 1 });
     if (Math.abs(vp1.width / vp1.height - Number(sheet.dataset.ratio)) > 0.01) { sheet.dataset.ratio = String(vp1.width / vp1.height); fit(sheet); }
-    const want = Math.min(2400, Math.round((pg.clientWidth / (n === at ? zoom : 1)) * dpr));
+    const [cl, , cr] = cropOf(sheet);
+    const want = Math.min(2400, Math.round((pg.clientWidth / (cr - cl) / (n === at ? zoom : 1)) * dpr));
     if (drawn.get(n) >= want * 0.9) return; drawn.set(n, want);
     const vp = p.getViewport({ scale: want / vp1.width });
     const canvas = h('canvas', { class: 'fp-base', width: Math.floor(vp.width), height: Math.floor(vp.height) });
     await p.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
     pg.querySelector('.fp-base')?.remove();
     pg.prepend(canvas);
+    if (!sheet.dataset.crop) { sheet.dataset.crop = JSON.stringify(findCrop(canvas)); if (trim) fit(sheet); }
+    placeCrop(sheet);
   };
   const io = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) draw(e.target).catch(() => {}); }, { root: pages, rootMargin: '0px 100%' });
   sheets.forEach((sh) => io.observe(sh));
@@ -3938,7 +3963,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
     const x1 = Math.min(pr.width, vr.right - pr.left), y1 = Math.min(pr.height, vr.bottom - pr.top);
     if (x1 <= x0 || y1 <= y0) return;
     const p = await doc.getPage(at), vp1 = p.getViewport({ scale: 1 });
-    const vp = p.getViewport({ scale: (pr.width * dpr) / vp1.width, offsetX: -x0 * dpr, offsetY: -y0 * dpr });
+    const [cl, ct, cr, cb] = cropOf(sheet), fullW = pr.width / (cr - cl), fullH = pr.height / (cb - ct);
+    const vp = p.getViewport({ scale: (fullW * dpr) / vp1.width, offsetX: -(x0 + cl * fullW) * dpr, offsetY: -(y0 + ct * fullH) * dpr });
     const c = h('canvas', { class: 'fp-detail', width: Math.ceil((x1 - x0) * dpr), height: Math.ceil((y1 - y0) * dpr), style: `left:${x0}px;top:${y0}px;width:${x1 - x0}px;height:${y1 - y0}px` });
     task = p.render({ canvasContext: c.getContext('2d'), viewport: vp });
     try { await task.promise; } catch { return; }
@@ -3959,7 +3985,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
   // (as the bands going down do), and you can see where you left off.
   let enlarged = false, arriveAt = 'start';
   const ENLARGE = 1.82, OVERLAP = 0.15;
-  const enlargeZoom = (sheet) => { const ratio = Number(sheet.dataset.ratio), fw = Math.min(sheet.clientWidth - 16, (sheet.clientHeight - 16) * ratio); return (ENLARGE * sheet.clientWidth) / fw; };
+  const enlargeZoom = (sheet) => { const ratio = ratioOf(sheet), fw = Math.min(sheet.clientWidth - 16, (sheet.clientHeight - 16) * ratio); return (ENLARGE * sheet.clientWidth) / fw; };
   // Shade, for a moment, the part of the screen that was also on the screen before (where you left off).
   const markSeen = (sheet, from, to) => {
     const pg = sheet.firstChild, w = sheet.clientWidth, hgt = sheet.clientHeight;
@@ -4082,9 +4108,22 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
   const onResize = () => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; };
   addEventListener('resize', onResize); cleanups.push(() => removeEventListener('resize', onResize));
   requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; count.textContent = `${at} / ${doc.numPages}`; showSize(); });
+  // For the reader's menu.
+  return {
+    get trim() { return trim; },
+    setTrim(on) {
+      trim = !!on; opts.onTrim?.(trim);
+      if (zoom > 1) shrinkHere();
+      pages.querySelectorAll('.fp-detail').forEach((c) => c.remove());
+      sheets.forEach((sh) => { fit(sh); placeCrop(sh); });
+      requestAnimationFrame(() => { pages.scrollLeft = (at - 1) * pages.clientWidth; });
+    },
+    goTo(n) { const k = Math.max(1, Math.min(doc.numPages, n)); pages.scrollTo({ left: (k - 1) * pages.clientWidth }); },
+    pages: doc.numPages,
+  };
 }
 // A PDF's pages as printed, full screen, from a given page. menu: a button for the top bar; onClose: when it's closed.
-function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, onClose = null } = {}) {
+function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, onClose = null, view = {}, onReady = null } = {}) {
   const cleanups = onClose ? [onClose] : [];
   const body = h('div', { class: 'fp-body' }, h('p', { class: 'empty-inline' }, 'Opening…'));
   const close = () => { cleanups.forEach((c) => { try { c(); } catch { /* gone */ } }); box.remove(); document.removeEventListener('keydown', onKey); };
@@ -4094,7 +4133,7 @@ function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, onClo
       h('div', { class: 'fp-heading' }, h('div', { class: 'fp-title lib-title' }, title)), menu), body);
   document.addEventListener('keydown', onKey);
   document.body.append(box);
-  previewPdf(doc, body, cleanups, start, onPage).catch(() => body.replaceChildren(h('p', { class: 'error' }, "This PDF couldn't be shown.")));
+  previewPdf(doc, body, cleanups, start, onPage, view).then((ctl) => onReady?.(ctl)).catch(() => body.replaceChildren(h('p', { class: 'error' }, "This PDF couldn't be shown.")));
 }
 // A picture, full screen; a tap closes it.
 function viewImage(src, alt) {
@@ -5359,11 +5398,26 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
       b.position = { chapter: n - 1, frac: 0, progress: n / doc.numPages };
       clearTimeout(timer); timer = setTimeout(() => api('PUT', `/api/library/${b.id}`, { position: b.position }).catch(() => {}), 800);
     };
-    const menuBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Book options', title: 'Book options' }, svg(ICONS.more));
-    openPdfPages(b.title, doc, (b.position?.chapter ?? 0) + 1, { onPage: save, menu: menuBtn,
+    // The reader's ⋯: only what works while reading (the book's own options are on the shelf).
+    let ctl = null;
+    const menu = moreMenu([
+      { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
+      { id: 'pdf-goto', label: 'Go to page…', icon: ICONS.contents, action: () => goToPage() },
+    ], { lang: false });
+    const goToPage = () => {
+      if (!ctl) return;
+      const input = h('input', { type: 'number', min: 1, max: ctl.pages, inputmode: 'numeric', value: String(b.position ? b.position.chapter + 1 : 1) });
+      const go = (close) => { const n = parseInt(input.value, 10); if (n >= 1) { close(); ctl.goTo(n); } };
+      openSheet((close) => [h('h2', {}, 'Go to page'),
+        h('label', { class: 'field' }, h('span', {}, `${tr('Page')} (1–${ctl.pages})`), input),
+        h('div', { class: 'sheet-actions' }, h('span', { class: 'spacer' }), h('button', { class: 'text-btn', type: 'button', onclick: close }, 'Cancel'),
+          h('button', { class: 'filled-btn', type: 'button', onclick: () => go(close) }, 'Go'))], { label: 'Go to page' });
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.querySelector('.sheet .filled-btn')?.click(); });
+      setTimeout(() => { input.focus(); input.select(); }, 50);
+    };
+    openPdfPages(b.title, doc, (b.position?.chapter ?? 0) + 1, { onPage: save, menu,
+      view: { trim: store.get(`pdfTrim.${b.id}`, false), onTrim: (on) => store.set(`pdfTrim.${b.id}`, on) }, onReady: (c) => { ctl = c; },
       onClose: () => { clearTimeout(timer); if (b.position) api('PUT', `/api/library/${b.id}`, { position: b.position }).catch(() => {}); doc.destroy(); if (state.tab === 'books') renderLibrary(); } });
-    menuBtn.addEventListener('click', () => bookOptions(b, { onSaved: () => { document.querySelector('.file-preview .fp-title').textContent = b.title; },
-      onDeleted: () => { document.querySelector('.file-preview')?.remove(); renderLibrary(); } }));
     return;
   }
   lib.current = b;
