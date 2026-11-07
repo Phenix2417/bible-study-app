@@ -65,6 +65,8 @@ const ICONS = {
   contents: '<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
   back: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  enlarge: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
+  shrink: '<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/>',
   phone: '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>',
   mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
   video: '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
@@ -3887,8 +3889,11 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
   if (own) cleanups.push(() => doc.destroy());
   const pages = h('div', { class: 'fp-pdf book' });
   const count = h('div', { class: 'fp-count' }, `1 / ${doc.numPages}`);
+  // Enlarge: the page twice the screen's width, read a part at a time (see `step`); the button then shrinks it back.
+  const sizeBtn = h('button', { class: 'fp-size-btn', type: 'button' });
+  const bottom = h('div', { class: 'fp-bottom' }, sizeBtn);
   body.classList.add('grey');
-  body.replaceChildren(pages, count);
+  body.replaceChildren(pages, count, bottom);
   const dpr = Math.min(devicePixelRatio || 1, 3);
   const base = (await doc.getPage(1)).getViewport({ scale: 1 });
   const sheets = [];
@@ -3951,12 +3956,48 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
     sheet.classList.toggle('zoomed', zoom > 1);
     sheet.scrollLeft = px * (zoom / old) - ox; sheet.scrollTop = py * (zoom / old) - oy;
   };
-  // Which page is showing; a new page is shown at its normal size.
+  // Enlarged: the zoom at which the page is twice the screen's width.
+  let enlarged = false, arriveAt = 'start';
+  const enlargeZoom = (sheet) => { const ratio = Number(sheet.dataset.ratio), fw = Math.min(sheet.clientWidth - 16, (sheet.clientHeight - 16) * ratio); return (2 * sheet.clientWidth) / fw; };
+  const showSize = () => {
+    sizeBtn.replaceChildren(svg(zoom > 1 ? ICONS.shrink : ICONS.enlarge), h('span', {}, zoom > 1 ? 'Shrink' : 'Enlarge'));
+    sizeBtn.setAttribute('aria-label', tr(zoom > 1 ? 'Shrink' : 'Enlarge'));
+  };
+  // Make the page shown enlarged, at its first part ('start': top left) or its last ('end': bottom right).
+  const enlargeHere = (where = 'start') => {
+    const sheet = sheets[at - 1];
+    if (!sheet) return;
+    zoom = enlargeZoom(sheet); fit(sheet); sheet.classList.add('zoomed');
+    pages.querySelectorAll('.fp-detail').forEach((c) => c.remove());
+    requestAnimationFrame(() => {
+      sheet.scrollLeft = where === 'end' ? sheet.scrollWidth : 0; sheet.scrollTop = where === 'end' ? sheet.scrollHeight : 0;
+      showSize(); sharpen();
+    });
+  };
+  const shrinkHere = () => { const sheet = sheets[at - 1]; zoom = 1; enlarged = false; sheet?.classList.remove('zoomed'); if (sheet) { fit(sheet); sheet.scrollLeft = sheet.scrollTop = 0; } pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); showSize(); };
+  sizeBtn.addEventListener('click', () => { if (zoom > 1) shrinkHere(); else { enlarged = true; enlargeHere('start'); } });
+  // Which page is showing; a new page is shown at its normal size (or enlarged, at its first or last part, if enlarged).
   const show = () => {
     const n = Math.max(1, Math.min(doc.numPages, Math.round(pages.scrollLeft / pages.clientWidth) + 1));
     if (n === at) return;
     if (zoom > 1) { const prev = sheets[at - 1]; zoom = 1; prev.classList.remove('zoomed'); fit(prev); prev.scrollLeft = prev.scrollTop = 0; pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); }
     at = n; count.textContent = `${n} / ${doc.numPages}`; onPage?.(n);
+    if (enlarged) enlargeHere(arriveAt); else showSize();
+    arriveAt = 'start';
+  };
+  // Enlarged, a tap near a side moves a part at a time, as a page is read: left half, right half, then down a band;
+  // past the last part it goes to the next page (its top left), and back from the first, to the page before (its bottom right).
+  const step = (dir) => {
+    const sheet = sheets[at - 1];
+    const maxX = sheet.scrollWidth - sheet.clientWidth, maxY = sheet.scrollHeight - sheet.clientHeight;
+    const band = Math.max(1, sheet.clientHeight * 0.9);
+    const xs = maxX > 4 ? [0, maxX] : [0];
+    const ys = []; for (let y = 0; y < maxY - 4; y += band) ys.push(Math.round(y)); ys.push(Math.max(0, maxY));
+    const parts = ys.flatMap((y) => xs.map((x) => [x, y]));
+    const here = parts.reduce((best, p, i) => (Math.hypot(p[0] - sheet.scrollLeft, p[1] - sheet.scrollTop) < Math.hypot(parts[best][0] - sheet.scrollLeft, parts[best][1] - sheet.scrollTop) ? i : best), 0);
+    const to = here + dir;
+    if (to < 0 || to >= parts.length) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); return; }
+    sheet.scrollTo({ left: parts[to][0], top: parts[to][1], behavior: 'smooth' });
   };
   let settle = null;
   pages.addEventListener('scroll', () => { clearTimeout(settle); settle = setTimeout(show, 80); }, { passive: true });
@@ -3972,7 +4013,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
   pages.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) { clearTimeout(tapTimer); pinch = { d: dist(e.touches), z: zoom }; e.preventDefault(); return; }
     const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now() };
-    if (Date.now() - lastTap < 300) { clearTimeout(tapTimer); e.preventDefault(); setZoom(zoom > 1 ? 1 : 2.5, t.clientX, t.clientY); lastTap = 0; setTimeout(sharpen, 60); down = null; }
+    if (Date.now() - lastTap < 300) { clearTimeout(tapTimer); e.preventDefault(); setZoom(zoom > 1 ? 1 : 2.5, t.clientX, t.clientY); if (zoom <= 1) enlarged = false; showSize(); lastTap = 0; setTimeout(sharpen, 60); down = null; }
   }, { passive: false });
   pages.addEventListener('touchmove', (e) => {
     if (!pinch || e.touches.length !== 2) return;
@@ -3981,23 +4022,23 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
     setZoom(pinch.z * dist(e.touches) / pinch.d, cx, cy);
   }, { passive: false });
   pages.addEventListener('touchend', (e) => {
-    if (pinch) { if (e.touches.length < 2) { pinch = null; sharpen(); } return; }
+    if (pinch) { if (e.touches.length < 2) { pinch = null; if (zoom <= 1) enlarged = false; showSize(); sharpen(); } return; }
     const t = e.changedTouches[0];
     if (!down || Date.now() - down.time > 350 || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10) { down = null; return; }
     down = null; lastTap = Date.now();
     const side = sideOfTap(pages, t.clientX);
-    if (side) { clearTimeout(tapTimer); tapTimer = setTimeout(() => turn(side), 280); }
+    if (side) { clearTimeout(tapTimer); tapTimer = setTimeout(() => (zoom > 1 ? step(side) : turn(side)), 280); }
   });
   // A mouse: click a side to turn; Ctrl + wheel (a trackpad pinch) zooms. Keys: ← → turn the page.
-  pages.addEventListener('click', (e) => { if (e.pointerType === 'mouse' || e.detail && !('ontouchstart' in window)) { const side = sideOfTap(pages, e.clientX); if (side) turn(side); } });
+  pages.addEventListener('click', (e) => { if (e.pointerType === 'mouse' || e.detail && !('ontouchstart' in window)) { const side = sideOfTap(pages, e.clientX); if (side) (zoom > 1 ? step(side) : turn(side)); } });
   pages.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); clearTimeout(pages.sharpenTimer); pages.sharpenTimer = setTimeout(sharpen, 200); }, { passive: false });
-  const onKey = (e) => { if (e.key === 'ArrowRight' || e.key === 'PageDown') turn(1); else if (e.key === 'ArrowLeft' || e.key === 'PageUp') turn(-1); };
+  const onKey = (e) => { const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0; if (d) (zoom > 1 ? step(d) : turn(d)); };
   document.addEventListener('keydown', onKey); cleanups.push(() => document.removeEventListener('keydown', onKey));
   // Zoomed in, moving around the page: the newly shown part is drawn sharp once it settles.
   sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(pages.panTimer); pages.panTimer = setTimeout(sharpen, 150); } }, { passive: true }));
   const onResize = () => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; };
   addEventListener('resize', onResize); cleanups.push(() => removeEventListener('resize', onResize));
-  requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; count.textContent = `${at} / ${doc.numPages}`; });
+  requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; count.textContent = `${at} / ${doc.numPages}`; showSize(); });
 }
 // A PDF's pages as printed, full screen, from a given page. menu: a button for the top bar; onClose: when it's closed.
 function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, onClose = null } = {}) {
