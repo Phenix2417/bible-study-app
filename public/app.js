@@ -4492,7 +4492,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // A double tap right at an edge (a narrow strip, so zooming has the rest) turns the page; anywhere else it zooms.
   const edgeOf = (x) => { const r = pages.getBoundingClientRect(), strip = Math.max(28, r.width * 0.08); return x < r.left + strip ? -1 : x > r.right - strip ? 1 : 0; };
   const doubleTap = (x, y) => { const side = edgeOf(x); if (side) { clearSel(); turn(side); } else zoomAt(x, y); };
-  // A double tap goes through the sizes: the whole page → 2× (the part where it was tapped) → 2.5× (the part nearest the one in view) → the whole page.
+  // A double tap goes through the sizes — the whole page → 2× → 2.5× → the whole page — landing on the part where it was tapped.
   const zoomAt = (cx, cy) => {
     clearSel();
     clearTimeout(choosingTimer); choosing = false;
@@ -4501,9 +4501,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     // (A double tap hides the bars and buttons, as any tap on the page but a single one in the middle does.)
     hideBarsToMove();
     if (zoom > 1 && enlargeBy === 'wider') { shrinkHere(); flashZoom(); return; }
-    // From the whole page: the part with the spot tapped; from 2×: the part at 2.5× nearest the one in view.
+    // The part at the new size with the spot tapped (from the whole page, or from 2× on to 2.5×).
     const pr = sheet.firstChild.getBoundingClientRect();
-    const spot = zoom > 1 ? 'same' : [Math.min(1, Math.max(0, (cx - pr.left) / pr.width)), Math.min(1, Math.max(0, (cy - pr.top) / pr.height))];
+    const spot = [Math.min(1, Math.max(0, (cx - pr.left) / pr.width)), Math.min(1, Math.max(0, (cy - pr.top) / pr.height))];
     enlarged = true; enlargeBy = zoom > 1 ? 'wider' : 'double';
     enlargeHere(spot); flashZoom();
   };
