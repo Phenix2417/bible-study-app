@@ -334,7 +334,8 @@ const splitWords = (t) => t.split(/\s+/).filter(Boolean);
 function ref(n) {
   if (n.lib) { // a note in one of the person's own books
     const t = lib.books?.find((x) => x.id === n.lib)?.title || lib.current?.title || 'Book';
-    const ch = lib.opened.get(n.lib)?.chapterTitle(n.chapter);
+    const bk = lib.books?.find((x) => x.id === n.lib) || (lib.current?.id === n.lib ? lib.current : null);
+    const ch = bk?.format === 'pdf' ? `${tr('Page')} ${n.chapter + 1}` : lib.opened.get(n.lib)?.chapterTitle(n.chapter);
     return ch && ch !== t ? `${t} · ${ch}` : t;
   }
   const b = bookName(n.book);
@@ -3772,7 +3773,7 @@ async function previewChatFile(f) {
       h('div', { class: 'fp-heading' }, h('div', { class: 'fp-title file-name' }, cleanBookTitle(f.book?.title || '') || (isBookName(f.name) ? cleanBookName(f.name) : f.name)),
         f.expiresAt && !f.expired ? expiryLine(f, 'fp-expiry') : null), menu),
     body, foot);
-  const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.scrim, .more-menu')) close(); }; // (a sheet or menu on top closes first)
+  const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.scrim, .more-menu, .toc-page')) close(); }; // (a sheet or menu on top closes first)
   function close() { closeMenu(); for (const c of cleanups) { try { c(); } catch { /* gone */ } } box.remove(); document.removeEventListener('keydown', onKey); }
   document.addEventListener('keydown', onKey);
   document.body.append(box);
@@ -3951,6 +3952,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     pg.querySelector('.fp-base')?.remove();
     pg.prepend(canvas);
     if (!sheet.dataset.crop) { sheet.dataset.crop = JSON.stringify(findCrop(canvas)); if (trim) fit(sheet); }
+    paintMarks(sheet).catch(() => {});
     if (!sheet.dataset.cols) textColumns(p).then((c) => { sheet.dataset.cols = c ? '1' : '0'; }).catch(() => { sheet.dataset.cols = '0'; });
     placeCrop(sheet);
   };
@@ -4022,6 +4024,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   };
   const shrinkHere = () => { const sheet = sheets[at - 1]; zoom = 1; enlarged = false; sheet?.classList.remove('zoomed'); if (sheet) { fit(sheet); sheet.scrollLeft = sheet.scrollTop = 0; } pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); showSize(); };
   sizeBtn.addEventListener('click', () => { if (zoom > 1) shrinkHere(); else { enlarged = true; enlargeHere('start'); } });
+  const pageAt = () => Math.max(1, Math.min(doc.numPages, Math.round(Math.abs(pages.scrollLeft) / pages.clientWidth) + 1));
   // Which page is showing; a new page is shown at its normal size (or enlarged, at its first or last part, if enlarged).
   const show = () => {
     const n = Math.max(1, Math.min(doc.numPages, Math.round(pages.scrollLeft / pages.clientWidth) + 1));
@@ -4064,56 +4067,160 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     nextHint.replaceChildren(svg(cols ? ICONS.chevronDown : ICONS.chevronRight));
     nextHint.hidden = last && at >= doc.numPages; // (the end of the book: nothing further)
   };
-  // A word on the page: the one under a point (from the page's text and where each piece of it is drawn), or null.
-  const texts = new Map();
-  const wordAt = async (cx, cy) => {
-    const sheet = sheets[at - 1], pg = sheet?.firstChild;
-    if (!pg) return null;
-    const page = await doc.getPage(at);
-    if (!texts.has(at)) texts.set(at, await page.getTextContent());
-    const pr = pg.getBoundingClientRect(), [cl, ct, cr, cb] = cropOf(sheet);
-    const vp1 = page.getViewport({ scale: 1 }), fullW = pr.width / (cr - cl), fullH = pr.height / (cb - ct);
-    const vp = page.getViewport({ scale: fullW / vp1.width }), { Util } = await loadPdfjs();
-    const ox = pr.left - cl * fullW, oy = pr.top - ct * fullH;
-    for (const it of texts.get(at).items) {
+  /* ----- Words on a PDF page: select, highlight and note them, as in an EPUB ----- */
+  // A page's words, in reading order, each with its box as shares (0–1) of the whole page.
+  const pageWords = new Map();
+  const wordsOf = async (n) => {
+    if (pageWords.has(n)) return pageWords.get(n);
+    const page = await doc.getPage(n), vp = page.getViewport({ scale: 1 }), tc = await page.getTextContent(), { Util } = await loadPdfjs();
+    const out = [];
+    for (const it of tc.items) {
       const str = it.str || '';
       if (!str.trim()) continue;
       const m = Util.transform(vp.transform, it.transform), size = Math.hypot(m[2], m[3]) || 10;
-      const x = ox + m[4], base = oy + m[5], w = it.width * vp.scale;
-      if (cx < x || cx > x + w || cy < base - size || cy > base + size * 0.3) continue;
-      const i = Math.max(0, Math.min(str.length - 1, Math.floor(((cx - x) / w) * str.length)));
-      if (/[\u3040-\u30ff\u3400-\u9fff]/.test(str[i])) return { word: str[i], x: x + (w * i) / str.length, top: base - size, w: w / str.length, h: size * 1.25 };
-      const isW = (c) => /[\p{L}\p{N}'’-]/u.test(c);
-      if (!isW(str[i])) return null;
-      let a = i, b = i + 1;
-      while (a > 0 && isW(str[a - 1])) a--;
-      while (b < str.length && isW(str[b])) b++;
-      const word = str.slice(a, b).replace(/^['’-]+|['’-]+$/g, '');
-      return word ? { word, x: x + (w * a) / str.length, top: base - size, w: (w * (b - a)) / str.length, h: size * 1.25 } : null;
+      if (Math.abs(m[1]) > Math.abs(m[0])) continue; // (turned text)
+      const w = it.width, re = /[぀-ヿ㐀-鿿豈-﫿]|[\p{L}\p{N}'’-]+/gu;
+      // Where each word sits along its run of text: measured in the run's own kind of type, scaled to the run's width.
+      measureCtx.font = `100px ${tc.styles[it.fontName]?.fontFamily || 'serif'}`;
+      const total = measureCtx.measureText(str).width || str.length;
+      const along = (i) => (w * (measureCtx.measureText(str.slice(0, i)).width || i)) / total;
+      let mm;
+      while ((mm = re.exec(str))) {
+        const x0 = along(mm.index), x1 = along(mm.index + mm[0].length);
+        out.push({ text: mm[0], x: (m[4] + x0) / vp.width, y: (m[5] - size * 0.95) / vp.height, w: (x1 - x0) / vp.width, h: (size * 1.2) / vp.height });
+      }
     }
-    return null;
+    pageWords.set(n, out);
+    return out;
   };
-  // The word selected: highlighted, with a bubble to look it up or copy it. Any tap, scroll or page change clears it.
-  let wordSel = null;
-  const clearWord = () => { wordSel?.forEach((el) => el.remove()); wordSel = null; };
-  const selectWordAt = async (cx, cy) => {
-    clearWord();
-    const hit = await wordAt(cx, cy).catch(() => null);
-    if (!hit) return;
-    navigator.vibrate?.(8);
-    const mark = h('div', { class: 'pdf-word-sel', style: `left:${hit.x - 2}px;top:${hit.top - 1}px;width:${hit.w + 4}px;height:${hit.h + 2}px` });
-    const bubble = h('div', { class: 'pdf-word-bubble', role: 'toolbar', 'aria-label': hit.word },
-      h('span', { class: 'pdf-word-text dict-word' }, hit.word),
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Look up', title: 'Look up', onclick: () => { clearWord(); lookUpWord(hit.word); } }, svg(ICONS.dictionary)),
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Copy', title: 'Copy', onclick: async () => { clearWord(); try { await navigator.clipboard.writeText(hit.word); toast('Copied'); } catch { toast("Couldn't copy"); } } }, svg(ICONS.copy)));
-    document.body.append(mark, bubble);
-    const bw = bubble.offsetWidth, bh = bubble.offsetHeight;
-    bubble.style.left = `${Math.max(8, Math.min(innerWidth - bw - 8, hit.x + hit.w / 2 - bw / 2))}px`;
-    bubble.style.top = `${hit.top - bh - 10 > 70 ? hit.top - bh - 10 : hit.top + hit.h + 10}px`;
-    wordSel = [mark, bubble];
+  const measureCtx = document.createElement('canvas').getContext('2d');
+  // Words a…b as one box per line (the spaces between them filled in), for highlights and the selection.
+  const lineBoxes = (words, a, b) => {
+    const out = [];
+    for (let i = a; i <= b && i < words.length; i++) {
+      const wd = words[i], last = out[out.length - 1];
+      if (last && Math.abs(last.y - wd.y) < wd.h * 0.5 && wd.x >= last.x && wd.x - (last.x + last.w) < wd.h * 1.5) {
+        last.w = Math.max(last.w, wd.x + wd.w - last.x);
+      } else out.push({ ...wd });
+    }
+    return out;
   };
-  pages.addEventListener('scroll', clearWord, { passive: true });
-  cleanups.push(clearWord);
+  const cjkChar = /[぀-ヿ㐀-鿿豈-﫿]/;
+  const quoteOf = (words, a, b) => words.slice(a, b + 1).reduce((t, wd, i) => (i && !(cjkChar.test(wd.text) && cjkChar.test(t.slice(-1))) ? `${t} ${wd.text}` : t + wd.text), '');
+  // A word's box on the page element (percentages, so it follows zoom and trim).
+  const boxStyle = (sheet, wd) => {
+    const [cl, ct, cr, cb] = cropOf(sheet);
+    return `left:${((wd.x - cl) / (cr - cl)) * 100}%;top:${((wd.y - ct) / (cb - ct)) * 100}%;width:${(wd.w / (cr - cl)) * 100}%;height:${(wd.h / (cb - ct)) * 100}%`;
+  };
+  // The word under a point on the page shown (or, near: the closest one), as its index.
+  const wordIndexAt = async (cx, cy, nearest = false) => {
+    const sheet = sheets[at - 1], pg = sheet?.firstChild;
+    if (!pg) return -1;
+    const words = await wordsOf(at), pr = pg.getBoundingClientRect(), [cl, ct, cr, cb] = cropOf(sheet);
+    const fx = cl + ((cx - pr.left) / pr.width) * (cr - cl), fy = ct + ((cy - pr.top) / pr.height) * (cb - ct);
+    let best = -1, bestD = Infinity;
+    words.forEach((wd, i) => {
+      const dx = fx < wd.x ? wd.x - fx : fx > wd.x + wd.w ? fx - wd.x - wd.w : 0, dy = fy < wd.y ? wd.y - fy : fy > wd.y + wd.h ? fy - wd.y - wd.h : 0;
+      const d = Math.hypot(dx * 3, dy); // (lines count more than letters)
+      if (d < bestD) { bestD = d; best = i; }
+    });
+    return best >= 0 && (nearest || bestD < 0.008) ? best : -1;
+  };
+  // Highlights and notes saved on this page (a shelf book's): drawn on it; a tap on one opens its note.
+  const bookId = opts.bookId || null;
+  const notesHere = (n) => (bookId ? (lib.notes.get(bookId) || []).filter((x) => x.chapter === n - 1) : []);
+  const paintMarks = async (sheet) => {
+    const n = Number(sheet.dataset.n), pg = sheet.firstChild;
+    pg.querySelectorAll('.pdf-mark').forEach((el) => el.remove());
+    const notes = notesHere(n);
+    if (!notes.length) return;
+    const words = await wordsOf(n);
+    for (const note of notes) for (const box of lineBoxes(words, note.start.verse, note.end.verse)) {
+      pg.append(h('div', { class: `pdf-mark${note.body ? ' noted' : ''}`, dataset: { c: note.color, note: note.id }, style: boxStyle(sheet, box) }));
+    }
+  };
+  const noteAt = async (cx, cy) => {
+    if (!bookId) return null;
+    const i = await wordIndexAt(cx, cy);
+    return i < 0 ? null : notesHere(at).find((x) => i >= x.start.verse && i <= x.end.verse) || null;
+  };
+  if (bookId) { onBookNotesChanged = () => sheets.forEach((sh) => { if (drawn.has(Number(sh.dataset.n))) paintMarks(sh).catch(() => {}); }); cleanups.push(() => { onBookNotesChanged = null; }); }
+  // The selection: words a…b of the page shown, with handles to drag and the bubble (as in an EPUB).
+  let sel = null; // { n, a, b, anchor }
+  const selLayer = () => sheets[at - 1]?.firstChild;
+  const clearSel = () => {
+    sel = null;
+    pages.querySelectorAll('.pdf-sel, .pdf-handle').forEach((el) => el.remove());
+    document.querySelectorAll('.pdf-sel-bar').forEach((el) => el.remove());
+  };
+  const paintSel = async () => {
+    pages.querySelectorAll('.pdf-sel, .pdf-handle').forEach((el) => el.remove());
+    document.querySelectorAll('.pdf-sel-bar').forEach((el) => el.remove());
+    if (!sel) return;
+    const sheet = sheets[sel.n - 1], pg = sheet.firstChild, words = await wordsOf(sel.n);
+    const a = Math.min(sel.a, sel.b), b = Math.max(sel.a, sel.b);
+    for (const box of lineBoxes(words, a, b)) pg.append(h('div', { class: 'pdf-sel', style: boxStyle(sheet, box) }));
+    const handle = (i, end) => {
+      const wd = words[i], [cl, ct, cr, cb] = cropOf(sheet);
+      const el = h('div', { class: `pdf-handle ${end ? 'end' : 'start'}`, style: `left:${((end ? wd.x + wd.w : wd.x) - cl) / (cr - cl) * 100}%;top:${((wd.y + wd.h) - ct) / (cb - ct) * 100}%` });
+      el.addEventListener('touchstart', (e) => { e.stopPropagation(); e.preventDefault(); dragging = end ? 'end' : 'start'; }, { passive: false });
+      el.addEventListener('mousedown', (e) => { e.stopPropagation(); e.preventDefault(); dragging = end ? 'end' : 'start'; });
+      pg.append(el);
+    };
+    handle(a, false); handle(b, true);
+    showSelBar(sheet, words, a, b);
+  };
+  const showSelBar = (sheet, words, a, b) => {
+    const quote = quoteOf(words, a, b).slice(0, 4000);
+    const draft = (color) => ({ id: newId(), lib: bookId, chapter: sel.n - 1, start: { verse: a, word: 0 }, end: { verse: b, word: 0 }, color, quote, body: '' });
+    const done = () => { clearSel(); };
+    const bar = h('div', { class: 'sel-toolbar pdf-sel-bar', role: 'toolbar', 'aria-label': 'Selection actions' },
+      h('div', { class: 'row' },
+        ...(bookId ? [...COLORS.map((c) => h('button', { class: 'swatch', dataset: { c }, 'aria-label': `Highlight ${tr(c)}`, onclick: () => { saveBookNote(draft(c)); done(); toast('Highlighted'); } })),
+          h('span', { class: 'sel-divider', 'aria-hidden': 'true' }),
+          bubbleBtn('Note', ICONS.notes, () => { const d = draft('yellow'); done(); noteEditor(d, { isNew: true }); })] : []),
+        bubbleBtn('Copy', ICONS.copy, async () => { try { await navigator.clipboard.writeText(quote); toast('Copied'); } catch { toast("Couldn't copy"); } done(); }),
+        bubbleBtn('Dictionary', ICONS.dictionary, () => { done(); lookUpWord(quote); })));
+    document.body.append(bar);
+    const r = sheet.firstChild.querySelector('.pdf-sel')?.getBoundingClientRect(), last = [...sheet.firstChild.querySelectorAll('.pdf-sel')].pop()?.getBoundingClientRect();
+    if (!r) return;
+    const bw = bar.offsetWidth, bh = bar.offsetHeight;
+    bar.style.left = `${Math.max(8, Math.min(innerWidth - bw - 8, (r.left + (last?.right ?? r.right)) / 2 - bw / 2))}px`;
+    bar.style.top = `${r.top - bh - 14 > 70 ? r.top - bh - 14 : Math.min(innerHeight - bh - 8, (last?.bottom ?? r.bottom) + 34)}px`;
+    bar.style.bottom = 'auto'; bar.style.transform = 'none';
+  };
+  let dragging = null;
+  const dragTo = async (cx, cy) => {
+    if (!sel || !dragging) return;
+    const i = await wordIndexAt(cx, cy, true);
+    if (i < 0) return;
+    if (dragging === 'start') sel.a = i; else sel.b = i;
+    paintSel();
+  };
+  const stopDrag = () => { dragging = null; };
+  document.addEventListener('touchend', stopDrag); document.addEventListener('mouseup', stopDrag);
+  const onDragTouch = (e) => { if (dragging) { e.preventDefault(); dragTo(e.touches[0].clientX, e.touches[0].clientY); } };
+  const onDragMouse = (e) => { if (dragging) dragTo(e.clientX, e.clientY); };
+  document.addEventListener('touchmove', onDragTouch, { passive: false });
+  document.addEventListener('mousemove', onDragMouse);
+  cleanups.push(() => { document.removeEventListener('touchend', stopDrag); document.removeEventListener('mouseup', stopDrag);
+    document.removeEventListener('touchmove', onDragTouch); document.removeEventListener('mousemove', onDragMouse); });
+  // A long press on a word selects it (keep the finger down and slide to select more); a double tap looks it up.
+  const selectAt = async (cx, cy) => {
+    const i = await wordIndexAt(cx, cy);
+    if (i < 0) return false;
+    navigator.vibrate?.(10);
+    sel = { n: at, a: i, b: i };
+    paintSel();
+    return true;
+  };
+  const lookUpAt = async (cx, cy) => {
+    const i = await wordIndexAt(cx, cy);
+    if (i < 0) return;
+    lookUpWord((await wordsOf(at))[i].text);
+  };
+  pages.addEventListener('scroll', () => { if (sel && pageAt() !== sel.n) clearSel(); }, { passive: true });
+  cleanups.push(clearSel);
   // Enlarged, a tap across the page's reading direction just moves the view that way — to the other side at the same
   // height, or a band up or down on the same side — and stops at the page's edge; only from the page's first part
   // (going back) or its last (going on) does it change the page, as any tap there does.
@@ -4158,13 +4265,22 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
   pages.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) { clearTimeout(tapTimer); pinch = { d: dist(e.touches), z: zoom, mid: mid(e.touches) }; e.preventDefault(); return; }
-    const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now() };
-    clearWord();
-    // A double tap selects the word tapped (and does nothing anywhere else).
-    if (Date.now() - lastTap < 300 && Math.hypot(t.clientX - lastTapAt[0], t.clientY - lastTapAt[1]) < 30) { clearTimeout(tapTimer); e.preventDefault(); selectWordAt(t.clientX, t.clientY); lastTap = 0; down = null; }
+    const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now(), hadSel: !!sel };
+    // A double tap on a word looks it up (as in an EPUB); anywhere else it does nothing.
+    if (Date.now() - lastTap < 300 && Math.hypot(t.clientX - lastTapAt[0], t.clientY - lastTapAt[1]) < 30) { clearTimeout(tapTimer); e.preventDefault(); lookUpAt(t.clientX, t.clientY); lastTap = 0; down = null; return; }
+    // A long press on a word selects it.
+    clearTimeout(longTimer);
+    const d = down;
+    longTimer = setTimeout(async () => { if (down === d && await selectAt(d.x, d.y)) { d.long = true; } }, 500);
   }, { passive: false });
   // Two fingers: spread or pinch to zoom, and move together to move the page around (zoomed in, one finger only taps).
+  let longTimer = null;
   pages.addEventListener('touchmove', (e) => {
+    if (down && !pinch && e.touches.length === 1) {
+      const t = e.touches[0];
+      if (down.long) { e.preventDefault(); dragging = 'end'; dragTo(t.clientX, t.clientY); return; } // sliding after a long press selects more
+      if (Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10) clearTimeout(longTimer);
+    }
     if (!pinch || e.touches.length !== 2) return;
     e.preventDefault();
     const [cx, cy] = mid(e.touches);
@@ -4174,7 +4290,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     pinch.mid = [cx, cy];
   }, { passive: false });
   pages.addEventListener('touchend', (e) => {
+    clearTimeout(longTimer);
     if (pinch) { if (e.touches.length < 2) { pinch = null; if (zoom <= 1) enlarged = false; showSize(); sharpen(); } return; }
+    if (down?.long) { down = null; dragging = null; return; } // (a long press: the selection stays)
     const t = e.changedTouches[0];
     // Enlarged, a one-finger swipe does what a tap on the side it heads for does (swipe left = tap at the right, up = at the bottom).
     if (down && zoom > 1) {
@@ -4188,14 +4306,37 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
       }
     }
     if (!down || Date.now() - down.time > 350 || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10) { down = null; return; }
+    const hadSel = down.hadSel;
     down = null; lastTap = Date.now(); lastTapAt = [t.clientX, t.clientY];
-    // A tap near an edge moves; anywhere else it shows or hides the bars and buttons (after a moment, for a double tap).
-    const act = tapAction(t.clientX, t.clientY) || toggleChrome;
-    clearTimeout(tapTimer); tapTimer = setTimeout(act, 280);
+    // With text selected, a tap just clears it (as in an EPUB).
+    if (hadSel) { clearSel(); return; }
+    // A tap on a highlight opens its note; near an edge it moves; anywhere else it shows or hides the bars and buttons
+    // (after a moment, for a double tap).
+    const x = t.clientX, y = t.clientY;
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(async () => { const n = await noteAt(x, y); if (n) noteEditor(n); else (tapAction(x, y) || toggleChrome)(); }, 280);
   });
   // A mouse: click a side to turn; Ctrl + wheel (a trackpad pinch) zooms. Keys: ← → turn the page.
-  pages.addEventListener('click', (e) => { if (e.pointerType === 'mouse' || e.detail && !('ontouchstart' in window)) { if (e.detail === 1) { clearWord(); const act = tapAction(e.clientX, e.clientY) || toggleChrome; clearTimeout(tapTimer); tapTimer = setTimeout(act, 250); } } });
-  pages.addEventListener('dblclick', (e) => { if (!('ontouchstart' in window)) selectWordAt(e.clientX, e.clientY); });
+  pages.addEventListener('click', (e) => {
+    if (!(e.pointerType === 'mouse' || e.detail && !('ontouchstart' in window)) || e.detail !== 1) return;
+    if (mouseSelected) { mouseSelected = false; return; } // (the end of a drag that selected words)
+    if (sel) { clearSel(); return; }
+    const x = e.clientX, y = e.clientY;
+    clearTimeout(tapTimer); tapTimer = setTimeout(async () => { const n = await noteAt(x, y); if (n) noteEditor(n); else (tapAction(x, y) || toggleChrome)(); }, 250);
+  });
+  pages.addEventListener('dblclick', (e) => { if (!('ontouchstart' in window)) { clearTimeout(tapTimer); lookUpAt(e.clientX, e.clientY); } });
+  // With a mouse: press and drag across words to select them.
+  let mouseSelected = false;
+  pages.addEventListener('mousedown', async (e) => {
+    if (e.button !== 0 || ('ontouchstart' in window)) return;
+    const i = await wordIndexAt(e.clientX, e.clientY);
+    if (i < 0) return;
+    const sx = e.clientX, sy = e.clientY;
+    let dragged = false;
+    const move = (ev) => { if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 6) { dragged = true; if (!sel) { sel = { n: at, a: i, b: i }; } dragging = 'end'; document.removeEventListener('mousemove', move); dragTo(ev.clientX, ev.clientY); } };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', () => { document.removeEventListener('mousemove', move); mouseSelected = dragged; }, { once: true });
+  });
   pages.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); clearTimeout(pages.sharpenTimer); pages.sharpenTimer = setTimeout(sharpen, 200); }, { passive: false });
   const onKey = (e) => {
     const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
@@ -4205,7 +4346,10 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   };
   document.addEventListener('keydown', onKey); cleanups.push(() => document.removeEventListener('keydown', onKey));
   // Zoomed in, moving around the page: the newly shown part is drawn sharp once it settles.
-  sheets.forEach((sh) => sh.addEventListener('scroll', clearWord, { passive: true }));
+  // (Moving around the page keeps the selection: its bubble follows.)
+  let selMove = null;
+  sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (sel) { document.querySelectorAll('.pdf-sel-bar').forEach((el) => el.remove()); clearTimeout(selMove); selMove = setTimeout(paintSel, 150); } }, { passive: true }));
+  pages.addEventListener('contextmenu', (e) => e.preventDefault()); // (a long press selects words, not the phone's own menu)
   sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(pages.panTimer); pages.panTimer = setTimeout(() => { sharpen(); updateHint(); }, 150); } }, { passive: true }));
   const onResize = () => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; };
   addEventListener('resize', onResize); cleanups.push(() => removeEventListener('resize', onResize));
@@ -4263,7 +4407,7 @@ function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, onClo
   const cleanups = onClose ? [onClose] : [];
   const body = h('div', { class: 'fp-body' }, h('p', { class: 'empty-inline' }, 'Opening…'));
   const close = () => { cleanups.forEach((c) => { try { c(); } catch { /* gone */ } }); box.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.scrim, .more-menu')) close(); }; // (a sheet or menu on top closes first)
+  const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.scrim, .more-menu, .toc-page')) close(); }; // (a sheet or menu on top closes first)
   const box = h('div', { class: 'file-preview', role: 'dialog', 'aria-label': title },
     h('div', { class: 'fp-top' }, h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close', title: 'Close', onclick: close }, svg(ICONS.back)),
       h('div', { class: 'fp-heading' }, h('div', { class: 'fp-title lib-title' }, title)), menu), body);
@@ -5538,8 +5682,29 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
     let ctl = null;
     const menu = moreMenu([
       { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
+      { id: 'pdf-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => showPdfNotes() },
       { id: 'pdf-goto', label: 'Go to page…', icon: ICONS.contents, action: () => goToPage() },
     ], { lang: false });
+    try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
+    const showPdfNotes = () => {
+      document.querySelector('.toc-page')?.remove();
+      const notes = (lib.notes.get(b.id) || []).slice()
+        .sort((x, y) => x.chapter - y.chapter || x.start.verse - y.start.verse);
+      const close = () => { page.remove(); document.removeEventListener('keydown', onKey); };
+      const onKey = (e) => { if (e.key === 'Escape') close(); };
+      const list = h('div', { class: 'toc-list b-notes-list' }, ...(notes.length
+        ? notes.map((n) => { const card = noteCard(n, { title: `${tr('Page')} ${n.chapter + 1}`, onClick: () => { close(); ctl?.goTo(n.chapter + 1); },
+          onEdit: () => { close(); noteEditor(n); }, onDelete: () => confirmDeleteNote(n, () => card.remove()) }); return card; })
+        : [h('p', { class: 'empty-inline' }, 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.')]));
+      const page = h('div', { class: 'toc-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Notes' },
+        h('header', { class: 'toc-head' },
+          h('button', { class: 'icon-btn toc-close', type: 'button', 'aria-label': 'Back to the book', title: 'Back to the book', onclick: close }, svg(ICONS.back)),
+          h('h2', {}, 'Notes'), h('span', { class: 'toc-title' }, notes.length ? (LANG === 'zh' ? `${b.title} · ${notes.length} 条` : `${notes.length} in ${b.title}`) : b.title)),
+        list);
+      document.body.append(page);
+      document.addEventListener('keydown', onKey);
+      page.querySelector('.toc-close').focus();
+    };
     const goToPage = () => {
       if (!ctl) return;
       const input = h('input', { type: 'number', min: 1, max: ctl.pages, inputmode: 'numeric', value: String(b.position ? b.position.chapter + 1 : 1) });
@@ -5552,7 +5717,7 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
       setTimeout(() => { input.focus(); input.select(); }, 50);
     };
     openPdfPages(b.title, doc, (b.position?.chapter ?? 0) + 1, { onPage: save, menu,
-      view: { trim: store.get(`pdfTrim.${b.id}`, false), onTrim: (on) => store.set(`pdfTrim.${b.id}`, on) }, onReady: (c) => { ctl = c; },
+      view: { bookId: b.id, trim: store.get(`pdfTrim.${b.id}`, false), onTrim: (on) => store.set(`pdfTrim.${b.id}`, on) }, onReady: (c) => { ctl = c; },
       onClose: () => { clearTimeout(timer); if (b.position) api('PUT', `/api/library/${b.id}`, { position: b.position }).catch(() => {}); doc.destroy(); if (state.tab === 'books') renderLibrary(); } });
     return;
   }
@@ -5769,14 +5934,18 @@ function wrapBookBlock(blk) {
   for (const el of reader.body.querySelectorAll('[data-wrapped] .w, [data-wrapped] .g')) (el.classList.contains('w') ? reader.words : reader.gaps).push({ v: +el.dataset.v, w: +el.dataset.w, el });
 }
 const bookChapterNotes = () => (lib.notes.get(lib.current?.id) || []).filter((n) => n.chapter === lib.chapter).sort((a, b) => a.createdAt - b.createdAt);
+// Set while a PDF on the shelf is open, so its highlights redraw when a note changes.
+let onBookNotesChanged = null;
 function saveBookNote(n) {
   n.updatedAt = Date.now(); n.createdAt ??= n.updatedAt;
   const list = lib.notes.get(n.lib) || [];
   lib.notes.set(n.lib, [...list.filter((x) => x.id !== n.id), n]);
+  onBookNotesChanged?.();
   api('PUT', `/api/library-notes/${n.id}`, n).catch((e) => toast(e instanceof OfflineError ? "You're offline: this note wasn't saved." : `Couldn't save the note: ${e.message}`));
 }
 function deleteBookNote(id) {
   for (const [k, list] of lib.notes) lib.notes.set(k, list.filter((x) => x.id !== id));
+  onBookNotesChanged?.();
   api('DELETE', `/api/library-notes/${id}`).catch(() => toast("Couldn't delete the note. Try again when you're connected."));
 }
 function showBookToolbar() {
