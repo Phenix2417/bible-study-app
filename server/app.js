@@ -196,6 +196,8 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
         word_end = :word_end, color = :color, quote = :quote, body = :body, page_label = COALESCE(:page_label, page_label), updated_at = :now`),
     deleteLibraryNote: q('DELETE FROM library_notes WHERE id = ? AND user_id = ?'),
     myVersions: q('SELECT * FROM user_versions WHERE user_id = ? ORDER BY created_at'),
+    bookmarks: q('SELECT data FROM bookmarks WHERE user_id = ?'),
+    setBookmarks: q('INSERT INTO bookmarks (user_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at'),
     userVersion: q('SELECT * FROM user_versions WHERE id = ? AND user_id = ?'),
     versionById: q('SELECT * FROM user_versions WHERE id = ?'),
     addUserVersion: q('INSERT INTO user_versions (id, user_id, short, name, lang, created_at, source_sha, year) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
@@ -637,6 +639,26 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
 
     ['GET', /^\/api\/books$/, () => ({ books: BOOKS })],
     // Bible versions; the World English Bible is built in, the others are fetched once per chapter and kept.
+    // Bookmarks: the person's whole list, read and saved as one (each: where — the Bible, a book or a PDF of theirs — and
+    // a label to show).
+    ['GET', /^\/api\/bookmarks$/, ({ me }) => {
+      const row = stmt.bookmarks.get(me.id);
+      return { bookmarks: row ? JSON.parse(row.data) : [] };
+    }, true],
+    ['PUT', /^\/api\/bookmarks$/, ({ me, body }) => {
+      const list = Array.isArray(body?.bookmarks) ? body.bookmarks : null;
+      if (!list || list.length > 2000) throw new HttpError(400, 'Invalid bookmarks');
+      const clean = list.map((b) => ({
+        id: String(b.id || '').slice(0, 64), kind: ['bible', 'book', 'pdf'].includes(b.kind) ? b.kind : null,
+        book: String(b.book ?? '').slice(0, 64), chapter: Number.isInteger(b.chapter) && b.chapter >= 0 && b.chapter <= 100000 ? b.chapter : null,
+        verse: Number.isInteger(b.verse) && b.verse > 0 && b.verse <= 1000 ? b.verse : null,
+        frac: typeof b.frac === 'number' && b.frac >= 0 && b.frac <= 1 ? b.frac : null,
+        version: b.version ? String(b.version).slice(0, 64) : null,
+        label: cleanText(b.label, 120), title: cleanText(b.title, 200), createdAt: Number.isInteger(b.createdAt) ? b.createdAt : now(),
+      })).filter((b) => b.id && b.kind && b.book && b.chapter != null);
+      stmt.setBookmarks.run(me.id, JSON.stringify(clean), now());
+      return { bookmarks: clean };
+    }, true],
     ['GET', /^\/api\/versions$/, async ({ me }) => ({ versions: [
       ...VERSIONS.map(({ id, short, name, year, lang, credit }) => ({ id, short, name, year, lang, credit })),
       // The person's own versions, from ebooks they own: private to them. `missing`: Bible books not saved (an import

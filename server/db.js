@@ -129,6 +129,13 @@ export function openDb(file) {
     );
     CREATE INDEX IF NOT EXISTS chat_group_messages_group ON chat_group_messages (group_id, id);
 
+    -- A person's bookmarks (in the Bible, their books and PDFs), kept as one list.
+    CREATE TABLE IF NOT EXISTS bookmarks (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      data TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
     -- Bible versions a person added from an ebook they own (text kept privately in their library folder).
     CREATE TABLE IF NOT EXISTS user_versions (
       id TEXT PRIMARY KEY,

@@ -69,6 +69,8 @@ const ICONS = {
   chevronRight: '<path d="m9 18 6-6-6-6"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
   hand: '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11.5v-2a1.5 1.5 0 0 1 3 0V12"/><path d="M14 10.5a1.5 1.5 0 0 1 3 0V12"/><path d="M17 11.5a1.5 1.5 0 0 1 3 0V16a6 6 0 0 1-6 6h-2a6 6 0 0 1-5-2.7L4.3 15a1.5 1.5 0 0 1 2.4-1.8L8 15"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4.5L6 21z"/>',
+  bookmarks: '<path d="M9 3h11v15l-5.5-4L9 18z"/><path d="M5 7v14l5-3.5"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5h.01"/>',
   flowDown: '<path d="M6 4v16"/><path d="m3 17 3 3 3-3"/><path d="M18 4v16"/><path d="m15 17 3 3 3-3"/>',
   flowAcross: '<path d="M4 6h16"/><path d="m17 3 3 3-3 3"/><path d="M4 18h16"/><path d="m17 15 3 3-3 3"/>',
@@ -690,6 +692,8 @@ async function renderReader() {
       moreMenu([
       { id: 'bible-version', label: 'Bible versions', icon: ICONS.versions, action: () => openVersionPicker() },
       { id: 'open-commentary', label: 'Commentary', icon: ICONS.commentaryBooks, action: () => openCommentaryPage(topVisibleVerse()) },
+      ...bookmarkItems(() => { const v = topVisibleVerse() || 1; return { kind: 'bible', book: state.pos.book, chapter: state.pos.chapter, verse: v, version: state.version, label: `${bookName(state.pos.book)} ${state.pos.chapter}:${v}` }; },
+        () => bookmarksPage(tr('Bible'), (b) => b.kind === 'bible', (b) => goTo({ book: b.book, chapter: b.chapter }, b.verse || null))),
       { id: 'show-friends', label: "Friends' notes", icon: ICONS.friendsNotes, toggle: { get: () => state.showFriends, set: setShowFriends } },
       { id: 'word-marks', label: 'Dictionary counts', icon: ICONS.dictionary, toggle: { get: () => state.markWords, set: (on) => { state.markWords = on; store.set('markWords', on); markBibleWords(); } } },
       { id: 'text-size', label: 'Text size', icon: ICONS.serifAa, popover: textSizeControl },
@@ -5984,6 +5988,47 @@ async function bibleVersionsOf(b) {
 }
 
 // asEbook: open an imported Bible as the ebook anyway (from the book's options).
+/* ----- Bookmarks, in every reader (the Bible, shelf books, PDFs): kept with the account ----- */
+// Each: { id, kind: 'bible' | 'book' | 'pdf', book (a Bible book, or a shelf book's id), chapter (a Bible chapter; a
+// book's part, or a PDF's page, counted from 0), verse / frac (the place in it), version, label, title, createdAt }.
+const bookmarks = { list: null };
+async function loadBookmarks() {
+  try { bookmarks.list = (await api('GET', '/api/bookmarks')).bookmarks; store.set(`bookmarks.${uid()}`, bookmarks.list); }
+  catch { bookmarks.list ??= store.get(`bookmarks.${uid()}`, []); }
+  return bookmarks.list;
+}
+function saveBookmarks() {
+  store.set(`bookmarks.${uid()}`, bookmarks.list);
+  api('PUT', '/api/bookmarks', { bookmarks: bookmarks.list }).catch((e) => toast(e instanceof OfflineError ? "You're offline: the bookmark is kept on this phone for now." : e.message));
+}
+const bookmarkAt = (kind, book, chapter) => (bookmarks.list || []).find((b) => b.kind === kind && b.book === book && b.chapter === chapter);
+// Bookmark the place (one per chapter or page), or take the bookmark off if there is one.
+function toggleBookmark(place) {
+  bookmarks.list ||= store.get(`bookmarks.${uid()}`, []);
+  const had = bookmarkAt(place.kind, place.book, place.chapter);
+  bookmarks.list = had ? bookmarks.list.filter((b) => b !== had) : [...bookmarks.list, { ...place, id: newId(), createdAt: Date.now() }];
+  saveBookmarks();
+  toast(had ? 'Bookmark removed' : 'Bookmarked');
+}
+// The menu items, the same in every reader: Bookmark (ticked when this place has one) and Bookmarks (the list).
+function bookmarkItems(place, list) {
+  return [
+    { id: 'bookmark', label: 'Bookmark', icon: ICONS.bookmark, toggle: { announce: false, get: () => { const p = place(); return !!(p && bookmarkAt(p.kind, p.book, p.chapter)); }, set: () => { const p = place(); if (p) toggleBookmark(p); } } },
+    { id: 'bookmarks', label: 'Bookmarks', icon: ICONS.bookmarks, action: list },
+  ];
+}
+// A reader's bookmarks as a full page, in order; a tap goes there, the ✕ takes one off.
+function bookmarksPage(sub, which, go) {
+  const marks = (bookmarks.list || []).filter(which).sort((x, y) => x.book === y.book ? x.chapter - y.chapter || (x.verse || 0) - (y.verse || 0) : 0);
+  readerPage('Bookmarks', sub, (close) => h('div', { class: 'toc-list' }, ...(marks.length ? marks.map((b) => h('div', { class: 'toc-item bookmark-row' },
+    h('button', { class: 'bookmark-go', type: 'button', onclick: () => { close(); go(b); } }, svg(ICONS.bookmark), h('span', {}, b.label),
+      h('span', { class: 'bookmark-when' }, new Date(b.createdAt).toLocaleDateString(LANG === 'zh' ? 'zh-CN' : undefined))),
+    h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Remove bookmark', title: 'Remove bookmark', onclick: (e) => {
+      bookmarks.list = bookmarks.list.filter((x) => x !== b); saveBookmarks(); e.currentTarget.closest('.bookmark-row').remove();
+    } }, svg(ICONS.close))))
+    : [h('p', { class: 'empty-inline' }, 'No bookmarks yet. Use Bookmark in the ⋯ menu to keep your place.')])));
+}
+
 /* ----- Shared by every reader (shelf books, PDFs, books opened from a chat) ----- */
 // Gestures: how to use the page, for each kind of reader (in its ⋯ menu, near the end, before the language switch).
 const GESTURES = {
@@ -6187,6 +6232,8 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
     let ctl = null;
     const menu = moreMenu([
       { id: 'pdf-goto', label: 'Go to page…', icon: ICONS.contents, action: () => ctl && askNumber('page', ctl.pages, ctl.label, (t) => ctl.goToLabel(t), { free: true, range: ctl.labels }) },
+      ...bookmarkItems(() => { const ch = b.position?.chapter ?? 0; return { kind: 'pdf', book: b.id, chapter: ch, title: b.title, label: pageLabel(ctl?.labelOf(ch + 1) || ch + 1) }; },
+        () => bookmarksPage(b.title, (x) => x.kind === 'pdf' && x.book === b.id, (x) => ctl?.goTo(x.chapter + 1))),
       { id: 'pdf-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => bookNotesPage(b, (n) => pageLabel(n.page || ctl?.labelOf(n.chapter + 1) || n.chapter + 1), (n) => ctl?.goTo(n.chapter + 1)) },
       { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
       { id: 'pdf-info', label: 'Book info', icon: ICONS.info, action: async () => bookInfoSheet(await pdfInfo(doc), b) },
@@ -6228,6 +6275,8 @@ async function renderBookReader() {
       { id: 'bk-contents', label: 'Contents', icon: ICONS.contents, action: () => showContents() },
       { id: 'bk-goto', label: 'Go to chapter…', icon: ICONS.read, action: () => goToChapter() },
       { id: 'bk-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => showBookNotes() },
+      ...bookmarkItems(() => { if (!book || !lib.where) return null; const w = lib.where(); return { kind: 'book', book: b.id, chapter: w.chapter, frac: w.frac, title: b.title, label: book.chapterTitle(w.chapter) || chapterLabel(w.chapter) }; },
+        () => bookmarksPage(b.title, (x) => x.kind === 'book' && x.book === b.id, (x) => show(x.chapter, { frac: x.frac || 0 }))),
       { id: 'bk-size', label: 'Text size', icon: ICONS.sliders, action: () => { setBars(true); sizePanel.hidden = false; sizeBtn.setAttribute('aria-expanded', 'true'); } },
       { id: 'bk-info', label: 'Book info', icon: ICONS.info, action: () => (book ? bookInfoSheet(epubInfo(book), b) : shelfBookInfo(b)) },
       gesturesItem('book'),
@@ -6562,6 +6611,7 @@ async function render() {
 
 function start() {
   loadMine();
+  loadBookmarks();
   loadVersions();
   restoreScreen().then((done) => { if (!done) render(); }).catch(() => render());
   refreshMine().then(() => { if (state.tab === 'read') paint(); });
