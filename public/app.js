@@ -69,6 +69,8 @@ const ICONS = {
   chevronRight: '<path d="m9 18 6-6-6-6"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5h.01"/>',
+  flowDown: '<path d="M6 4v16"/><path d="m3 17 3 3 3-3"/><path d="M18 4v16"/><path d="m15 17 3 3 3-3"/>',
+  flowAcross: '<path d="M4 6h16"/><path d="m17 3 3 3-3 3"/><path d="M4 18h16"/><path d="m17 15 3 3-3 3"/>',
   enlarge: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
   shrink: '<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/>',
   phone: '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>',
@@ -3993,8 +3995,12 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     return offset != null && !labels ? v - offset : v;
   };
 
-  // Enlarge: the page twice the screen's width (or 2.5 times), moved with a finger; the button then shrinks it back.
+  // Enlarge: the page twice the screen's width, read a part at a time (see `step`); the button then shrinks it back.
   const sizeBtn = h('button', { class: 'fp-size-btn', type: 'button' }); // (a floating icon over the page: Enlarge 2×)
+  const flowBtn = h('button', { class: 'fp-size-btn fp-flow-btn', type: 'button' }); // (the page's reading order: down the columns, or across)
+  // Enlarged: an arrow on the edge to tap (or swipe towards) for the next part — the right edge for a page read
+  // across, the bottom for one in columns. Only a mark: taps go through it to the page.
+  const nextHint = h('div', { class: 'fp-next-hint', hidden: true, 'aria-hidden': 'true' });
   // The size it's at, shown in the middle of the screen for a moment whenever it changes (2×, 2.5×; 1× for the whole page).
   const zoomBadge = h('div', { class: 'fp-zoom-badge', role: 'status', hidden: true });
   let zoomBadgeTimer = null;
@@ -4004,7 +4010,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     clearTimeout(zoomBadgeTimer); zoomBadgeTimer = setTimeout(() => { zoomBadge.hidden = true; }, 2500);
   };
   body.classList.add('grey');
-  body.replaceChildren(pages, sizeBtn, pageNo, zoomBadge);
+  body.replaceChildren(pages, sizeBtn, flowBtn, pageNo, nextHint, zoomBadge);
   const dpr = Math.min(devicePixelRatio || 1, 3);
   const base = (await doc.getPage(1)).getViewport({ scale: 1 });
   const sheets = [];
@@ -4093,8 +4099,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   };
   // Enlarged: the page about twice the screen's width — a little less, so its left and right parts overlap by a strip
   // (as the bands going down do), and you can see where you left off.
-  let enlarged = false;
-  const ENLARGE = 1.82;
+  let enlarged = false, arriveAt = 'start';
+  const ENLARGE = 1.82, OVERLAP = 0.15;
   // How far Enlarge goes: about twice the screen's width, or 2.5 times. (Columns aren't detected: the views across the
   // page follow the size — two at 2×, three at 2.5×.)
   let enlargeBy = 'double';
@@ -4107,9 +4113,24 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     return choosing && enlargeBy !== 'wider' ? 'wider' : 'shrink';
   };
   // Reading order: a page's own choice, else the last one made in this book, else across.
+  const flows = { ...(opts.flows || {}) };
+  const downOf = (sheet) => (flows[sheet?.dataset.n] || flows.default) === 'down';
   const enlargeTimes = () => (enlargeBy === 'wider' ? WIDER : ENLARGE);
   const enlargeZoom = (sheet) => { const ratio = ratioOf(sheet), fw = Math.min(sheet.clientWidth - 16, (sheet.clientHeight - 16) * ratio); return (enlargeTimes(sheet) * sheet.clientWidth) / fw; };
+  // Shade, for a moment, the part of the screen that was also on the screen before (where you left off).
+  const markSeen = (sheet, from, to) => {
+    const pg = sheet.firstChild, w = sheet.clientWidth, hgt = sheet.clientHeight;
+    const x0 = Math.max(from[0], to[0]), x1 = Math.min(from[0], to[0]) + w, y0 = Math.max(from[1], to[1]), y1 = Math.min(from[1], to[1]) + hgt;
+    if (x1 <= x0 || y1 <= y0) return;
+    const pad = parseFloat(getComputedStyle(sheet).paddingLeft) || 0;
+    const m = h('div', { class: 'fp-seen', style: `left:${x0 - pad}px;top:${y0 - pad}px;width:${x1 - x0}px;height:${y1 - y0}px` });
+    pg.querySelector('.fp-seen')?.remove();
+    pg.append(m);
+    setTimeout(() => m.classList.add('fade'), 900);
+    setTimeout(() => m.remove(), 1900);
+  };
   const showSize = () => {
+    setTimeout(() => updateHint(), 60);
     // One button: 2× → (2.5× for a moment) → Shrink.
     const next = sizeNext();
     // Enlarge has no number; Shrink shows the size it's at now. (Each change also shows the size mid-screen for a moment.)
@@ -4117,15 +4138,21 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     sizeBtn.replaceChildren(svg(next === 'shrink' ? ICONS.shrink : ICONS.enlarge), next === 'shrink' ? h('span', { class: 'fp-size-n', 'aria-hidden': 'true' }, String(now)) : '');
     const label = next === 'shrink' ? `${tr('Shrink')} (${now}×)` : `${tr('Enlarge')} ${next === 'wider' ? WIDER : 2}×`;
     sizeBtn.setAttribute('aria-label', label); sizeBtn.title = label;
+    // The reading-order button shows the page's order now.
+    const down = downOf(sheets[at - 1]);
+    flowBtn.replaceChildren(svg(down ? ICONS.flowDown : ICONS.flowAcross));
+    const fl = tr(down ? 'Reading order: down the columns' : 'Reading order: across');
+    flowBtn.setAttribute('aria-label', fl); flowBtn.title = fl;
   };
-  // Make the page shown enlarged, at its top left.
-  const enlargeHere = () => {
+  // Make the page shown enlarged, at its first part ('start': top left) or its last ('end': bottom right).
+  const enlargeHere = (where = 'start') => {
     const sheet = sheets[at - 1];
     if (!sheet) return;
     zoom = enlargeZoom(sheet); fit(sheet); sheet.classList.add('zoomed');
     pages.querySelectorAll('.fp-detail').forEach((c) => c.remove());
     requestAnimationFrame(() => {
-      sheet.scrollLeft = 0; sheet.scrollTop = 0; // (its top left)
+      const { parts } = partsOf(sheet), p = where === 'end' ? parts.at(-1) : parts[0]; // (its first part, or its last)
+      sheet.scrollLeft = p[0]; sheet.scrollTop = p[1];
       showSize(); sharpen();
     });
   };
@@ -4138,8 +4165,18 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (next === 'double') { choosing = true; choosingTimer = setTimeout(() => { choosing = false; showSize(); }, 2500); }
     enlargeHere('start'); flashZoom();
   });
+  // Reading order, per page (kept for a shelf book): down each column first, or across then down. It decides which way
+  // the left and right taps (and the arrow) go through the page's parts.
+  flowBtn.addEventListener('click', () => {
+    const sheet = sheets[at - 1];
+    if (!sheet) return;
+    const v = downOf(sheet) ? 'across' : 'down';
+    flows[sheet.dataset.n] = v; flows.default = v; opts.onFlow?.(Number(sheet.dataset.n), v); opts.onFlow?.('default', v);
+    toast(v === 'down' ? 'Reading order: down the columns' : 'Reading order: across');
+    showSize();
+  });
   const pageAt = () => Math.max(1, Math.min(doc.numPages, Math.round(Math.abs(pages.scrollLeft) / pages.clientWidth) + 1));
-  // Which page is showing; a new page is shown at its normal size (or enlarged, at its top left, if enlarged).
+  // Which page is showing; a new page is shown at its normal size (or enlarged, at its first or last part, if enlarged).
   const show = () => {
     const n = Math.max(1, Math.min(doc.numPages, Math.round(pages.scrollLeft / pages.clientWidth) + 1));
     if (n === at) return;
@@ -4147,13 +4184,71 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     at = n; onPage?.(n); showPageLine(); findPrinted(n);
     // A new page hides the bars and buttons (a tap in the middle shows them again).
     viewBars(body, false);
-    if (enlarged) enlargeHere(); else showSize();
+    if (enlarged) enlargeHere(arriveAt); else showSize();
+    arriveAt = 'start';
   };
-  // Turning the page or zooming hides the bars and buttons (a tap in the middle shows them again).
+  // Enlarged, a tap moves a part at a time in the page's reading order (forward at the right or bottom, back at the
+  // left or top): across then down — or, for a page in small columns, down each side first; past the last part it goes
+  // to the next page (its top left), and back from the first, to the page before (its bottom right).
+  // An enlarged page's parts: where the view stands across (xs) and down (ys), and all of them in reading order.
+  // Across: as many views side by side as the times it's enlarged, rounded up — two at 2×, three at 2.5× — evenly
+  // spread from the left edge to the right (so on a page of 3 columns at 2.5×, each column about in the middle).
+  const partsOf = (sheet) => {
+    const maxX = Math.max(0, sheet.scrollWidth - sheet.clientWidth), maxY = Math.max(0, sheet.scrollHeight - sheet.clientHeight);
+    const band = Math.max(1, sheet.clientHeight * (1 - OVERLAP));
+    const cols = downOf(sheet);
+    const k = maxX > 4 ? Math.max(2, Math.ceil(enlargeTimes(sheet) - 0.01)) : 1;
+    const xs = [];
+    for (let i = 0; i < k; i++) { const x = k === 1 ? 0 : Math.round((maxX * i) / (k - 1)); if (!xs.length || x - xs[xs.length - 1] > 4) xs.push(x); }
+    // Down: bands about a screen tall (overlapping a little), evenly spread so none is just a sliver.
+    const nb = maxY > 4 ? Math.ceil(maxY / band - 0.01) : 0, ys = [];
+    for (let i = 0; i <= nb; i++) ys.push(nb ? Math.round((maxY * i) / nb) : 0);
+    // The page's own reading order: down each column first for a page in small columns, else across, then down.
+    const parts = cols ? xs.flatMap((x) => ys.map((y) => [x, y])) : ys.flatMap((y) => xs.map((x) => [x, y]));
+    return { xs, ys, parts };
+  };
+  const nearest = (list, v) => list.reduce((b, x, i) => (Math.abs(x - v) < Math.abs(list[b] - v) ? i : b), 0);
+  // The part to go to next (dir +1) or back to (-1) in the page's reading order, from wherever the view is now (moved
+  // with two fingers, say): going on, never one behind it; going back, never one ahead. Past either end: -1 or
+  // parts.length. (The view counts as in the column, or row, nearest to it; along it, any way on counts.)
+  const partTo = (sheet, dir) => {
+    const { xs, ys, parts } = partsOf(sheet), down = downOf(sheet);
+    const key = (p) => (down ? p : [p[1], p[0]]); // the reading order's first measure, then its second
+    const firsts = down ? xs : ys;
+    const gap = firsts.length > 1 ? Math.min(...firsts.slice(1).map((v, i) => v - firsts[i])) : Infinity;
+    const cur = key([sheet.scrollLeft, sheet.scrollTop]);
+    const cmp = (k) => (Math.abs(k[0] - cur[0]) > Math.min(gap * 0.5, 1e9) ? k[0] - cur[0] : Math.abs(k[1] - cur[1]) > 4 ? k[1] - cur[1] : 0);
+    let to = -1;
+    if (dir > 0) { to = parts.findIndex((p) => cmp(key(p)) > 0); if (to < 0) to = parts.length; } else parts.forEach((p, j) => { if (cmp(key(p)) < 0) to = j; });
+    // The view goes exactly to that part, so a view moved with two fingers is put back in line.
+    return { parts, to, point: parts[to] || null };
+  };
+  // Moving to another part hides the bars and buttons, as turning the page does (a tap in the middle shows them again).
   const hideBarsToMove = () => viewBars(body, false); // (they lie over the page: it doesn't move)
-  // Show or hide the title bar, the Enlarge button and the page number: they slide over the page, which stays put.
+  const step = (dir) => {
+    hideBarsToMove();
+    const sheet = sheets[at - 1];
+    const { parts, to, point } = partTo(sheet, dir);
+    if (to < 0 || to >= parts.length) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); return; }
+    markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], point);
+    sheet.scrollTo({ left: point[0], top: point[1], behavior: 'smooth' });
+  };
+  // Show or hide the title bar, the Enlarge button and the page counter (not the arrow): they slide over the page, which stays put.
   const toggleChrome = () => {
     viewBars(body);
+  };
+  const updateHint = () => {
+    const sheet = sheets[at - 1];
+    if (!sheet || zoom <= 1) { nextHint.hidden = true; return; }
+    const x = sheet.scrollLeft, y = sheet.scrollTop;
+    const { point: next } = partTo(sheet, 1);
+    // It stays at the right edge (where to tap or swipe for the next part), and points the way
+    // the view will go next: from the bottom of a column up to the top of the next, say; to the right for the next page.
+    const angle = next ? (Math.atan2(next[1] - y, next[0] - x) * 180) / Math.PI : 0;
+    nextHint.dataset.edge = 'right'; // (where to tap for it)
+    if (!nextHint.firstChild) nextHint.append(svg(ICONS.chevronRight));
+    nextHint.firstChild.style.transform = `rotate(${Math.round(angle)}deg)`;
+    nextHint.hidden = !next && at >= doc.numPages; // (the end of the book: nothing further)
   };
   /* ----- Words on a PDF page: select, highlight and note them, as in an EPUB ----- */
   // A page's words, in reading order, each with its box as shares (0–1) of the whole page.
@@ -4369,11 +4464,29 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   };
   pages.addEventListener('scroll', () => { if (sel && pageAt() !== sel.n) clearSel(); }, { passive: true });
   cleanups.push(clearSel);
+  // Enlarged, a tap at the top or bottom only moves the view a band up or down, in the same column (or side):
+  // it stops at the page's top and bottom, and never changes the column or the page (the left and right taps do).
+  const nudgeY = (dir) => {
+    hideBarsToMove();
+    const sheet = sheets[at - 1];
+    const { ys } = partsOf(sheet);
+    const x = sheet.scrollLeft, y = ys[Math.max(0, Math.min(ys.length - 1, nearest(ys, sheet.scrollTop) + dir))];
+    if (Math.abs(y - sheet.scrollTop) < 2) return;
+    markSeen(sheet, [x, sheet.scrollTop], [x, y]);
+    sheet.scrollTo({ left: x, top: y, behavior: 'smooth' });
+  };
+  // Where a tap is: near a side (it moves across), else near the top or bottom (it moves down or up), else neither.
   const tapAction = (x, y) => {
     const side = sideOfTap(pages, x);
-    return side ? () => turn(side) : null; // a tap near a side turns the page (enlarged too); elsewhere, the bars
+    const r = pages.getBoundingClientRect(), zone = Math.min(r.height * 0.18, 120);
+    const v = side ? 0 : y > r.bottom - zone ? 1 : y < r.top + zone ? -1 : 0;
+    if (zoom <= 1) return side ? () => turn(side) : null; // full view: left and right turn the page; top and bottom do nothing
+    // Enlarged: the right goes on through the page's parts in reading order (down each column first, for a page in
+    // columns) and on to the next page; the left goes back the same way. The top and bottom only move up or down.
+    if (side) return () => step(side);
+    if (v) return () => nudgeY(v);
+    return null;
   };
-
   let settle = null;
   pages.addEventListener('scroll', () => { clearTimeout(settle); settle = setTimeout(show, 80); }, { passive: true });
   const turn = (dir) => {
@@ -4494,7 +4607,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const onKey = (e) => {
     const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
     const v = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-    if (d) turn(d); else if (v && zoom > 1) { e.preventDefault(); const sh = sheets[at - 1]; sh?.scrollBy({ top: v * sh.clientHeight * 0.8, behavior: 'smooth' }); }
+    if (d) (zoom > 1 ? step(d) : turn(d)); else if (v && zoom > 1) { e.preventDefault(); nudgeY(v); }
   };
   document.addEventListener('keydown', onKey); cleanups.push(() => document.removeEventListener('keydown', onKey));
   // Zoomed in, moving around the page: the newly shown part is drawn sharp once it settles.
@@ -4502,7 +4615,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   let selMove = null;
   sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (sel) { if (selBar) selBar.style.visibility = 'hidden'; clearTimeout(selMove); selMove = setTimeout(() => paintSel(), 150); } }, { passive: true }));
   pages.addEventListener('contextmenu', (e) => e.preventDefault()); // (a long press selects words, not the phone's own menu)
-  sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(pages.panTimer); pages.panTimer = setTimeout(() => { sharpen(); }, 150); } }, { passive: true }));
+  sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(pages.panTimer); pages.panTimer = setTimeout(() => { sharpen(); updateHint(); }, 150); } }, { passive: true }));
   const onResize = () => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; };
   addEventListener('resize', onResize); cleanups.push(() => removeEventListener('resize', onResize));
   requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; showSize(); showPageLine(); findPrinted(doc.numPages).then(() => findPrinted(at)).then(showPageLine); }); // (the last page's number: the whole book's, at once)
@@ -5923,7 +6036,7 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
     ], { lang: false });
     try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
     openPdfPages(b.title, doc, (b.position?.chapter ?? 0) + 1, { onPage: save, menu,
-      view: { bookId: b.id, trim: store.get(`pdfTrim.${b.id}`, false), onTrim: (on) => store.set(`pdfTrim.${b.id}`, on) }, onReady: (c) => { ctl = c; },
+      view: { bookId: b.id, flows: store.get(`pdfFlow.${b.id}`, {}), onFlow: (n, v) => store.set(`pdfFlow.${b.id}`, { ...store.get(`pdfFlow.${b.id}`, {}), [n]: v }), trim: store.get(`pdfTrim.${b.id}`, false), onTrim: (on) => store.set(`pdfTrim.${b.id}`, on) }, onReady: (c) => { ctl = c; },
       onClose: () => { clearTimeout(timer); if (b.position) api('PUT', `/api/library/${b.id}`, { position: b.position }).catch(() => {}); doc.destroy(); if (state.tab === 'books') renderLibrary(); } });
     return;
   }
