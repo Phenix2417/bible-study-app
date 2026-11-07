@@ -3973,7 +3973,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   try { const l = await doc.getPageLabels(); if (l?.some((x, i) => x && x !== String(i + 1))) labels = l; } catch { /* none */ }
   const printed = new Map();
   let offset = null;
-  const labelOf = (n) => labels?.[n - 1] || (printed.get(n) != null ? String(printed.get(n)) : offset != null && n + offset > 0 ? String(n + offset) : String(n));
+  // (null: a page before the numbering starts — the cover, the front pages)
+  const printedOf = (n) => labels?.[n - 1] || (printed.get(n) != null ? String(printed.get(n)) : offset == null ? String(n) : n + offset > 0 ? String(n + offset) : null);
+  const labelOf = (n) => printedOf(n) ?? String(n);
   const findPrinted = async (n) => {
     if (labels || printed.has(n)) return;
     printed.set(n, null);
@@ -3988,11 +3990,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     } catch { /* not readable: carried on from others */ }
     if (n === at) showPageLine();
   };
-  // The page shown, in the title bar's line (and its place in the file, when that differs).
+  // The page shown, in the title bar's line: its number as printed, of the last page's number as printed.
   const showPageLine = () => {
-    if (!opts.pageLine) return;
-    const label = labelOf(at);
-    opts.pageLine.textContent = label === String(at) ? partOfWhole(true, at, doc.numPages) : `${pageLabel(label)} · ${at}/${doc.numPages}`;
+    if (opts.pageLine) opts.pageLine.textContent = printedOf(at) == null ? '' : partOfWhole(true, printedOf(at), labelOf(doc.numPages));
   };
   // A page by its printed number (or, failing that, its place in the file).
   const indexOfLabel = (text) => {
@@ -4559,7 +4559,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(pages.panTimer); pages.panTimer = setTimeout(() => { sharpen(); updateHint(); }, 150); } }, { passive: true }));
   const onResize = () => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; };
   addEventListener('resize', onResize); cleanups.push(() => removeEventListener('resize', onResize));
-  requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; showSize(); showPageLine(); findPrinted(at); });
+  requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; showSize(); showPageLine(); findPrinted(doc.numPages).then(() => findPrinted(at)).then(showPageLine); }); // (the last page's number: the whole book's, at once)
   // For the reader's menu.
   return {
     get trim() { return trim; },
@@ -4573,8 +4573,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     goTo(n) { const k = Math.max(1, Math.min(doc.numPages, n)); pages.scrollTo({ left: (k - 1) * pages.clientWidth }); },
     // Go to a page by the number printed on it.
     goToLabel(text) { const n = indexOfLabel(text); if (n >= 1 && n <= doc.numPages) this.goTo(n); else toast('There is no such page.'); },
-    get label() { return labelOf(at); },
-    get labels() { return [labelOf(1), labelOf(doc.numPages)]; },
+    get label() { return printedOf(at) ?? ''; },
+    get labels() { let first = 1; while (first < doc.numPages && printedOf(first) == null) first++; return [labelOf(first), labelOf(doc.numPages)]; },
     pages: doc.numPages,
   };
 }
