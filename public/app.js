@@ -5756,7 +5756,9 @@ async function renderLibrary() {
   const uploads = h('div', { class: 'chat-uploads uploads-dock' });
   uploadsView = { key: 'shelf', el: uploads, onSent: () => {} };
   mount(h('main', { class: 'screen library-page' },
-    h('div', { class: 'title-row' }, h('h1', {}, 'Shelf'), moreMenu([{ id: 'side-add-book', label: 'Add a book', icon: ICONS.addBook, action: pick }])),
+    h('div', { class: 'title-row' }, h('h1', {}, 'Shelf'), moreMenu([{ id: 'side-add-book', label: 'Add a book', icon: ICONS.addBook, action: pick },
+      { id: 'shelf-notes', label: 'Notes', icon: ICONS.notes, action: () => shelfNotesPage() },
+      { id: 'shelf-bookmarks', label: 'Bookmarks', icon: ICONS.bookmarks, action: () => shelfBookmarksPage() }])),
     uploads, status, grid, input));
   drawUploads();
   const draw = (books, failed) => {
@@ -5991,6 +5993,39 @@ async function pageCover(heading, text, title) {
   return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
 }
 
+// Open a shelf book at a place (from the shelf's notes or bookmarks): { chapter (a PDF's page index), frac, block }.
+function openShelfBookAt(bookId, at) {
+  const b = (lib.books || []).find((x) => x.id === bookId);
+  if (!b) { toast('That book is no longer on your shelf.'); return; }
+  lib.openAt = { book: b.id, ...at };
+  openLibraryBook(b, { asEbook: true });
+}
+// Every shelf book's highlights and notes, book by book in reading order; slide one left to edit or delete it.
+// (only: one book's, from its options on the shelf.)
+async function shelfNotesPage(only = null) {
+  const books = only ? [only] : lib.books || (lib.books = (await api('GET', '/api/library')).books);
+  await Promise.all(books.map(async (b) => {
+    try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
+  }));
+  const groups = books.map((b) => [b, (lib.notes.get(b.id) || []).slice()
+    .sort((x, y) => x.chapter - y.chapter || x.start.verse - y.start.verse || x.start.word - y.start.word)]).filter(([, ns]) => ns.length);
+  const count = groups.reduce((t, [, ns]) => t + ns.length, 0);
+  const where = only ? only.title : tr('Shelf');
+  const sub = h('span', {}, count ? (only && LANG !== 'zh' ? `${count} in ${where}` : `${where} · ${count}${LANG === 'zh' ? ' 条' : ''}`) : where);
+  readerPage('Notes', sub, (close) => h('div', { class: 'toc-list b-notes-list' }, ...(count ? groups.flatMap(([b, ns]) => [
+    only ? null : h('div', { class: 'section-label notes-book' }, b.title),
+    ...ns.map((n) => slidingNoteCard(n, { title: b.format === 'pdf' ? pageLabel(n.page || n.chapter + 1) : chapterLabel(n.chapter),
+      onClick: () => { close(); openShelfBookAt(b.id, { chapter: n.chapter, block: b.format === 'pdf' ? 0 : n.start.verse }); },
+      onEdit: () => { close(); noteEditor(n); },
+      onDelete: (row) => confirmDeleteNote(n, () => row.remove()) })),
+  ].filter(Boolean)) : [h('p', { class: 'empty-inline' }, only ? 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.'
+    : 'No highlights or notes in your books yet. Hold a word to select text, then pick a colour or Note.')])));
+}
+// The shelf books' bookmarks (or one book's), each opening the book there.
+function shelfBookmarksPage(only = null) {
+  bookmarksPage(only ? only.title : tr('Shelf'), (x) => (x.kind === 'book' || x.kind === 'pdf') && (!only || x.book === only.id),
+    (x) => openShelfBookAt(x.book, { chapter: x.chapter, frac: x.frac || 0 }), { withTitle: !only });
+}
 // An EPUB on the shelf, in the Bible reader: its translations side by side, if it's been added as a Bible. If not, it's
 // offered to be added (the app reads its books, chapters and verses and shows what it found first), and once added
 // the new Bibles open. (From the shelf's book options and the ebook reader's ⋯.)
@@ -6037,6 +6072,8 @@ function bookOptions(b, { onSaved = renderLibrary, onDeleted = renderLibrary } =
       h('div', { class: 'option-rows' },
         b.format === 'epub' ? bibleRow : null,
         b.format === 'epub' ? h('button', { class: 'option-row', type: 'button', onclick: () => { close(); openLibraryBook(b, { asEbook: true }); } }, svg(ICONS.books), h('span', {}, 'Open as ebook')) : null,
+        h('button', { class: 'option-row', type: 'button', onclick: () => { close(); shelfNotesPage(b); } }, svg(ICONS.notes), h('span', {}, 'Notes in this book')),
+        h('button', { class: 'option-row', type: 'button', onclick: () => { close(); shelfBookmarksPage(b); } }, svg(ICONS.bookmarks), h('span', {}, 'Bookmarks')),
         h('button', { class: 'option-row', type: 'button', onclick: () => (b.format === 'epub' || b.format === 'pdf' ? chooseCover() : coverInput.click()) }, svg(ICONS.image), h('span', {}, 'Change cover')),
         h('button', { class: 'option-row', type: 'button', onclick: () => { close(); shelfBookInfo(b); } }, svg(ICONS.info), h('span', {}, 'Book info')),
         coverInput),
@@ -6118,14 +6155,14 @@ function bookmarkItems(place, list) {
   return [{ id: 'bookmarks', label: 'Bookmarks', icon: ICONS.bookmarks, action: list }];
 }
 // A reader's bookmarks as a full page, in order; a tap goes there; slide one to the left for its trash can.
-function bookmarksPage(sub, which, go) {
+function bookmarksPage(sub, which, go, { withTitle = false } = {}) {
   const marks = (bookmarks.list || []).filter(which).sort((x, y) => x.book === y.book ? x.chapter - y.chapter || (x.verse || 0) - (y.verse || 0) : 0);
   readerPage('Bookmarks', sub, (close) => h('div', { class: 'toc-list' }, ...(marks.length ? marks.map((b) => {
     const trash = h('button', { class: 'row-trash', type: 'button', 'aria-label': 'Remove bookmark', title: 'Remove bookmark', onclick: () => {
       bookmarks.list = bookmarks.list.filter((x) => x !== b); saveBookmarks(); row.remove();
     } }, svg(ICONS.trash));
     const front = h('button', { class: 'bookmark-go', type: 'button', onclick: () => { if (row.classList.contains('open')) { row.classList.remove('open'); return; } close(); go(b); } },
-      svg(ICONS.bookmark), h('span', { class: 'bookmark-label' }, b.label),
+      svg(ICONS.bookmark), h('span', { class: 'bookmark-label' }, withTitle && b.title ? `${b.title} · ${b.label}` : b.label),
       h('span', { class: 'bookmark-when' }, new Date(b.createdAt).toLocaleDateString(LANG === 'zh' ? 'zh-CN' : undefined)));
     const row = h('div', { class: 'bookmark-row' }, trash, front);
     slideToReveal(row, front);
@@ -6379,7 +6416,8 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
     ], { lang: false });
     try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
     state.openPdf = b.id; saveScreen();
-    openPdfPages(b.title, doc, (b.position?.chapter ?? 0) + 1, { onPage: save, menu, actions: [markBtn],
+    const at = lib.openAt?.book === b.id ? lib.openAt : null; lib.openAt = null; // (from the shelf's notes or bookmarks)
+    openPdfPages(b.title, doc, (at ? at.chapter : b.position?.chapter ?? 0) + 1, { onPage: save, menu, actions: [markBtn],
       view: { bookId: b.id, flows: store.get(`pdfFlow.${b.id}`, {}), onFlow: (n, v) => store.set(`pdfFlow.${b.id}`, { ...store.get(`pdfFlow.${b.id}`, {}), [n]: v }), trim: store.get(`pdfTrim.${b.id}`, false), onTrim: (on) => store.set(`pdfTrim.${b.id}`, on) }, onReady: (c) => { ctl = c; },
       onClose: () => { state.openPdf = null; saveScreen(); clearTimeout(timer); if (b.position) api('PUT', `/api/library/${b.id}`, { position: b.position }).catch(() => {}); doc.destroy(); if (state.tab === 'books') renderLibrary(); } });
     return;
@@ -6499,7 +6537,10 @@ async function renderBookReader() {
     if (!show) { sizePanel.hidden = true; sizeBtn.setAttribute('aria-expanded', 'false'); }
   });
   enableChapterSwipe(scroller, body, (dir) => turnBook(chapter + dir, book.chapters.length, dir, (to) => show(to, { slide: dir })));
-  show(chapter, { frac: b.position?.frac || 0 });
+  // (Opened from the shelf's notes or bookmarks: at that place, not where you left off.)
+  const at = lib.openAt?.book === b.id ? lib.openAt : null; lib.openAt = null;
+  if (at) show(at.chapter, { frac: at.frac || 0, block: at.block || 0 });
+  else show(chapter, { frac: b.position?.frac || 0 });
 }
 /* ----- Selecting text in a book ----- */
 // Blocks are the page's paragraphs, headings, list items…; a place in the book is (chapter, block, word).

@@ -577,6 +577,7 @@ body.bars-hidden .b-size-panel { display: none; }
 .book-body .flash { animation: flash 1.6s ease-out; border-radius: 4px; }
 .b-notes-list .card { margin: 0; }
 .b-notes-cards { display: grid; gap: 12px; }
+.b-notes-list .notes-book { margin: 8px 4px -2px; }
 .b-notes-list .notes-seg { margin-bottom: 0; }
 
 /* Edit and delete buttons on a note */
