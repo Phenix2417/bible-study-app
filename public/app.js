@@ -4500,7 +4500,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   pages.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) { clearTimeout(tapTimer); clearTimeout(longTimer); down = null; pinch = { d: dist(e.touches), z: zoom, mid: mid(e.touches) }; e.preventDefault(); return; }
     const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now(), hadSel: !!sel };
-    // Enlarged, one finger moves the view over the whole page, as on a small map of it: a stretch half the screen wide,
+    // Enlarged, one finger moves the page, all of it within a short reach: a stretch half the screen wide,
     // and as tall as the page's shape makes it (a 3:4 page, 4/3 of that), stands for all the way the view can go — edge
     // to edge, top to bottom; where the finger lands stands for where the view is now. Each new touch starts again from there.
     const sheet = sheets[at - 1];
@@ -4527,7 +4527,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
       if (p && (down.panning || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10)) {
         e.preventDefault();
         if (!down.panning) { down.panning = true; clearTimeout(tapTimer); hideBarsToMove(); }
-        const fx = Math.min(1, Math.max(0, p.fx + (t.clientX - down.x) / p.w)), fy = Math.min(1, Math.max(0, p.fy + (t.clientY - down.y) / p.hr));
+        // (The page follows the finger, as when moving paper: finger right, the page goes right — the view, left.)
+        const fx = Math.min(1, Math.max(0, p.fx - (t.clientX - down.x) / p.w)), fy = Math.min(1, Math.max(0, p.fy - (t.clientY - down.y) / p.hr));
         p.sheet.scrollLeft = fx * p.maxX;
         p.sheet.scrollTop = fy * p.maxY;
         return;
