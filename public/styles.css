@@ -1020,9 +1020,6 @@ span.verse-card-text { display: block; }
 .fp-page .pdf-mark.noted { box-shadow: inset 0 -2px 0 rgba(0,0,0,.45); }
 .fp-page .pdf-sel { background: var(--sel); mix-blend-mode: normal; }
 .sel-toolbar.pdf-sel-bar { z-index: 29; }
-/* Enlarged PDF page: where to tap or swipe for the next part (right edge, or bottom for a page in columns) — a light arrow in a round outline. */
-  padding: 0; border: 2px solid currentColor; border-radius: 50%; pointer-events: none;
-/* PDF reader with its bars and buttons hidden (a tap in the middle of the page): only the page, and the arrow. */
 /* A full-screen view's bars and buttons lie over the page and slide away (and back) without moving it — as the readers' do. */
 .file-preview > .fp-top { position: absolute; top: 0; left: 0; right: 0; z-index: 5; transition: transform .22s ease; }
 .file-preview > .fp-foot { position: absolute; bottom: 0; left: 0; right: 0; z-index: 5; transition: transform .22s ease; }
