@@ -4022,9 +4022,13 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
       const label = on ? tr('Shrink') : `${tr('Enlarge')} ${times}×`;
       btn.setAttribute('aria-label', label); btn.title = label;
     };
+    // Enlarged: just the one Shrink button. Not enlarged: a second button only on a page of 3 or more columns, and the
+    // numbers only when there are two to choose from.
     paint(sizeBtn, dblOn, 2);
-    colsBtn.hidden = !n;
+    sizeBtn.hidden = colsOn;
+    colsBtn.hidden = !n || dblOn;
     if (n) paint(colsBtn, colsOn, n);
+    if (!n || zoom > 1) sizeBtn.querySelector('.fp-size-n')?.remove();
   };
   // Make the page shown enlarged, at its first part ('start': top left) or its last ('end': bottom right).
   const enlargeHere = (where = 'start') => {
@@ -4467,7 +4471,10 @@ async function textColumns(page) {
   const starts = [];
   for (const l of narrow.sort((p, q) => p.x - q.x)) { const c = starts.find((t) => Math.abs(t.x - l.x) < W * 0.03); if (c) c.n++; else starts.push({ x: l.x, n: 1 }); }
   const cols = [];
-  for (const x of starts.filter((t) => t.n >= 4).map((t) => t.x / W).sort((p, q) => p - q)) if (!cols.length || x - cols[cols.length - 1] > 0.15) cols.push(x);
+  // A column of the text is where many lines start: as many as the fullest column's, near enough (not a few short
+  // captions — a timeline's or a picture's — that happen to start together).
+  const most = Math.max(...starts.map((t) => t.n));
+  for (const x of starts.filter((t) => t.n >= Math.max(4, most * 0.4)).map((t) => t.x / W).sort((p, q) => p - q)) if (!cols.length || x - cols[cols.length - 1] > 0.15) cols.push(x);
   if (cols.length < 2) return null;
   // Each column's span (left and right, as shares of the page's width): from where its lines start to where the longest ends.
   return cols.map((x0, i) => {

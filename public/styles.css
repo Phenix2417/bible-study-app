@@ -1008,6 +1008,7 @@ span.verse-card-text { display: block; }
 .fp-size-btn .line-icon { width: 24px; height: 24px; }
 .fp-size-btn[hidden] { display: none; }
 .fp-size-btn.fp-size-cols { left: 70px; } /* (beside the first) */
+.fp-size-btn[hidden] + .fp-size-btn.fp-size-cols { left: 12px; } /* (alone, as Shrink: where the first one is) */
 .fp-size-n { position: absolute; right: 8px; bottom: 5px; font-size: 12px; font-weight: 700; line-height: 1; }
 .fp-count { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
 /* Enlarged PDF page: the strip you'd already read, shaded for a moment after a tap moves on. */
