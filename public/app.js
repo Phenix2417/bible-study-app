@@ -545,6 +545,17 @@ function noteCard(n, { onClick, friend, onEdit, onDelete, title, menu } = {}) {
   noteQuote(n),
   n.body ? h('p', { class: 'note-body' }, noteBodyNodes(n.body)) : null);
 }
+// A note card in a list of notes: slide it to the left for its pencil and trash can (a tap closes them again).
+function slidingNoteCard(n, { onClick, onEdit, onDelete, title } = {}) {
+  const behind = h('div', { class: 'row-actions' },
+    h('button', { class: 'row-edit', type: 'button', 'aria-label': 'Edit note', title: 'Edit note', onclick: () => { row.classList.remove('open'); onEdit(); } }, svg(ICONS.pencil)),
+    h('button', { class: 'row-trash', type: 'button', 'aria-label': 'Delete', title: 'Delete', onclick: () => { row.classList.remove('open'); onDelete(row); } }, svg(ICONS.trash)));
+  const card = noteCard(n, { title, onClick: () => { if (row.classList.contains('open')) { row.classList.remove('open'); return; } onClick(); } });
+  card.classList.add('slide-front');
+  const row = h('div', { class: 'note-row' }, behind, card);
+  slideToReveal(row, card, 160);
+  return row;
+}
 // A note's highlighted words; a note on two versions read side by side shows the second's under the first's.
 function noteQuote(n) {
   if (n.parts) return h('div', { class: 'quote', dataset: { c: n.color } }, ...interleave(n.parts, 'quote-main', 'quote-alt'));
@@ -3385,9 +3396,8 @@ async function bibleNotesPage() {
     sub.textContent = notes.length ? `${whose} · ${notes.length}${LANG === 'zh' ? ' 条' : ''}` : whose;
     list.replaceChildren(...(notes.length ? notes.map((n) => {
       if (!mine) return noteCard(n, { friend: true, onClick: () => { close(); if (n.versionLabel || n.alt?.label) friendNoteChoice(n); else openNoteInReader(n); } });
-      const card = noteCard(n, { onClick: () => { close(); openNoteInReader(n); }, onEdit: () => { close(); noteEditor(n); },
-        onDelete: () => confirmDeleteNote(n, () => { card.remove(); draw(false); }) });
-      return card;
+      return slidingNoteCard(n, { onClick: () => { close(); openNoteInReader(n); }, onEdit: () => { close(); noteEditor(n); },
+        onDelete: () => confirmDeleteNote(n, () => draw(false)) });
     }) : [h('p', { class: 'empty-inline' }, mine ? 'No notes yet. In the Bible tab, hold a word to start a highlight.'
       : "Nothing here yet. Friends' notes appear once they turn on “Can see my notes” for you.")]));
   };
@@ -6123,8 +6133,9 @@ function bookmarksPage(sub, which, go) {
   }) : [h('p', { class: 'empty-inline' }, 'No bookmarks yet. Tap the bookmark at the top to keep your place.')])));
 }
 // A list row that slides left to show what's behind it (a trash can) — one open at a time; a tap closes it again.
-function slideToReveal(row, front) {
+function slideToReveal(row, front, width = 80) {
   let g = null;
+  row.style.setProperty('--reveal', `${width}px`);
   front.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     row.parentElement?.querySelectorAll('.open').forEach((r) => { if (r !== row) r.classList.remove('open'); });
@@ -6135,7 +6146,7 @@ function slideToReveal(row, front) {
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if (g.horiz === null && Math.hypot(dx, dy) > 8) g.horiz = Math.abs(dx) > Math.abs(dy);
     if (!g.horiz) return;
-    const x = Math.max(-80, Math.min(0, (g.open ? -80 : 0) + dx));
+    const x = Math.max(-width, Math.min(0, (g.open ? -width : 0) + dx));
     row.classList.add('sliding');
     front.style.transition = 'none'; front.style.transform = `translateX(${x}px)`;
   });
@@ -6146,7 +6157,7 @@ function slideToReveal(row, front) {
     setTimeout(() => row.classList.remove('sliding'), 220);
     if (!horiz) return;
     const dx = e.clientX - x0;
-    row.classList.toggle('open', open ? dx < 30 : dx < -40);
+    row.classList.toggle('open', open ? dx < width * 0.4 : dx < -width * 0.5);
     const swallow = (c) => { c.preventDefault(); c.stopPropagation(); front.removeEventListener('click', swallow, true); };
     front.addEventListener('click', swallow, true); setTimeout(() => front.removeEventListener('click', swallow, true), 300); // (a slide isn't a tap)
   };
@@ -6299,8 +6310,8 @@ function bookNotesPage(b, place, go) {
     .sort((x, y) => x.chapter - y.chapter || x.start.verse - y.start.verse || x.start.word - y.start.word);
   readerPage('Notes', notes.length ? (LANG === 'zh' ? `${b.title} · ${notes.length} 条` : `${notes.length} in ${b.title}`) : b.title,
     (close) => h('div', { class: 'toc-list b-notes-list' }, ...(notes.length
-      ? notes.map((n) => { const card = noteCard(n, { title: place(n), onClick: () => { close(); go(n); },
-        onEdit: () => { close(); noteEditor(n); }, onDelete: () => confirmDeleteNote(n, () => card.remove()) }); return card; })
+      ? notes.map((n) => slidingNoteCard(n, { title: place(n), onClick: () => { close(); go(n); },
+        onEdit: () => { close(); noteEditor(n); }, onDelete: (row) => confirmDeleteNote(n, () => row.remove()) }))
       : [h('p', { class: 'empty-inline' }, 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.')])));
 }
 // Go to a page or a chapter by its number (1–max), from a small sheet.

@@ -1084,7 +1084,7 @@ img { -webkit-user-drag: none; }
 .bookmark-row { position: relative; overflow: hidden; border-bottom: 1px solid var(--divider); }
 .bookmark-go { position: relative; z-index: 1; width: 100%; display: flex; align-items: center; gap: 12px; padding: 16px; background: var(--bg);
   border: 0; color: inherit; font: inherit; font-size: 16px; text-align: left; touch-action: pan-y; transition: transform .2s ease; }
-.bookmark-row.open .bookmark-go { transform: translateX(-80px); }
+.bookmark-row.open .bookmark-go { transform: translateX(calc(-1 * var(--reveal, 80px))); }
 .bookmark-go .line-icon { width: 20px; height: 20px; color: var(--primary); flex: none; }
 .bookmark-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bookmark-when { color: var(--muted); font-size: 13px; flex: none; }
@@ -1092,6 +1092,16 @@ img { -webkit-user-drag: none; }
 .row-trash .line-icon { width: 24px; height: 24px; }
 .row-trash { visibility: hidden; }
 .bookmark-row.open .row-trash, .bookmark-row.sliding .row-trash { visibility: visible; }
+/* Notes lists: a card slides left to show its pencil and trash can. */
+.note-row { position: relative; overflow: hidden; border-radius: 24px; }
+.note-row .slide-front { position: relative; z-index: 1; margin: 0; touch-action: pan-y; transition: transform .2s ease; }
+.note-row.open .slide-front { transform: translateX(calc(-1 * var(--reveal, 160px))); }
+.row-actions { position: absolute; right: 0; top: 0; bottom: 0; margin: 0; display: flex; gap: 0; align-items: stretch; visibility: hidden; }
+.note-row.open .row-actions, .note-row.sliding .row-actions { visibility: visible; }
+.row-actions .row-trash { position: static; visibility: inherit; }
+.row-actions button { margin: 0; height: 100%; width: 80px; border-radius: 0; box-shadow: none; }
+.row-edit { width: 80px; display: grid; place-items: center; border: 0; background: var(--primary); color: var(--on-primary); }
+.row-edit .line-icon { width: 24px; height: 24px; }
 
 /* The bookmark button in a reader's title bar: filled when this chapter or page is bookmarked. */
 .bm-btn, .bm-btn[aria-pressed], .title-bar .bm-btn[aria-pressed="true"] { background: none !important; box-shadow: none !important; } /* (just the outline of a bookmark) */
