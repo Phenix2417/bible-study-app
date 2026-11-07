@@ -601,14 +601,15 @@ async function openQuotedCommentary(q) {
 }
 
 // An existing note opens to read (quotes are links); the pencil switches to the editor.
-// A note's actions in one ⋯ menu: share it to a chat (Bible notes), edit, delete.
-function noteMenu(note, { close, afterDelete } = {}) {
-  return moreMenu([
-    note.lib ? null : { id: `nm-share-${note.id}`, label: 'Share to chat', icon: ICONS.message, action: () => { close?.(); shareVerse(noteVerse(note), note.body); } },
+// A note's actions — the same in every note's ⋯: edit it, share it to a chat (Bible notes), delete it (last).
+function noteActions(note, { close, afterDelete } = {}) {
+  return [
     { id: `nm-edit-${note.id}`, label: 'Edit note', icon: ICONS.pencil, action: () => { close?.(); noteEditor(note); } },
+    note.lib ? null : { id: `nm-share-${note.id}`, label: 'Share to chat', icon: ICONS.message, action: () => { close?.(); shareVerse(noteVerse(note), note.body); } },
     { id: `nm-delete-${note.id}`, label: 'Delete', icon: ICONS.close, action: () => confirmDeleteNote(note, afterDelete || close) },
-  ].filter(Boolean), { lang: false });
+  ].filter(Boolean);
 }
+function noteMenu(note, opts = {}) { return moreMenu(noteActions(note, opts), { lang: false }); }
 
 function noteViewer(note) {
   openSheet((close) => [
@@ -686,12 +687,12 @@ async function renderReader() {
         h('button', { type: 'button', class: 'r-version', onclick: () => openVersionPicker(), 'aria-label': `${versionInfo().name}. Choose a Bible version` },
           state.parallel && state.parallel !== state.version ? `${versionInfo().short} + ${versionInfo(state.parallel).short}` : versionInfo().short)),
       moreMenu([
-      { id: 'show-friends', label: "Friends' notes", icon: ICONS.friendsNotes, toggle: { get: () => state.showFriends, set: setShowFriends } },
-      { id: 'open-commentary', label: 'Commentary', icon: ICONS.commentaryBooks, action: () => openCommentaryPage(topVisibleVerse()) },
       { id: 'bible-version', label: 'Bible versions', icon: ICONS.versions, action: () => openVersionPicker() },
-      { id: 'bible-info', label: 'Bible info', icon: ICONS.info, action: () => bibleInfo(state.version) },
+      { id: 'open-commentary', label: 'Commentary', icon: ICONS.commentaryBooks, action: () => openCommentaryPage(topVisibleVerse()) },
+      { id: 'show-friends', label: "Friends' notes", icon: ICONS.friendsNotes, toggle: { get: () => state.showFriends, set: setShowFriends } },
       { id: 'word-marks', label: 'Dictionary counts', icon: ICONS.dictionary, toggle: { get: () => state.markWords, set: (on) => { state.markWords = on; store.set('markWords', on); markBibleWords(); } } },
       { id: 'text-size', label: 'Text size', icon: ICONS.serifAa, popover: textSizeControl },
+      { id: 'bible-info', label: 'Bible info', icon: ICONS.info, action: () => bibleInfo(state.version) },
     ])),
     scroller);
   enableChapterSwipe(scroller, body, goChapter);
@@ -2407,11 +2408,7 @@ function showNotesAt(p) {
   openSheet((close) => [
     h('h2', {}, 'Notes here'),
     ...mine.map((n) => {
-      const card = noteCard(n, { menu: [
-        { id: `nh-share-${n.id}`, label: 'Share to chat', icon: ICONS.message, action: () => { close(); shareVerse(noteVerse(n), n.body); } },
-        { id: `nh-edit-${n.id}`, label: 'Edit note', icon: ICONS.pencil, action: () => { close(); noteEditor(n); } },
-        { id: `nh-delete-${n.id}`, label: 'Delete', icon: ICONS.close, action: () => confirmDeleteNote(n, () => { card.remove(); if (!document.querySelector('.sheet .card')) close(); }) },
-      ] });
+      const card = noteCard(n, { menu: noteActions(n, { close, afterDelete: () => { card.remove(); if (!document.querySelector('.sheet .card')) close(); } }) });
       return card;
     }),
     ...friends.map((n) => noteCard(n, { friend: true })),
@@ -3288,9 +3285,9 @@ async function renderNotes() {
   mount(h('main', { class: 'screen' },
     h('div', { class: 'title-row' }, h('h1', {}, state.notesTab === 'mine' ? 'My notes' : "Friends' notes"),
       moreMenu([
+        { id: 'side-refresh', label: 'Refresh', icon: ICONS.refresh, action: () => renderNotes() },
         { id: 'side-notes-friends', label: "Friends' notes", icon: ICONS.friendsNotes,
           toggle: { get: () => state.notesTab === 'friends', set: (on) => { state.notesTab = on ? 'friends' : 'mine'; renderNotes(); }, announce: false } },
-        { id: 'side-refresh', label: 'Refresh', icon: ICONS.refresh, action: () => renderNotes() },
       ])),
     seg, banner, list));
   await loadBooks();
@@ -3300,12 +3297,7 @@ async function renderNotes() {
     const open = (n) => () => openNoteInReader(n);
     if (state.notesTab === 'mine') {
       const notes = Object.values(state.mine.notes).sort((a, b) => b.updatedAt - a.updatedAt);
-      list.replaceChildren(...(notes.length ? notes.map((n) => noteCard(n, { onClick: open(n), menu: [
-        { id: `note-share-${n.id}`, label: 'Share to chat', icon: ICONS.message, action: () => shareVerse(
-          noteVerse(n), n.body) },
-        { id: `note-edit-${n.id}`, label: 'Edit note', icon: ICONS.pencil, action: () => noteEditor(n) },
-        { id: `note-delete-${n.id}`, label: 'Delete', icon: ICONS.close, action: () => confirmDeleteNote(n, () => renderNotes()) },
-      ] }))
+      list.replaceChildren(...(notes.length ? notes.map((n) => noteCard(n, { onClick: open(n), menu: noteActions(n, { afterDelete: () => renderNotes() }) }))
         : [h('p', { class: 'empty' }, 'No notes yet. In the Bible tab, hold a word to start a highlight.')]));
     } else {
       const notes = state.friendsFeed;
@@ -3801,8 +3793,8 @@ function addChatBible(f) {
 function chatFileActions(f, { save = true, before = () => {} } = {}) {
   if (f.expired) return [];
   return [
-    isBibleFile(f) ? { id: 'fp-bible', label: 'Add as Bible', icon: ICONS.versions, run: () => { before(); addChatBible(f); } } : null,
     isBookFile(f) ? { id: 'fp-shelf', label: 'Add to shelf', icon: ICONS.addBook, run: () => addChatFileToShelf(f) } : null,
+    isBibleFile(f) ? { id: 'fp-bible', label: 'Add as Bible', icon: ICONS.versions, run: () => { before(); addChatBible(f); } } : null,
     save ? { id: 'fp-save', label: 'Save', icon: ICONS.arrowDown, run: () => saveChatFile(f) } : null,
   ].filter(Boolean);
 }
@@ -5030,14 +5022,15 @@ async function renderChatPage() {
   // at: the point touched ({x, y}); the menu's pointer aims at it. Without one, at the middle of the message's top.
   function messageMenu(bubble, m, at = null) {
     closeMenu();
+    // (In the usual order: copy, quote, forward, edit; what can be done with a file; delete last.)
     const items = [
-      ...(m.file ? chatFileActions(m.file, { save: m.file.kind !== 'audio' }) : []),
       m.file && !m.ref && !splitQuote(m.body).rest.trim() ? null : { label: 'Copy', icon: ICONS.copy, run: async () => {
         await copyText(plainText(m));
       } },
-      m.file?.expired && !m.ref && !splitQuote(m.body).rest.trim() ? null : { label: 'Forward', icon: ICONS.forward, run: () => forward(m) },
       { label: 'Quote', icon: ICONS.quote, run: () => startQuote(m) },
+      m.file?.expired && !m.ref && !splitQuote(m.body).rest.trim() ? null : { label: 'Forward', icon: ICONS.forward, run: () => forward(m) },
       m.mine && splitQuote(m.body).rest.trim() ? { label: 'Edit', icon: ICONS.pencil, run: () => startEdit(m) } : null,
+      ...(m.file ? chatFileActions(m.file, { save: m.file.kind !== 'audio' }) : []),
       m.mine ? { label: 'Delete', icon: ICONS.trash, run: () => removeMessage(m) } : null,
     ].filter(Boolean);
     const pop = h('div', { class: 'msg-pop', role: 'menu', 'aria-label': tr('Message') },
@@ -5254,8 +5247,8 @@ async function renderFriends() {
       h('span', { class: 'spacer' }),
       h('button', { class: 'round-add', type: 'button', 'aria-label': 'New chat', title: 'New chat', onclick: () => newChatMenu() }, svg(ICONS.plus)),
       moreMenu([
-        { id: 'side-add-friend', label: 'Add a friend', icon: ICONS.personAdd, action: () => openAddFriend() },
         { id: 'side-new-group', label: 'New group chat', icon: ICONS.friends, action: () => openNewGroup() },
+        { id: 'side-add-friend', label: 'Add a friend', icon: ICONS.personAdd, action: () => openAddFriend() },
         { id: 'side-account', label: 'Account', icon: ICONS.account, action: () => openAccount() },
       ])),
     h('label', { class: 'chat-search-box' }, svg(ICONS.search), search),
@@ -5816,10 +5809,10 @@ function bookOptions(b, { onSaved = renderLibrary, onDeleted = renderLibrary } =
       h('p', { class: 'handle-sub' }, `${b.format.toUpperCase()} · ${(b.size / 1048576).toFixed(b.size < 10485760 ? 1 : 0)} MB${b.local ? ` · ${tr('On this phone only (over 100 MB)')}` : ''}`),
       // Other ways to open it, and its cover.
       h('div', { class: 'option-rows' },
-        h('button', { class: 'option-row', type: 'button', onclick: () => { close(); shelfBookInfo(b); } }, svg(ICONS.info), h('span', {}, 'Book info')),
         b.format === 'epub' ? bibleRow : null,
         b.format === 'epub' ? h('button', { class: 'option-row', type: 'button', onclick: () => { close(); openLibraryBook(b, { asEbook: true }); } }, svg(ICONS.books), h('span', {}, 'Open as ebook')) : null,
         h('button', { class: 'option-row', type: 'button', onclick: () => (b.format === 'epub' || b.format === 'pdf' ? chooseCover() : coverInput.click()) }, svg(ICONS.image), h('span', {}, 'Change cover')),
+        h('button', { class: 'option-row', type: 'button', onclick: () => { close(); shelfBookInfo(b); } }, svg(ICONS.info), h('span', {}, 'Book info')),
         coverInput),
       h('div', { class: 'sheet-actions' },
         h('button', { class: 'text-btn danger', type: 'button', onclick: async () => {
@@ -6007,10 +6000,10 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
     // The reader's ⋯: only what works while reading (the book's own options are on the shelf).
     let ctl = null;
     const menu = moreMenu([
-      { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
-      { id: 'pdf-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => bookNotesPage(b, (n) => pageLabel(n.chapter + 1), (n) => ctl?.goTo(n.chapter + 1)) },
-      { id: 'pdf-info', label: 'Book info', icon: ICONS.info, action: async () => bookInfoSheet(await pdfInfo(doc), b) },
       { id: 'pdf-goto', label: 'Go to page…', icon: ICONS.contents, action: () => ctl && askNumber('page', ctl.pages, ctl.label, (t) => ctl.goToLabel(t), { free: true, range: ctl.labels }) },
+      { id: 'pdf-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => bookNotesPage(b, (n) => pageLabel(n.chapter + 1), (n) => ctl?.goTo(n.chapter + 1)) },
+      { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
+      { id: 'pdf-info', label: 'Book info', icon: ICONS.info, action: async () => bookInfoSheet(await pdfInfo(doc), b) },
     ], { lang: false });
     try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
     openPdfPages(b.title, doc, (b.position?.chapter ?? 0) + 1, { onPage: save, menu,
@@ -6045,9 +6038,9 @@ async function renderBookReader() {
     // ⋯: only what works while reading (the book's own options — rename, cover, delete — are on the shelf).
     menu: moreMenu([
       { id: 'bk-contents', label: 'Contents', icon: ICONS.contents, action: () => showContents() },
+      { id: 'bk-goto', label: 'Go to chapter…', icon: ICONS.read, action: () => goToChapter() },
       { id: 'bk-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => showBookNotes() },
       { id: 'bk-size', label: 'Text size', icon: ICONS.sliders, action: () => { setBars(true); sizePanel.hidden = false; sizeBtn.setAttribute('aria-expanded', 'true'); } },
-      { id: 'bk-goto', label: 'Go to chapter…', icon: ICONS.read, action: () => goToChapter() },
       { id: 'bk-info', label: 'Book info', icon: ICONS.info, action: () => (book ? bookInfoSheet(epubInfo(book), b) : shelfBookInfo(b)) },
     ], { lang: false }) });
   const toolbar = h('nav', { class: 'b-toolbar', 'aria-label': 'Book' }, barBtn('Contents', ICONS.contents, () => showContents()),
