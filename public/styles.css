@@ -1059,3 +1059,7 @@ span.verse-card-text { display: block; }
   font-size: 15px; font-weight: 600; color: var(--on-bg); font-variant-numeric: tabular-nums;
   text-shadow: 0 0 3px var(--bg), 0 0 6px var(--bg), 0 0 10px var(--bg); }
 .fp-page-no:empty { display: none; }
+
+/* A PDF highlight with a note: the Bible's pencil, just after its last word. */
+.fp-page .pdf-note-mark { position: absolute; z-index: 2; margin: 0; padding: 0; border: 0; box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  transform: translate(-55%, -40%); } /* (on the highlight's top right corner: a PDF's words can't move aside for it) */

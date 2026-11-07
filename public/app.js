@@ -4320,7 +4320,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const notes = notesHere(n);
     const words = notes.length ? await wordsOf(n) : [];
     if (turn !== sheet.markTurn) return;
-    pg.querySelectorAll('.pdf-mark').forEach((el) => el.remove());
+    pg.querySelectorAll('.pdf-mark, .pdf-note-mark').forEach((el) => el.remove());
     // Each word once, in its latest highlight's colour (where highlights overlap, no second colour shows through).
     const owner = new Map();
     for (const note of [...notes].sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0))) {
@@ -4332,6 +4332,17 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
       while (e + 1 < idx.length && idx[e + 1] === idx[e] + 1 && owner.get(idx[e + 1]) === note) e++;
       for (const box of lineBoxes(words, idx[k], idx[e])) pg.append(h('div', { class: 'pdf-mark', dataset: { c: note.color, note: note.id }, style: boxStyle(sheet, box) }));
       k = e + 1;
+    }
+    // A highlight with a note: the same pencil as in the Bible, just after its last word (a tap on it opens the note).
+    const [cl, ct, cr, cb] = cropOf(sheet);
+    for (const note of new Set(owner.values())) {
+      if (!note.body) continue;
+      const last = Math.max(...idx.filter((i) => owner.get(i) === note)), wd = words[last];
+      if (!wd) continue;
+      const size = (wd.h / (cb - ct)) * pg.clientHeight;
+      pg.append(h('button', { class: 'mark mine pdf-note-mark', type: 'button', 'aria-label': 'Your note', title: 'Your note',
+        style: `left:${((wd.x + wd.w - cl) / (cr - cl)) * 100}%;top:${((wd.y - ct) / (cb - ct)) * 100}%;font-size:${Math.max(9, size * 0.62)}px`,
+        onclick: (e) => { e.stopPropagation(); noteViewer(note); } }, svg(ICONS.pencil)));
     }
   };
   const noteAt = async (cx, cy) => {
@@ -4514,6 +4525,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
   pages.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) { clearTimeout(tapTimer); clearTimeout(longTimer); down = null; pinch = { d: dist(e.touches), z: zoom, mid: mid(e.touches) }; e.preventDefault(); return; }
+    if (e.target.closest?.('.pdf-note-mark')) { down = null; return; } // (a note's pencil: its own tap)
     const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now(), hadSel: !!sel };
     // Enlarged, one finger moves the page, all of it within a short reach: a stretch ¾ of the screen wide, and as tall
     // as the page's shape makes it (a page 3 wide and 4 tall: 4/3 of that), stands for the whole page — so the page moves
