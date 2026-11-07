@@ -3212,14 +3212,9 @@ async function checkBibleEpub(bufPromise, fileName, file = null, repair = null, 
             const open = () => { state.version = added[0].id; store.set('version', state.version); state.parallel = added[1]?.id || null; store.set('parallel', state.parallel); goTo(state.pos); };
             notifyTop({ title: added.map((v) => v.short).join(' + '), body: LANG === 'zh' ? '已添加到我的圣经' : 'Added to your Bibles', icon: ICONS.versions, onTap: open });
           }
-          if (repair || !stillOpen) { /* (closed: you've moved on, so it isn't opened over what you're doing) */ }
-          else if (onAdded) onAdded(added);
-          else {
-            // Open what was just added: its first two translations side by side, in the book's order.
-            state.version = added[0].id; store.set('version', state.version);
-            state.parallel = added[1]?.id || null; store.set('parallel', state.parallel);
-            goTo(state.pos);
-          }
+          // The Bibles being read stay as they were: the new ones are in the list of versions (or a tap on the note
+          // above opens them).
+          if (!repair && stillOpen) onAdded?.(added);
         } catch (err) {
           // Don't leave half-saved versions behind (a repair keeps its version: try again).
           for (const v of added) await api('DELETE', `/api/my-versions/${v.id}`).catch(() => {});
