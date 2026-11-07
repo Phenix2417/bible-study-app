@@ -938,8 +938,8 @@ function paint() {
 function setAttr(el, name, val) { if (val) el.setAttribute(name, val); else el.removeAttribute(name); }
 
 // Which side of the page a tap is on: -1 near the left edge, 1 near the right, 0 elsewhere (the outer fifth, at most 100px).
-// A long press on something (half a second: it darkens and the phone buzzes) opens its menu when the finger lifts —
-// fn(x, y) — and the tap that follows is swallowed (so it neither opens the thing nor closes the menu at once).
+// A long press on something (half a second: it darkens and the phone buzzes) opens its menu there and then, the finger
+// still down — fn(x, y) — and the tap its lifting makes is swallowed (so it neither opens the thing nor closes the menu).
 // A right-click with a mouse does the same. The same everywhere: messages, books on the shelf.
 function onLongPress(el, fn) {
   el.addEventListener('contextmenu', (e) => {
@@ -950,13 +950,14 @@ function onLongPress(el, fn) {
     if (e.pointerType === 'mouse') return;
     const x = e.clientX, y = e.clientY;
     let held = false;
-    const timer = setTimeout(() => { held = true; el.classList.add('held'); navigator.vibrate?.(10); }, 500);
+    const timer = setTimeout(() => { held = true; el.classList.add('held'); navigator.vibrate?.(10); fn(x, y); }, 500);
     const done = () => {
       clearTimeout(timer); el.removeEventListener('pointermove', moved);
       el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', done);
       if (!held) el.classList.remove('held');
     };
-    const moved = (ev) => { if (Math.hypot(ev.clientX - x, ev.clientY - y) > 10) { held = false; el.classList.remove('held'); done(); } };
+    // (Moving before the half second is up: not a long press. After it — the menu already open — the finger can wander.)
+    const moved = (ev) => { if (!held && Math.hypot(ev.clientX - x, ev.clientY - y) > 10) { el.classList.remove('held'); done(); } };
     const up = () => {
       const wasHeld = held; done();
       el.classList.remove('held');
@@ -966,7 +967,6 @@ function onLongPress(el, fn) {
       const swallow = (ev) => { ev.preventDefault(); ev.stopPropagation(); document.removeEventListener('click', swallow, true); };
       document.addEventListener('click', swallow, true);
       setTimeout(() => document.removeEventListener('click', swallow, true), 600);
-      fn(x, y);
     };
     el.addEventListener('pointermove', moved);
     el.addEventListener('pointerup', up);
@@ -5173,10 +5173,10 @@ async function renderChatPage() {
     const pop = h('div', { class: 'msg-pop', role: 'menu', 'aria-label': tr('Message') },
       ...items.map((it) => h('button', { class: 'msg-pop-item', type: 'button', role: 'menuitem', onclick: () => { close(); it.run(); } },
         svg(it.icon), h('span', {}, it.label))));
-    const close = () => { pop.remove(); bubble.classList.remove('held'); stopEscape(); if (closeMenu === close) closeMenu = () => {}; };
+    const close = () => { pop.remove(); bubble.classList.remove('menu-on'); stopEscape(); if (closeMenu === close) closeMenu = () => {}; };
     closeMenu = close;
     const stopEscape = escapeCloses(close);
-    bubble.classList.add('held');
+    bubble.classList.add('menu-on'); // (stays marked while its menu is open)
     document.body.append(pop);
     const b = bubble.getBoundingClientRect();
     const px = at ? at.x : b.left + b.width / 2, py = at ? at.y : b.top;
