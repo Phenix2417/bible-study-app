@@ -4080,11 +4080,17 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const sheet = sheets[at - 1];
     if (!sheet || zoom <= 1) { nextHint.hidden = true; return; }
     const cols = sheet.dataset.cols === '1';
-    const end = partsOf(sheet).parts.at(-1);
-    const last = Math.abs(sheet.scrollLeft - end[0]) < 4 && Math.abs(sheet.scrollTop - end[1]) < 4;
+    const { parts } = partsOf(sheet);
+    const x = sheet.scrollLeft, y = sheet.scrollTop;
+    const here = parts.reduce((b, p, i) => (Math.hypot(p[0] - x, p[1] - y) < Math.hypot(parts[b][0] - x, parts[b][1] - y) ? i : b), 0);
+    const next = parts[here + 1];
+    // It stays at the edge you tap or swipe towards (the right, or the bottom for a page in columns), and points the way
+    // the view will go next: from the bottom of a column up to the top of the next, say; to the right for the next page.
+    const angle = next ? (Math.atan2(next[1] - y, next[0] - x) * 180) / Math.PI : 0;
     nextHint.dataset.edge = cols ? 'bottom' : 'right';
-    nextHint.replaceChildren(svg(cols ? ICONS.chevronDown : ICONS.chevronRight));
-    nextHint.hidden = last && at >= doc.numPages; // (the end of the book: nothing further)
+    if (!nextHint.firstChild) nextHint.append(svg(ICONS.chevronRight));
+    nextHint.firstChild.style.transform = `rotate(${Math.round(angle)}deg)`;
+    nextHint.hidden = !next && at >= doc.numPages; // (the end of the book: nothing further)
   };
   /* ----- Words on a PDF page: select, highlight and note them, as in an EPUB ----- */
   // A page's words, in reading order, each with its box as shares (0–1) of the whole page.
