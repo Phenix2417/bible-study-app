@@ -6011,7 +6011,7 @@ async function shelfNotesPage(only = null, { go = null } = {}) {
   }));
   const all = books.flatMap((b) => (lib.notes.get(b.id) || []).map((n) => [b, n])).sort(([, x], [, y]) => newestFirst(x, y));
   const opened = await openedShelfBooks(all.map(([b]) => b));
-  const places = await Promise.all(all.map(([b, n]) => placeIn(b, opened.get(b.id), n.chapter, n.page)));
+  const places = await Promise.all(all.map(([b, n]) => placeIn(b, opened.get(b.id), n.chapter, n.page, null, { block: n.start.verse })));
   const sub = h('span');
   let left = all.length;
   const count = () => { sub.textContent = notesCount(left, only ? only.title : tr('Shelf'), !!only); };
@@ -6033,7 +6033,7 @@ async function shelfBookmarksPage(only = null, { go = null } = {}) {
   const opened = await openedShelfBooks(marks.map((x) => byId.get(x.book)).filter(Boolean));
   const places = new Map(await Promise.all(marks.map(async (x) => {
     const b = byId.get(x.book);
-    return [x, b ? await placeIn(b, opened.get(b.id), x.chapter, null, x.kind === 'pdf' ? x.label : null) : { main: x.label }];
+    return [x, b ? await placeIn(b, opened.get(b.id), x.chapter, null, x.kind === 'pdf' ? x.label : null, { frac: x.frac ?? 0 }) : { main: x.label }];
   })));
   bookmarksPage(only ? only.title : tr('Shelf'), which, go || ((x) => openShelfBookAt(x.book, { chapter: x.chapter, frac: x.frac || 0 })), {
     describe: (x) => ({ over: only ? null : byId.get(x.book)?.title || x.title, ...(places.get(x) || { main: x.label }) }) });
@@ -6075,8 +6075,14 @@ async function pdfOutlineOf(b) {
 // in (subtitle › lesson › section …); a PDF adds its page as printed. A number is shown only where the book prints one:
 // an ebook's heading at that place, when it has a number its contents leave out ("Chapter 2: The Beginning"), is used
 // instead. Without contents: a PDF's page; an ebook's chapter heading as printed, else "Chapter n".
-async function placeIn(b, book, chapter, printed = null, pageText = null) {
+// where (an ebook): { block } (a note's paragraph) or { frac } (a bookmark's place down the chapter).
+async function placeIn(b, book, chapter, printed = null, pageText = null, where = {}) {
   const pdf = b.format === 'pdf', page = pdf ? pageText || pageLabel(printed || chapter + 1) : null;
+  if (!pdf) {
+    // An ebook: only what's printed — the chapter's heading and the subtitle above the place, not its contents' names.
+    const seen = await printedPlace(b, book, chapter, where);
+    if (seen) return seen;
+  }
   const toc = book?.toc || [];
   let at = -1;
   toc.forEach((t, k) => { if (t.chapter <= chapter) at = k; });
@@ -6105,6 +6111,44 @@ async function placeIn(b, book, chapter, printed = null, pageText = null) {
   }
   const sub = [names.slice(1).join(' › '), page].filter(Boolean).join(' · ');
   return { main: names[0], sub: sub || null };
+}
+// The headings printed above a place in an ebook's chapter: the chapter's (the highest-level heading before it — in a
+// Bible without headings, its short title line, "撒下-2Sa 21") and the subtitle (the nearest heading between that and the
+// place). Looks back through earlier files of the book when this one has none (a chapter split over files).
+async function printedPlace(b, book, chapter, { block = 0, frac = null } = {}) {
+  for (let ch = chapter, back = 0; ch >= 0 && back < 6; ch--, back++) {
+    const d = await renderedChapter(b, book, ch);
+    if (!d) return null;
+    const blocks = [...d.querySelectorAll(BOOK_BLOCKS)].filter((el) => !el.querySelector(BOOK_BLOCKS));
+    let upTo = blocks.length;
+    if (ch === chapter) upTo = block ? Math.min(block, blocks.length) : frac != null ? Math.max(1, Math.ceil(frac * blocks.length)) : blocks.length;
+    const firstLong = blocks.findIndex((el) => textOf(el).length > 80);
+    const heads = [];
+    blocks.slice(0, upTo).forEach((el, i) => {
+      const text = textOf(el);
+      if (!text || text.length > 100) return;
+      const tag = /^H([1-6])$/.exec(el.tagName);
+      const allLink = el.querySelector('a, .bk-link') && [...el.querySelectorAll('a, .bk-link')].map(textOf).join('') === text;
+      if (tag) heads.push({ text, level: +tag[1] });
+      // A short title line before the text begins (not a link, not a sentence): a heading in all but name.
+      else if ((firstLong < 0 || i < firstLong) && text.length <= 60 && !allLink && !/[.。!?！？”"]$/.test(text)) heads.push({ text, level: 1 });
+    });
+    if (!heads.length) continue;
+    const top = Math.min(...heads.map((x) => x.level));
+    const c = heads.map((x) => x.level).lastIndexOf(top);
+    const sub = heads.slice(c + 1).filter((x) => x.level > top).at(-1);
+    return { main: heads[c].text, sub: sub?.text || null };
+  }
+  return null;
+}
+const textOf = (el) => { const c = el.cloneNode(true); c.querySelectorAll('br').forEach((br) => br.replaceWith(' '));
+  c.querySelectorAll('sup a, a sup').forEach((x) => { if (/^\s*\[?\d{1,3}\]?\s*$/.test(x.textContent)) x.remove(); });
+  return c.textContent.replace(/\[\d{1,3}\]/g, '').replace(/\s+/g, ' ').trim(); };
+async function renderedChapter(b, book, ch) {
+  if (!book?.render || ch < 0 || ch >= (book.chapters?.length ?? Infinity)) return null;
+  const key = `${b.id}:${ch}`;
+  if (!chapterPages.has(key)) chapterPages.set(key, book.render(ch).then((f) => { const d = document.createElement('div'); d.append(f); return d; }).catch(() => null));
+  return chapterPages.get(key);
 }
 // Is short a short form of full ("撒下-2Sa" of "撒母耳记下 (2Samuel)", "Gen" of "Genesis")? Its letters and digits, in order, in full's.
 function shortFor(short, full) {
