@@ -703,6 +703,14 @@ async function renderReader() {
   reader.scroller = scroller;
   const back = backButton();
   if (back) screen.append(back);
+  // What's being read and how far through the Bible, above and below the text (as in every reader).
+  const info = readerInfo();
+  const before = books.slice(0, idx).reduce((t, x) => t + (x.chapters || 0), 0), total = books.reduce((t, x) => t + (x.chapters || 0), 0) || 1;
+  const showProgress = () => info.set({ progress: (before + chapter - 1 + scrolledFrac(scroller)) / total });
+  info.set({ title: `${meta.name} ${chapter} · ${versionInfo().short}`, at: partOfWhole(false, chapter, meta.chapters || chapter) });
+  showProgress();
+  scroller.addEventListener('scroll', showProgress, { passive: true });
+  screen.append(info.top, info.bottom);
   const turned = reader.hideBars; reader.hideBars = false;
   setBars(!turned);
   // Reading further down slides the bars away; a tap brings them back.
@@ -936,6 +944,21 @@ function sideOfTap(el, x) {
 // Sideways swipe on the Bible text (or a book's) changes chapter, and so does a tap near either side of the page —
 // left for the one before, right for the next. Ignored while text is selected or being selected. A side tap waits a
 // moment, so a double tap there (selecting a verse by its number) isn't taken for turning the page.
+// The quiet lines above and below every reader's text (the Bible's, a book's, a PDF's), always there — the bars slide
+// over them: what's being read at the top; where in it, and how far through, at the bottom. set() any of them.
+function readerInfo() {
+  const top = h('div', { class: 'b-running' }), where = h('span'), pct = h('span');
+  const bottom = h('div', { class: 'b-progress', 'aria-hidden': 'true' }, where, pct);
+  return { top, bottom, set({ title, at, progress } = {}) {
+    if (title != null) top.textContent = title;
+    if (at != null) where.textContent = at;
+    if (progress != null) pct.textContent = `${(Math.min(1, Math.max(0, progress)) * 100).toFixed(1).replace(/\.0$/, '')}%`;
+  } };
+}
+// "Chapter 3 of 21" / "Page 3 of 21", in the interface language.
+const partOfWhole = (page, i, n) => (page ? (LANG === 'zh' ? `第 ${i} 页，共 ${n} 页` : `Page ${i} of ${n}`) : tr(`Chapter ${i} of ${n}`));
+// How far down a scrolled page is (0–1).
+const scrolledFrac = (el) => Math.min(1, Math.max(0, el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight)));
 // Every reader's turning: to part `to` (0-based) of `count`, or, past either end, a word that it's the end (or the
 // beginning) of the book.
 function turnBook(to, count, dir, go) {
@@ -3845,7 +3868,7 @@ async function previewChatFile(f) {
   const where = h('button', { class: 'text-btn fp-where', type: 'button', onclick: () => contents() });
   const prev = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Previous', title: 'Previous', onclick: () => show(at - 1) }, svg(ICONS.back));
   const next = h('button', { class: 'icon-btn fp-next', type: 'button', 'aria-label': 'Next', title: 'Next', onclick: () => show(at + 1) }, svg(ICONS.back));
-  let at = 0, shown = false;
+  let at = 0, shown = false, infoFor = null;
   async function show(i, anchor = '') {
     // Turning to another part hides the title bar and the bar below (a tap in the middle brings them back).
     if (shown) viewBars(body, false);
@@ -3855,12 +3878,20 @@ async function previewChatFile(f) {
     const target = anchor && page.querySelector(`#${CSS.escape(ANCHOR_PREFIX + anchor)}`);
     if (target) target.scrollIntoView({ block: 'start' }); else scroller.scrollTop = 0;
     where.textContent = `${book.chapterTitle(at) || chapterLabel(at)} · ${at + 1}/${book.chapters.length}`;
+    infoFor?.();
     prev.disabled = at === 0; next.disabled = at === book.chapters.length - 1;
   }
   const contents = () => bookContentsPage(book, body.closest('.file-preview')?.querySelector('.fp-title')?.textContent || '', at, (t) => show(t.chapter, t.anchor));
   followBookLinks(page, book, (i, anchor) => show(i, anchor));
   body.replaceChildren(scroller);
   foot.replaceChildren(prev, where, next); foot.hidden = false;
+  // The same lines above and below the text as in every reader.
+  const title = body.closest('.file-preview')?.querySelector('.fp-title')?.textContent || '';
+  const info = readerInfo();
+  body.append(info.top, info.bottom);
+  const showProgress = () => info.set({ progress: (at + scrolledFrac(scroller)) / book.chapters.length });
+  scroller.addEventListener('scroll', showProgress, { passive: true });
+  infoFor = () => { const ct = book.chapterTitle(at); info.set({ title: ct && ct !== title ? `${title} · ${ct}` : title, at: partOfWhole(false, at + 1, book.chapters.length) }); showProgress(); };
   // As in the readers: swipe, or tap near a side, to turn; a tap in the middle shows or hides the bars.
   enableChapterSwipe(scroller, page, (dir) => turnBook(at + dir, book.chapters.length, dir, (to) => show(to)), { hide: () => viewBars(body, false) });
   scroller.addEventListener('click', (e) => {
@@ -3932,7 +3963,11 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const doc = own ? await openPdfBytes(buf) : buf;
   if (own) cleanups.push(() => doc.destroy());
   const pages = h('div', { class: 'fp-pdf book' });
-  const count = h('div', { class: 'fp-count' }, `1 / ${doc.numPages}`);
+  // As in every reader: the title above the page, where and how far through below it (the page sits between them).
+  const info = readerInfo();
+  const pdfTitle = opts.title || body.closest('.file-preview')?.querySelector('.fp-title')?.textContent || '';
+  const pageInfo = (n) => info.set({ title: pdfTitle, at: partOfWhole(true, n, doc.numPages), progress: n / doc.numPages });
+  body.classList.add('has-info');
   // Enlarge: the page twice the screen's width, read a part at a time (see `step`); the button then shrinks it back.
   const sizeBtn = h('button', { class: 'fp-size-btn', type: 'button' }); // (a floating icon over the page: Enlarge 2×)
   const flowBtn = h('button', { class: 'fp-size-btn fp-flow-btn', type: 'button' }); // (the page's reading order: down the columns, or across)
@@ -3948,7 +3983,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     clearTimeout(zoomBadgeTimer); zoomBadgeTimer = setTimeout(() => { zoomBadge.hidden = true; }, 2500);
   };
   body.classList.add('grey');
-  body.replaceChildren(pages, count, sizeBtn, flowBtn, nextHint, zoomBadge);
+  body.replaceChildren(info.top, pages, info.bottom, sizeBtn, flowBtn, nextHint, zoomBadge);
   const dpr = Math.min(devicePixelRatio || 1, 3);
   const base = (await doc.getPage(1)).getViewport({ scale: 1 });
   const sheets = [];
@@ -4119,7 +4154,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const n = Math.max(1, Math.min(doc.numPages, Math.round(pages.scrollLeft / pages.clientWidth) + 1));
     if (n === at) return;
     if (zoom > 1) { const prev = sheets[at - 1]; zoom = 1; prev.classList.remove('zoomed'); fit(prev); prev.scrollLeft = prev.scrollTop = 0; pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); }
-    at = n; count.textContent = `${n} / ${doc.numPages}`; onPage?.(n);
+    at = n; pageInfo(n); onPage?.(n);
     // A new page hides the bars and buttons (a tap in the middle shows them again).
     viewBars(body, false);
     if (enlarged) enlargeHere(arriveAt); else showSize();
@@ -4489,7 +4524,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(pages.panTimer); pages.panTimer = setTimeout(() => { sharpen(); updateHint(); }, 150); } }, { passive: true }));
   const onResize = () => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; };
   addEventListener('resize', onResize); cleanups.push(() => removeEventListener('resize', onResize));
-  requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; count.textContent = `${at} / ${doc.numPages}`; showSize(); });
+  requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; pageInfo(at); showSize(); });
   // For the reader's menu.
   return {
     get trim() { return trim; },
@@ -5841,9 +5876,9 @@ async function renderBookReader() {
   if (!b) { state.tab = 'books'; return render(); }
   // Full screen, no title bar or tabs: a quiet line of book and chapter on top, where you are at the bottom,
   // and two buttons (back to the library, contents) that show on a tap and slide away while reading.
-  const runEl = h('div', { class: 'b-running' }, b.title);
-  const whereEl = h('span'), pctEl = h('span');
-  const progressEl = h('div', { class: 'b-progress', 'aria-hidden': 'true' }, whereEl, pctEl);
+  const info = readerInfo();
+  info.set({ title: b.title });
+  lib.info = info;
   const body = h('div', { class: 'book-body', style: `--verse-size:${state.fontSize}px` }, h('p', { class: 'empty-inline' }, 'Opening…'));
   const scroller = h('div', { class: 'c-scroll b-scroll', tabindex: 0 }, body);
   // Reader bars: shown on opening and on a tap, slid away while reading.
@@ -5864,7 +5899,7 @@ async function renderBookReader() {
   const toolbar = h('nav', { class: 'b-toolbar', 'aria-label': 'Book' }, barBtn('Contents', ICONS.contents, () => showContents()),
     barBtn('Notes', ICONS.notes, () => showBookNotes()), sizeBtn,
 );
-  const screen = h('main', { class: 'screen commentary-page book-page' }, runEl, scroller, progressEl, topBar, sizePanel, toolbar);
+  const screen = h('main', { class: 'screen commentary-page book-page' }, info.top, scroller, info.bottom, topBar, sizePanel, toolbar);
   mount(screen);
 
   let book;
@@ -5904,9 +5939,7 @@ async function renderBookReader() {
     for (const n of bookChapterNotes()) for (let v = n.start.verse; v <= n.end.verse; v++) wrapBookBlock(lib.blocks[v - 1]); // so highlights show
     paint();
     const ct = book.chapterTitle(chapter);
-    runEl.textContent = ct && ct !== b.title ? `${b.title} · ${ct}` : b.title;
-    whereEl.textContent = book.kind === 'pdf' ? (LANG === 'zh' ? `第 ${chapter + 1} 页，共 ${book.chapters.length} 页` : `Page ${chapter + 1} of ${book.chapters.length}`)
-      : tr(`Chapter ${chapter + 1} of ${book.chapters.length}`);
+    info.set({ title: ct && ct !== b.title ? `${b.title} · ${ct}` : b.title, at: partOfWhole(book.kind === 'pdf', chapter + 1, book.chapters.length) });
     if (slide) slideIn(body, slide);
     requestAnimationFrame(() => {
       const target = (anchor && body.querySelector(`#${CSS.escape(ANCHOR_PREFIX + anchor)}`)) || (block && lib.blocks[block - 1]);
@@ -6025,8 +6058,7 @@ function showBookToolbar() {
 function saveBookPosition(now) {
   const b = lib.current;
   if (!b || !lib.where) return;
-  const pct = document.querySelector('.b-progress span:last-child');
-  if (pct) pct.textContent = `${(lib.where().progress * 100).toFixed(1).replace(/\.0$/, '')}%`;
+  lib.info?.set({ progress: lib.where().progress });
   clearTimeout(lib.saveTimer);
   const go = () => {
     const pos = lib.where();

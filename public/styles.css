@@ -966,7 +966,6 @@ span.verse-card-text { display: block; }
 .fp-page { position: relative; overflow: hidden; }
 .fp-page .fp-base { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; } /* (moved and sized to leave out the edges, when trimmed) */
 .fp-page .fp-detail { position: absolute; display: block; pointer-events: none; }
-.fp-count { position: absolute; right: 12px; bottom: 12px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 10px; font-variant-numeric: tabular-nums; }
 /* A book kept on this phone only (over 100 MB): a small phone in the cover's corner. */
 .lib-cover { position: relative; }
 .lib-local { position: absolute; right: 4px; bottom: 4px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
@@ -1010,7 +1009,6 @@ span.verse-card-text { display: block; }
 .fp-zoom-badge[hidden] { display: none; }
 .fp-size-btn.fp-flow-btn { left: 70px; } /* (the reading-order button, beside Enlarge) */
 .fp-size-n { position: absolute; right: 6px; bottom: 5px; font-size: 12px; letter-spacing: -.5px; font-weight: 700; line-height: 1; }
-.fp-count { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
 /* Enlarged PDF page: the strip you'd already read, shaded for a moment after a tap moves on. */
 .fp-seen { position: absolute; z-index: 1; pointer-events: none; background: rgba(255, 196, 0, .18); box-shadow: inset 0 0 0 2px rgba(255, 170, 0, .35); transition: opacity 1s; }
 .fp-seen.fade { opacity: 0; }
@@ -1038,7 +1036,16 @@ span.verse-card-text { display: block; }
 /* A full-screen view's bars and buttons lie over the page and slide away (and back) without moving it — as the readers' do. */
 .file-preview > .fp-top { position: absolute; top: 0; left: 0; right: 0; z-index: 5; transition: transform .22s ease; }
 .file-preview > .fp-foot { position: absolute; bottom: 0; left: 0; right: 0; z-index: 5; transition: transform .22s ease; }
-.fp-size-btn, .fp-count { transition: transform .22s ease, opacity .22s ease; }
+.fp-size-btn { transition: transform .22s ease, opacity .22s ease; }
 .chrome-hidden > .fp-top { transform: translateY(-110%); }
 .chrome-hidden > .fp-foot { transform: translateY(110%); }
-.chrome-hidden .fp-size-btn, .chrome-hidden .fp-count { transform: translateY(calc(100% + 28px + env(safe-area-inset-bottom, 0px))); opacity: 0; pointer-events: none; }
+.chrome-hidden .fp-size-btn { transform: translateY(calc(100% + 28px + env(safe-area-inset-bottom, 0px))); opacity: 0; pointer-events: none; }
+
+/* Every reader's lines above and below the text (what's being read; where, and how far through). The bars slide over
+   them; the text (a PDF's page) sits between them. */
+.file-preview .b-running, .file-preview .b-progress { z-index: 4; }
+.fp-body.has-info { padding-top: calc(38px + env(safe-area-inset-top, 0px)); padding-bottom: calc(42px + env(safe-area-inset-bottom, 0px)); }
+.fp-body.has-info .fp-size-btn { bottom: calc(54px + env(safe-area-inset-bottom, 0px)); }
+.fp-scroll { padding-top: calc(48px + env(safe-area-inset-top, 0px)); padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
+.reader-page > .b-running { z-index: 11; }   /* (under the Bible's header) */
+.reader-page > .b-progress { z-index: 9; }   /* (under the tabs) */
