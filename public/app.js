@@ -4097,12 +4097,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
         if (!xs.length || x - xs[xs.length - 1] > 4) xs.push(x);
       }
     }
-    // Down the page: as many bands as the times it's enlarged, rounded up (2× in two, 2.5× in three), evenly spread from
-    // top to bottom (overlapping where the view is taller than a band); more only if the view can't cover it so.
-    const k = Math.max(Math.ceil(enlargeTimes(sheet) - 0.01), Math.ceil((maxY + sheet.clientHeight) / band - 0.01), 1);
-    const ys = [];
-    for (let i = 0; i < k; i++) { const y = k === 1 ? 0 : Math.round((maxY * i) / (k - 1)); if (!ys.length || y - ys[ys.length - 1] > 4) ys.push(y); }
-    if (!ys.length) ys.push(0);
+    const ys = []; for (let y = 0; y < maxY - 4; y += band) ys.push(Math.round(y)); ys.push(maxY);
     // The page's own reading order: down each column first for a page in small columns, else across, then down.
     const parts = cols ? xs.flatMap((x) => ys.map((y) => [x, y])) : ys.flatMap((y) => xs.map((x) => [x, y]));
     return { xs, ys, parts };
