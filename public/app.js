@@ -66,6 +66,8 @@ const ICONS = {
   back: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
+  chevronRight: '<path d="m9 18 6-6-6-6"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
   enlarge: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
   shrink: '<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/>',
   phone: '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>',
@@ -3894,8 +3896,11 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const count = h('div', { class: 'fp-count' }, `1 / ${doc.numPages}`);
   // Enlarge: the page twice the screen's width, read a part at a time (see `step`); the button then shrinks it back.
   const sizeBtn = h('button', { class: 'fp-size-btn', type: 'button' }); // (a floating icon over the page)
+  // Enlarged: an arrow on the edge to tap (or swipe towards) for the next part — the right edge for a page read
+  // across, the bottom for one in columns; on the last part it says the next tap turns the page. Tapping it goes on.
+  const nextHint = h('button', { class: 'fp-next-hint', type: 'button', hidden: true, 'aria-label': 'Next part' });
   body.classList.add('grey');
-  body.replaceChildren(pages, count, sizeBtn);
+  body.replaceChildren(pages, count, sizeBtn, nextHint);
   const dpr = Math.min(devicePixelRatio || 1, 3);
   const base = (await doc.getPage(1)).getViewport({ scale: 1 });
   const sheets = [];
@@ -4000,6 +4005,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     setTimeout(() => m.remove(), 1900);
   };
   const showSize = () => {
+    setTimeout(() => updateHint(), 60);
     sizeBtn.replaceChildren(svg(zoom > 1 ? ICONS.shrink : ICONS.enlarge));
     sizeBtn.setAttribute('aria-label', tr(zoom > 1 ? 'Shrink' : 'Enlarge')); sizeBtn.title = tr(zoom > 1 ? 'Shrink' : 'Enlarge');
   };
@@ -4042,6 +4048,18 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], parts[to]);
     sheet.scrollTo({ left: parts[to][0], top: parts[to][1], behavior: 'smooth' });
   };
+  const updateHint = () => {
+    const sheet = sheets[at - 1];
+    if (!sheet || zoom <= 1) { nextHint.hidden = true; return; }
+    const cols = sheet.dataset.cols === '1';
+    const maxX = sheet.scrollWidth - sheet.clientWidth, maxY = sheet.scrollHeight - sheet.clientHeight;
+    const last = sheet.scrollLeft > maxX - 4 && sheet.scrollTop > maxY - 4;
+    nextHint.dataset.edge = cols ? 'bottom' : 'right';
+    nextHint.replaceChildren(...[svg(cols ? ICONS.chevronDown : ICONS.chevronRight), last && at < doc.numPages ? h('span', {}, 'Next page') : null].filter(Boolean));
+    nextHint.setAttribute('aria-label', tr(last ? 'Next page' : 'Next part'));
+    nextHint.hidden = last && at >= doc.numPages; // (the end of the book: nothing further)
+  };
+  nextHint.addEventListener('click', () => step(1));
   // A word on the page: the one under a point (from the page's text and where each piece of it is drawn), or null.
   const texts = new Map();
   const wordAt = async (cx, cy) => {
@@ -4183,7 +4201,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   document.addEventListener('keydown', onKey); cleanups.push(() => document.removeEventListener('keydown', onKey));
   // Zoomed in, moving around the page: the newly shown part is drawn sharp once it settles.
   sheets.forEach((sh) => sh.addEventListener('scroll', clearWord, { passive: true }));
-  sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(pages.panTimer); pages.panTimer = setTimeout(sharpen, 150); } }, { passive: true }));
+  sheets.forEach((sh) => sh.addEventListener('scroll', () => { if (zoom > 1) { clearTimeout(pages.panTimer); pages.panTimer = setTimeout(() => { sharpen(); updateHint(); }, 150); } }, { passive: true }));
   const onResize = () => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; };
   addEventListener('resize', onResize); cleanups.push(() => removeEventListener('resize', onResize));
   requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; count.textContent = `${at} / ${doc.numPages}`; showSize(); });
