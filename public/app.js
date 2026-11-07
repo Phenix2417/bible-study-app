@@ -6039,16 +6039,51 @@ const refreshBookmarkButtons = () => bookmarkButtons.forEach((b) => b.isConnecte
 function bookmarkItems(place, list) {
   return [{ id: 'bookmarks', label: 'Bookmarks', icon: ICONS.bookmarks, action: list }];
 }
-// A reader's bookmarks as a full page, in order; a tap goes there, the ✕ takes one off.
+// A reader's bookmarks as a full page, in order; a tap goes there; slide one to the left for its trash can.
 function bookmarksPage(sub, which, go) {
   const marks = (bookmarks.list || []).filter(which).sort((x, y) => x.book === y.book ? x.chapter - y.chapter || (x.verse || 0) - (y.verse || 0) : 0);
-  readerPage('Bookmarks', sub, (close) => h('div', { class: 'toc-list' }, ...(marks.length ? marks.map((b) => h('div', { class: 'toc-item bookmark-row' },
-    h('button', { class: 'bookmark-go', type: 'button', onclick: () => { close(); go(b); } }, svg(ICONS.bookmark), h('span', {}, b.label),
-      h('span', { class: 'bookmark-when' }, new Date(b.createdAt).toLocaleDateString(LANG === 'zh' ? 'zh-CN' : undefined))),
-    h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Remove bookmark', title: 'Remove bookmark', onclick: (e) => {
-      bookmarks.list = bookmarks.list.filter((x) => x !== b); saveBookmarks(); e.currentTarget.closest('.bookmark-row').remove();
-    } }, svg(ICONS.close))))
-    : [h('p', { class: 'empty-inline' }, 'No bookmarks yet. Use Bookmark in the ⋯ menu to keep your place.')])));
+  readerPage('Bookmarks', sub, (close) => h('div', { class: 'toc-list' }, ...(marks.length ? marks.map((b) => {
+    const trash = h('button', { class: 'row-trash', type: 'button', 'aria-label': 'Remove bookmark', title: 'Remove bookmark', onclick: () => {
+      bookmarks.list = bookmarks.list.filter((x) => x !== b); saveBookmarks(); row.remove();
+    } }, svg(ICONS.trash));
+    const front = h('button', { class: 'bookmark-go', type: 'button', onclick: () => { if (row.classList.contains('open')) { row.classList.remove('open'); return; } close(); go(b); } },
+      svg(ICONS.bookmark), h('span', { class: 'bookmark-label' }, b.label),
+      h('span', { class: 'bookmark-when' }, new Date(b.createdAt).toLocaleDateString(LANG === 'zh' ? 'zh-CN' : undefined)));
+    const row = h('div', { class: 'bookmark-row' }, trash, front);
+    slideToReveal(row, front);
+    return row;
+  }) : [h('p', { class: 'empty-inline' }, 'No bookmarks yet. Tap the bookmark at the top to keep your place.')])));
+}
+// A list row that slides left to show what's behind it (a trash can) — one open at a time; a tap closes it again.
+function slideToReveal(row, front) {
+  let g = null;
+  front.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    row.parentElement?.querySelectorAll('.open').forEach((r) => { if (r !== row) r.classList.remove('open'); });
+    g = { x: e.clientX, y: e.clientY, open: row.classList.contains('open'), horiz: null };
+  });
+  front.addEventListener('pointermove', (e) => {
+    if (!g) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (g.horiz === null && Math.hypot(dx, dy) > 8) g.horiz = Math.abs(dx) > Math.abs(dy);
+    if (!g.horiz) return;
+    const x = Math.max(-80, Math.min(0, (g.open ? -80 : 0) + dx));
+    row.classList.add('sliding');
+    front.style.transition = 'none'; front.style.transform = `translateX(${x}px)`;
+  });
+  const end = (e) => {
+    if (!g) return;
+    const { horiz, open, x: x0 } = g; g = null;
+    front.style.transition = ''; front.style.transform = '';
+    setTimeout(() => row.classList.remove('sliding'), 220);
+    if (!horiz) return;
+    const dx = e.clientX - x0;
+    row.classList.toggle('open', open ? dx < 30 : dx < -40);
+    const swallow = (c) => { c.preventDefault(); c.stopPropagation(); front.removeEventListener('click', swallow, true); };
+    front.addEventListener('click', swallow, true); setTimeout(() => front.removeEventListener('click', swallow, true), 300); // (a slide isn't a tap)
+  };
+  front.addEventListener('pointerup', end);
+  front.addEventListener('pointercancel', end);
 }
 
 /* ----- Shared by every reader (shelf books, PDFs, books opened from a chat) ----- */
