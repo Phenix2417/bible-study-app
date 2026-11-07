@@ -549,9 +549,9 @@ function noteCard(n, { onClick, friend, onEdit, onDelete, title, menu, over, und
     onEdit || onDelete ? h('span', { class: 'note-actions' }, onEdit ? editNoteBtn(onEdit) : null, onDelete ? deleteNoteBtn(onDelete) : null) : null,
     menu ? h('span', { class: 'card-menu', onclick: (e) => e.stopPropagation(), onkeydown: (e) => e.stopPropagation() }, moreMenu(menu, { lang: false })) : null),
   under ? h('div', { class: 'note-under' }, under) : null,
+  h('div', { class: 'note-foot' }, noteTime(n)), // (the time after the titles, right before the quoted words)
   noteQuote(n),
-  n.body ? h('p', { class: 'note-body' }, noteBodyNodes(n.body)) : null,
-  h('div', { class: 'note-foot' }, noteTime(n))); // (the time always last)
+  n.body ? h('p', { class: 'note-body' }, noteBodyNodes(n.body)) : null);
 }
 // A note card in a list of notes, with its ⋯ (Edit, Share to chat, Delete) as everywhere else; close: closes the list.
 // A notes page's subtitle: "16 in <book>" (or "Shelf · 16"); just the name when there are none.
@@ -638,9 +638,9 @@ function noteMenu(note, opts = {}) { return moreMenu(noteActions(note, opts), { 
 function noteViewer(note) {
   openSheet((close) => [
     h('div', { class: 'title-row note-view-head' }, h('h2', {}, noteRef(note)), noteMenu(note, { close })),
+    h('div', { class: 'note-foot' }, noteTime(note)),
     noteQuote(note),
     note.body ? h('p', { class: 'note-body' }, noteBodyNodes(note.body)) : null,
-    h('div', { class: 'note-foot' }, noteTime(note)),
   ], { label: 'Note' });
 }
 
