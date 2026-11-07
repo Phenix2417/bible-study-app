@@ -3955,9 +3955,23 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
     sheet.classList.toggle('zoomed', zoom > 1);
     sheet.scrollLeft = px * (zoom / old) - ox; sheet.scrollTop = py * (zoom / old) - oy;
   };
-  // Enlarged: the zoom at which the page is twice the screen's width.
+  // Enlarged: the page about twice the screen's width — a little less, so its left and right parts overlap by a strip
+  // (as the bands going down do), and you can see where you left off.
   let enlarged = false, arriveAt = 'start';
-  const enlargeZoom = (sheet) => { const ratio = Number(sheet.dataset.ratio), fw = Math.min(sheet.clientWidth - 16, (sheet.clientHeight - 16) * ratio); return (2 * sheet.clientWidth) / fw; };
+  const ENLARGE = 1.82, OVERLAP = 0.15;
+  const enlargeZoom = (sheet) => { const ratio = Number(sheet.dataset.ratio), fw = Math.min(sheet.clientWidth - 16, (sheet.clientHeight - 16) * ratio); return (ENLARGE * sheet.clientWidth) / fw; };
+  // Shade, for a moment, the part of the screen that was also on the screen before (where you left off).
+  const markSeen = (sheet, from, to) => {
+    const pg = sheet.firstChild, w = sheet.clientWidth, hgt = sheet.clientHeight;
+    const x0 = Math.max(from[0], to[0]), x1 = Math.min(from[0], to[0]) + w, y0 = Math.max(from[1], to[1]), y1 = Math.min(from[1], to[1]) + hgt;
+    if (x1 <= x0 || y1 <= y0) return;
+    const pad = parseFloat(getComputedStyle(sheet).paddingLeft) || 0;
+    const m = h('div', { class: 'fp-seen', style: `left:${x0 - pad}px;top:${y0 - pad}px;width:${x1 - x0}px;height:${y1 - y0}px` });
+    pg.querySelector('.fp-seen')?.remove();
+    pg.append(m);
+    setTimeout(() => m.classList.add('fade'), 900);
+    setTimeout(() => m.remove(), 1900);
+  };
   const showSize = () => {
     sizeBtn.replaceChildren(svg(zoom > 1 ? ICONS.shrink : ICONS.enlarge));
     sizeBtn.setAttribute('aria-label', tr(zoom > 1 ? 'Shrink' : 'Enlarge')); sizeBtn.title = tr(zoom > 1 ? 'Shrink' : 'Enlarge');
@@ -3989,13 +4003,14 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
   const step = (dir) => {
     const sheet = sheets[at - 1];
     const maxX = sheet.scrollWidth - sheet.clientWidth, maxY = sheet.scrollHeight - sheet.clientHeight;
-    const band = Math.max(1, sheet.clientHeight * 0.9);
+    const band = Math.max(1, sheet.clientHeight * (1 - OVERLAP));
     const xs = maxX > 4 ? [0, maxX] : [0];
     const ys = []; for (let y = 0; y < maxY - 4; y += band) ys.push(Math.round(y)); ys.push(Math.max(0, maxY));
     const parts = ys.flatMap((y) => xs.map((x) => [x, y]));
     const here = parts.reduce((best, p, i) => (Math.hypot(p[0] - sheet.scrollLeft, p[1] - sheet.scrollTop) < Math.hypot(parts[best][0] - sheet.scrollLeft, parts[best][1] - sheet.scrollTop) ? i : best), 0);
     const to = here + dir;
     if (to < 0 || to >= parts.length) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); return; }
+    markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], parts[to]);
     sheet.scrollTo({ left: parts[to][0], top: parts[to][1], behavior: 'smooth' });
   };
   let settle = null;
