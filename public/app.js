@@ -3491,8 +3491,11 @@ const TEXT_LINK_RE = new RegExp(`${VIDEO_LINK_RE.source}|(?:https?:\\/\\/|\\bwww
 // head: those lines as they are (kept when the message is edited).
 function splitQuote(body) {
   let b = String(body || ''), head = '', fwd = null, quote = '', qid = null;
-  const f = b.match(/^\u21aa (?:\[([\w-]+)#(\d+)\] )?([^\n]{1,120})\n/);
-  if (f) { fwd = { conv: f[1] || null, id: f[2] ? Number(f[2]) : null, from: f[3] }; head += f[0]; b = b.slice(f[0].length); }
+  const f = b.match(/^\u21aa (?:\[([\w-]+)#(\d+)\] )?([^\n]{1,120})(?:\n|$)/);
+  if (f) { fwd = { conv: f[1] || null, id: f[2] ? Number(f[2]) : null, from: f[3] }; head += f[0]; b = b.slice(f[0].length);
+    // (a forward of a forward sent before the first place was kept: only the first line counts)
+    for (let g; (g = b.match(/^\u21aa (?:\[[\w-]+#\d+\] )?[^\n]{1,120}(?:\n|$)/));) { head += g[0]; b = b.slice(g[0].length); }
+  }
   const m = b.match(/^> (?:\[#(\d+)\] )?([^\n]{1,200})\n/);
   if (m) { quote = m[2]; qid = m[1] ? Number(m[1]) : null; head += m[0]; b = b.slice(m[0].length); }
   return { fwd, quote, qid, head, rest: b };
@@ -5274,7 +5277,7 @@ async function renderChatPage() {
       sendBtn.disabled = true;
       try {
         const { head } = splitQuote(editing.body);
-        const { message } = await api('PUT', `/api/${chat.kind === 'group' ? 'group' : 'dm'}-messages/${editing.id}`, { body: head + text });
+        const { message } = await api('PUT', `/api/${chat.kind === 'group' ? 'group' : 'dm'}-messages/${editing.id}`, { body: (head && !head.endsWith('\n') ? `${head}\n` : head) + text });
         draw(shown.map((x) => (x.id === editing.id ? { ...x, ...message } : x)));
         stopEditing();
       } catch (e) { toast(e.message); }
