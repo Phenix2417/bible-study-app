@@ -3935,8 +3935,16 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // Enlarged: an arrow on the edge to tap (or swipe towards) for the next part — the right edge for a page read
   // across, the bottom for one in columns. Only a mark: taps go through it to the page.
   const nextHint = h('div', { class: 'fp-next-hint', hidden: true, 'aria-hidden': 'true' });
+  // The size it's at, shown in the middle of the screen for a moment whenever it changes (2×, 2.5×; 1× for the whole page).
+  const zoomBadge = h('div', { class: 'fp-zoom-badge', role: 'status', hidden: true });
+  let zoomBadgeTimer = null;
+  const flashZoom = () => {
+    zoomBadge.textContent = `${zoom > 1 ? (enlargeBy === 'wider' ? WIDER : 2) : 1}×`;
+    zoomBadge.hidden = false;
+    clearTimeout(zoomBadgeTimer); zoomBadgeTimer = setTimeout(() => { zoomBadge.hidden = true; }, 2500);
+  };
   body.classList.add('grey');
-  body.replaceChildren(pages, count, sizeBtn, flowBtn, nextHint);
+  body.replaceChildren(pages, count, sizeBtn, flowBtn, nextHint, zoomBadge);
   const dpr = Math.min(devicePixelRatio || 1, 3);
   const base = (await doc.getPage(1)).getViewport({ scale: 1 });
   const sheets = [];
@@ -4059,11 +4067,10 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     setTimeout(() => updateHint(), 60);
     // One button: 2× → (2.5× for a moment) → Shrink.
     const next = sizeNext();
-    // Enlarge shows the size its tap gives; Shrink, the size it's at now.
+    // Enlarge has no number; Shrink shows the size it's at now. (Each change also shows the size mid-screen for a moment.)
     const now = zoom > 1 ? (enlargeBy === 'wider' ? WIDER : 2) : null;
-    const n = next === 'shrink' ? now : next === 'wider' ? WIDER : 2;
-    sizeBtn.replaceChildren(svg(next === 'shrink' ? ICONS.shrink : ICONS.enlarge), n ? h('span', { class: 'fp-size-n', 'aria-hidden': 'true' }, String(n)) : '');
-    const label = next === 'shrink' ? `${tr('Shrink')} (${now}×)` : `${tr('Enlarge')} ${n}×`;
+    sizeBtn.replaceChildren(svg(next === 'shrink' ? ICONS.shrink : ICONS.enlarge), next === 'shrink' ? h('span', { class: 'fp-size-n', 'aria-hidden': 'true' }, String(now)) : '');
+    const label = next === 'shrink' ? `${tr('Shrink')} (${now}×)` : `${tr('Enlarge')} ${next === 'wider' ? WIDER : 2}×`;
     sizeBtn.setAttribute('aria-label', label); sizeBtn.title = label;
     // The reading-order button shows the page's order now.
     const down = downOf(sheets[at - 1]);
@@ -4087,10 +4094,10 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   sizeBtn.addEventListener('click', () => {
     const next = sizeNext();
     clearTimeout(choosingTimer); choosing = false;
-    if (next === 'shrink') { shrinkHere(); return; }
+    if (next === 'shrink') { shrinkHere(); flashZoom(); return; }
     enlargeBy = next; enlarged = true;
     if (next === 'double') { choosing = true; choosingTimer = setTimeout(() => { choosing = false; showSize(); }, 2500); }
-    enlargeHere('start');
+    enlargeHere('start'); flashZoom();
   });
   // Reading order, per page (kept for a shelf book): down each column first, or across then down. It decides which way
   // the left and right taps (and the arrow) go through the page's parts.
@@ -4345,10 +4352,10 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     clearTimeout(choosingTimer); choosing = false;
     const sheet = sheets[at - 1];
     if (!sheet) return;
-    if (zoom > 1 && enlargeBy === 'wider') { shrinkHere(); return; }
+    if (zoom > 1 && enlargeBy === 'wider') { shrinkHere(); flashZoom(); return; }
     enlarged = true; enlargeBy = zoom > 1 ? 'wider' : 'double';
     setZoom(enlargeZoom(sheet), cx, cy);
-    showSize(); sharpen();
+    showSize(); sharpen(); flashZoom();
   };
   pages.addEventListener('scroll', () => { if (sel && pageAt() !== sel.n) clearSel(); }, { passive: true });
   cleanups.push(clearSel);
