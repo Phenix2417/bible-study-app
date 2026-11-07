@@ -6637,7 +6637,10 @@ function syncSteps() {
       return;
     }
     let k = p + 1;
-    if (p === have.length) pushStep(want, k++); // (the screen on show is the last shared step: its picture, the real one)
+    // The first step (the Bible's) is the page's own place in the history, not one added after it: before it there's
+    // nothing of the app, so going back from the Bible is the phone's — out of the app, with its own preview.
+    if (!history.state?.app && p === 0) { try { history.replaceState({ app: 1, chain: want, i: 1 }, ''); backNav.ahead = want.slice(0, 1); } catch { /* fine */ } k = 2; }
+    else if (p === have.length) pushStep(want, k++); // (the screen on show is the last shared step: its picture, the real one)
     if (k > want.length) { show(); return; }
     blankThen(() => { for (; k <= want.length; k++) pushStep(want, k); show(); }); // (steps for screens not on show: blank)
   };
