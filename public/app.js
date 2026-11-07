@@ -6153,17 +6153,25 @@ async function pdfPageLines(b, n) {
     const doc = await pdfDocs.get(b.id);
     if (n < 1 || n > doc.numPages) return null;
     const page = await doc.getPage(n), vp = page.getViewport({ scale: 1 }), tc = await page.getTextContent(), { Util } = await loadPdfjs();
-    const lines = [];
+    const lines = [], tabs = [];
     let words = 0;
     for (const it of tc.items) {
       const str = it.str || '';
       if (!str.trim()) continue;
       const m = Util.transform(vp.transform, it.transform), size = Math.hypot(m[2], m[3]) || 10;
-      if (Math.abs(m[1]) > Math.abs(m[0])) continue; // (turned text, as the reader skips it)
+      if (Math.abs(m[1]) > Math.abs(m[0])) { // turned text (as the reader skips it): a section's tab on the page's edge
+        const t = tabs.find((x) => Math.abs(x.x - m[4]) < size);
+        if (t) t.text += str; else tabs.push({ x: m[4], text: str, size });
+        continue;
+      }
       const count = (str.match(/[぀-ヿ㐀-鿿豈-﫿]|[\p{L}\p{N}'’-]+/gu) || []).length;
-      const y = m[5];
-      let line = lines.find((l) => Math.abs(l.y - y) < size * 0.5);
-      if (!line) lines.push(line = { y, size, text: '', first: words, chars: 0 });
+      const y = m[5], x0 = m[4], x1 = m[4] + (it.width || 0) * (Math.hypot(m[0], m[1]) / (Math.hypot(it.transform[0], it.transform[1]) || 1));
+      // (Same height and close beside it: the same line. Text across a gap is another column's.)
+      // (A caption beside a big title isn't part of it: much the same size, and close.)
+      const near = (l) => { const k = Math.min(size, l.size); return Math.abs(l.size - size) <= Math.max(size, l.size) * 0.3 && x0 <= l.x1 + k * 1.5 && x1 >= l.x0 - k * 1.5; };
+      let line = lines.find((l) => Math.abs(l.y - y) < Math.min(size, l.size) * 0.5 && near(l));
+      if (!line) lines.push(line = { y, size, text: '', first: words, chars: 0, x0, x1, font: it.fontName });
+      line.x0 = Math.min(line.x0, x0); line.x1 = Math.max(line.x1, x1);
       line.text += (line.text && !/\s$/.test(line.text) && !/^\s/.test(str) ? ' ' : '') + str;
       line.size = Math.max(line.size, size); line.chars += str.length;
       words += count;
@@ -6174,7 +6182,10 @@ async function pdfPageLines(b, n) {
     const bySize = new Map();
     for (const l of lines) bySize.set(Math.round(l.size), (bySize.get(Math.round(l.size)) || 0) + l.chars);
     const body = [...bySize].sort((x, y) => y[1] - x[1])[0]?.[0] || 10;
-    return { lines, body };
+    const w = vp.width;
+    const tab = tabs.map((t) => ({ ...t, text: t.text.replace(/\s+/g, ' ').trim() }))
+      .find((t) => t.text && t.text.length <= 40 && !/^[\divxlc\s.·-]+$/i.test(t.text) && (t.x < w * 0.15 || t.x > w * 0.85)) || null;
+    return { lines, body, tab: tab?.text || null };
   })().catch(() => null));
   return pdfLines.get(key);
 }
@@ -6194,20 +6205,40 @@ async function pdfPrintedPlace(b, chapter, word = null) {
   if (!body) return null;
   // Every heading before the place, in reading order: the largest is the chapter's (the last of that size), and the
   // nearest smaller one after it the subtitle (a section printed on a later page than the chapter's title).
+  const across = (a, b) => Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) > 0;
+  // A big line with a line of the same size just above or below it is a paragraph (an intro in larger type), not a heading.
+  const inParagraph = (l, all) => all.some((o) => o !== l && Math.abs(o.size - l.size) <= l.size * 0.1 && Math.abs(o.y - l.y) < l.size * 1.8 && across(o, l));
   const heads = [];
+  let noteLine = null, notePage = null;
   for (const [i, { p }] of [...pages.entries()].reverse()) {
     if (!p) continue;
     let lines = p.lines;
-    if (i === 0 && word != null) {
-      const at = lines.filter((l) => l.first <= word).sort((x, y) => y.first - x.first)[0];
-      if (at) lines = lines.filter((l) => l.y <= at.y);
+    if (i === 0) {
+      notePage = p;
+      noteLine = word != null ? lines.filter((l) => l.first <= word).sort((x, y) => y.first - x.first)[0] || null : null;
+      if (noteLine) lines = lines.filter((l) => l.y <= noteLine.y);
     }
-    heads.push(...lines.filter((l) => l.size >= body * 1.25 && l.text.length <= 100 && !/^[\divxlc\s.·-]+$/i.test(l.text)));
+    heads.push(...lines.filter((l) => l.size >= body * 1.25 && l.text.length <= 100 && !/^[\divxlc\s.·-]+$/i.test(l.text) && !inParagraph(l, p.lines)));
   }
-  if (!heads.length) return null;
+  if (!heads.length) { const tab = pages.find(({ p }) => p?.tab)?.p.tab; return tab ? { main: tab, sub: null } : null; }
   const sizes = heads.map((l) => Math.round(l.size)), top = Math.max(...sizes), c = sizes.lastIndexOf(top);
-  const sub = heads.slice(c + 1).filter((l) => Math.round(l.size) < top).at(-1);
-  return { main: heads[c].text, sub: sub?.text || null };
+  // The subtitle: the short heading line just above the note's paragraph, in its column ("The far side of the Moon"
+  // over "In January 1959 …"); else a smaller heading after the chapter's.
+  let sub = null;
+  if (noteLine && notePage) {
+    const col = notePage.lines.filter((l) => across(l, noteLine) && l.y <= noteLine.y && l !== heads[c]).sort((x, y) => y.y - x.y);
+    for (let k = 0; k < col.length - 1 && k < 40; k++) {
+      const l = col[k + 1], below = col[k];
+      if (below.y - l.y > Math.max(l.size, below.size) * 3) break; // (a gap: the column ends)
+      // (Set apart from the paragraph under it: its own type — bold, say — not a wrapped line of the paragraph.)
+      if (l.text.length <= 60 && l.font !== below.font && l.size >= below.size * 0.95 && !/[.,;:!?。，；：”"’)]$/.test(l.text) && /^[\p{Lu}\p{Lo}\d“"‘(]/u.test(below.text)) { sub = l; break; }
+    }
+  }
+  sub ||= heads.slice(c + 1).filter((l) => Math.round(l.size) < top).at(-1) || null;
+  // A section's tab printed sideways on the page's edge ("LIFTOFF!") is the chapter; the page's title, its subtitle.
+  const tab = pages.find(({ p }) => p?.tab)?.p.tab;
+  if (tab) return { main: tab, sub: heads[c].text !== tab ? heads[c].text : null };
+  return { main: heads[c].text, sub: sub && sub.text !== heads[c].text ? sub.text : null };
 }
 // Is short a short form of full ("撒下-2Sa" of "撒母耳记下 (2Samuel)", "Gen" of "Genesis")? Its letters and digits, in order, in full's.
 function shortFor(short, full) {
