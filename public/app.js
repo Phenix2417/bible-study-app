@@ -938,9 +938,17 @@ function paint() {
 function setAttr(el, name, val) { if (val) el.setAttribute(name, val); else el.removeAttribute(name); }
 
 // Which side of the page a tap is on: -1 near the left edge, 1 near the right, 0 elsewhere (the outer fifth, at most 100px).
+// Every tap that turns a page or moves to another part, in every reader, is in the same narrow strip along the edges
+// (8% of the width, at least 28px) — so the rest of the page is free for everything else (zooming, selecting…).
+const edgeStrip = (r) => Math.max(28, r.width * 0.08);
 function sideOfTap(el, x) {
-  const r = el.getBoundingClientRect(), zone = Math.min(r.width * 0.2, 100);
+  const r = el.getBoundingClientRect(), zone = edgeStrip(r);
   return x < r.left + zone ? -1 : x > r.right - zone ? 1 : 0;
+}
+// The same strip along the top and bottom (-1 top, 1 bottom).
+function endOfTap(el, y) {
+  const r = el.getBoundingClientRect(), zone = edgeStrip(r);
+  return y < r.top + zone ? -1 : y > r.bottom - zone ? 1 : 0;
 }
 // Sideways swipe on the Bible text (or a book's) changes chapter, and so does a tap near either side of the page —
 // left for the one before, right for the next. Ignored while text is selected or being selected. A side tap waits a
@@ -4494,9 +4502,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     paintSel();
     return true;
   };
-  // A double tap right at an edge (a narrow strip, so zooming has the rest) turns the page; anywhere else it zooms.
-  const edgeOf = (x) => { const r = pages.getBoundingClientRect(), strip = Math.max(28, r.width * 0.08); return x < r.left + strip ? -1 : x > r.right - strip ? 1 : 0; };
-  const doubleTap = (x, y) => { const side = edgeOf(x); if (side) { clearSel(); turn(side); } else zoomAt(x, y); };
+  // A double tap at an edge (the same narrow strip as every page-turning tap) turns the page; anywhere else it zooms.
+  const doubleTap = (x, y) => { const side = sideOfTap(pages, x); if (side) { clearSel(); turn(side); } else zoomAt(x, y); };
   // A double tap goes through the sizes — the whole page → 2× → 2.5× → the whole page — landing on the part where it was tapped.
   const zoomAt = (cx, cy) => {
     clearSel();
@@ -4527,15 +4534,25 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   };
   // Where a tap is: near a side (it moves across), else near the top or bottom (it moves down or up), else neither.
   const tapAction = (x, y) => {
-    const side = sideOfTap(pages, x);
-    const r = pages.getBoundingClientRect(), zone = Math.min(r.height * 0.18, 120);
-    const v = side ? 0 : y > r.bottom - zone ? 1 : y < r.top + zone ? -1 : 0;
+    const side = sideOfTap(pages, x), v = endOfTap(pages, y);
     if (zoom <= 1) return side ? () => turn(side) : null; // full view: left and right turn the page; top and bottom do nothing
-    // Enlarged: the right goes on through the page's parts in reading order (down each column first, for a page in
-    // columns) and on to the next page; the left goes back the same way. The top and bottom only move up or down.
+    // Enlarged, a corner goes to the part that way diagonally (if there is one; else nothing).
+    if (side && v) return () => diagonal(side, v);
+    // The right goes on through the page's parts in reading order (and on to the next page); the left goes back the same
+    // way. The top and bottom only move up or down.
     if (side) return () => step(side);
     if (v) return () => nudgeY(v);
     return null;
+  };
+  const diagonal = (dx, dy) => {
+    const sheet = sheets[at - 1];
+    if (!sheet) return;
+    const { xs, ys } = partsOf(sheet);
+    const c = nearest(xs, sheet.scrollLeft) + dx, r = nearest(ys, sheet.scrollTop) + dy;
+    if (c < 0 || c >= xs.length || r < 0 || r >= ys.length) return;
+    hideBarsToMove();
+    markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], [xs[c], ys[r]]);
+    sheet.scrollTo({ left: xs[c], top: ys[r], behavior: 'smooth' });
   };
   let settle = null;
   pages.addEventListener('scroll', () => { clearTimeout(settle); settle = setTimeout(show, 80); }, { passive: true });
@@ -5931,7 +5948,7 @@ async function bibleVersionsOf(b) {
 // Gestures: how to use the page, for each kind of reader (in its ⋯ menu, near the end, before the language switch).
 const GESTURES = {
   bible: [
-    ['Tap near a side, or swipe', 'Next or previous chapter'],
+    ['Tap at an edge, or swipe', 'Next or previous chapter'],
     ['Tap in the middle', 'Show or hide the bars'],
     ['Hold a word', 'Select text; drag the handles to select more'],
     ['Double tap a word', 'Its dictionary entry'],
@@ -5940,7 +5957,7 @@ const GESTURES = {
     ['Read on down the page', 'The bars slide away'],
   ],
   book: [
-    ['Tap near a side, or swipe', 'Next or previous chapter'],
+    ['Tap at an edge, or swipe', 'Next or previous chapter'],
     ['Tap in the middle', 'Show or hide the bars'],
     ['Hold a word', 'Select text; drag the handles to select more'],
     ['Double tap a word', 'Its dictionary entry'],
@@ -5948,8 +5965,10 @@ const GESTURES = {
     ['Tap a link', 'Go to that place in the book'],
   ],
   pdf: [
-    ['Tap near a side', 'Next or previous page (enlarged: the next or previous part)'],
-    ['Double tap right at an edge', 'Straight to the next or previous page'],
+    ['Tap at the left or right edge', 'Next or previous page (enlarged: the next or previous part)'],
+    ['Tap at the top or bottom edge (enlarged)', 'Up or down'],
+    ['Tap a corner (enlarged)', 'The part that way, diagonally'],
+    ['Double tap at an edge', 'Straight to the next or previous page'],
     ['Double tap elsewhere', 'Zoom: whole page, 2×, 2.5×'],
     ['Tap in the middle', 'Show or hide the bars and buttons'],
     ['One finger (enlarged)', 'Move the page'],
@@ -5964,7 +5983,7 @@ const GESTURES = {
     ['Double tap a word', 'Its dictionary entry'],
   ],
   preview: [
-    ['Tap near a side, or swipe', 'Next or previous chapter'],
+    ['Tap at an edge, or swipe', 'Next or previous chapter'],
     ['Tap in the middle', 'Show or hide the bars'],
   ],
 };
