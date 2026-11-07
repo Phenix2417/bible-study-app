@@ -2672,18 +2672,17 @@ function renderCommentaryPage() {
   cm.listEl.addEventListener('pointerdown', (e) => { const t = e.target.closest('.commentary-text'); if (t) wrapCommentaryWords(t); }, { capture: true });
   attachReaderGestures(cm.listEl);
   // Same bars as the Read page: a slim title bar on top and the tabs below, both sliding away while reading.
-  const head = h('header', { class: 'c-head' },
-    h('div', { class: 'c-titlebar' }, h('h1', {}, 'Commentary'),
-      moreMenu([
-        { id: 'side-edit-list', label: 'Edit commentary list', icon: ICONS.editShelf, toggle: { get: () => cm.manageOpen, set: setManageOpen, announce: false } },
-      ])),
-    cm.chips);
-  // Back to the Bible text: the same bottom-left pill as after following a reference.
   // Back to the Bible text, with the words selected when the commentary was opened still selected.
-  const back = h('button', { class: 'back-pill', type: 'button', onclick: () => {
+  const backToBible = () => {
     const o = cm.origin?.book === state.pos.book && cm.origin.chapter === state.pos.chapter ? cm.origin : null;
     goTo(state.pos, cm.returnVerse, o && { start: o.start, end: o.end });
-  } }, `‹ Back to ${meta.name} ${chapter}`);
+  };
+  const head = h('div', { class: 'c-head' },
+    titleBar({ back: backToBible, backLabel: `Back to ${meta.name} ${chapter}`, title: 'Commentary', sub: h('div', { class: 'fp-sub' }, `${meta.name} ${chapter}`),
+      menu: moreMenu([
+        { id: 'side-edit-list', label: 'Edit commentary list', icon: ICONS.editShelf, toggle: { get: () => cm.manageOpen, set: setManageOpen, announce: false } },
+      ]) }),
+    cm.chips);
   new ResizeObserver(() => { cm.scroller.style.paddingTop = `${head.offsetHeight + 10}px`; }).observe(head);
   // The dictionary panel's arrow, once you've scrolled away from where the page opened: it returns there.
   cm.homeTop = 0;
@@ -2707,7 +2706,6 @@ function renderCommentaryPage() {
   mount(h('main', { class: 'screen commentary-page' },
     head,
     cm.scroller,
-    back,
     toTop));
   loadCommentaryPage();
 }
@@ -3786,13 +3784,19 @@ function chatFileActions(f, { save = true, before = () => {} } = {}) {
 }
 // Save a chat file to the phone.
 function saveChatFile(f) { const a = h('a', { href: chatFileUrl(f), download: f.name }); document.body.append(a); a.click(); a.remove(); }
+// The title bar of every page you go into (a book, a PDF, a file, a conversation, the commentary, a book's contents
+// or notes): back on the left, the title in the middle (and a line under it), its ⋯ on the right — all alike.
+function titleBar({ back, backLabel = 'Back', title, titleClass = '', sub = null, menu = null, className = '' }) {
+  return h('header', { class: `title-bar ${className}`.trim() },
+    h('button', { class: 'icon-btn tb-back', type: 'button', 'aria-label': backLabel, title: backLabel, onclick: back }, svg(ICONS.back)),
+    h('div', { class: 'fp-heading' }, h('div', { class: `fp-title ${titleClass}`.trim() }, title), sub),
+    menu || h('span', { class: 'tb-spacer', 'aria-hidden': 'true' })); // (keeps the title in the middle)
+}
 // A full-screen view (a chat file, a shelf PDF): the same title bar — back, the title (and a line under it), its ⋯ —
 // over its body (and a bar below). Back or Escape closes it (a sheet, menu or page on top closes first), running cleanups.
 function fullScreenView({ title, titleClass = 'file-name', sub = null, menu = null, body, foot = null, cleanups = [] }) {
   const box = h('div', { class: 'file-preview', role: 'dialog', 'aria-label': title },
-    h('div', { class: 'fp-top' },
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close', title: 'Close', onclick: () => close() }, svg(ICONS.back)),
-      h('div', { class: 'fp-heading' }, h('div', { class: `fp-title ${titleClass}` }, title), sub), menu),
+    titleBar({ back: () => close(), backLabel: 'Close', title, titleClass, sub, menu, className: 'fp-top' }),
     body, foot);
   function close() { closeMenu(); for (const c of cleanups) { try { c(); } catch { /* gone */ } } box.remove(); stopEscape(); }
   const stopEscape = escapeCloses(close, '.scrim, .more-menu, .toc-page');
@@ -5034,11 +5038,7 @@ async function renderChatPage() {
       { id: 'friend-remove', label: 'Remove friend', icon: ICONS.close, action: () => removeFriend() },
     ]);
   mount(h('main', { class: 'screen chat-screen' },
-    h('header', { class: 'chat-head' },
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Back to Chat', title: 'Back to Chat', onclick: () => { clearInterval(chatPoll); state.tab = 'friends'; render(); } }, svg(ICONS.back)),
-      chat.kind === 'group' ? avatar(null, chat.name) : avatar(chat.user),
-      h('div', { class: 'chat-title' }, h('div', { class: 'chat-name' }, chat.name), sub),
-      menu),
+    titleBar({ back: () => { clearInterval(chatPoll); state.tab = 'friends'; render(); }, backLabel: 'Back to Chat', title: chat.name, sub, menu, className: 'chat-head' }),
     list,
     attachBox,
     quoteBar,
@@ -5727,13 +5727,11 @@ function readerPage(heading, sub, content, onOpen = null) {
   document.querySelector('.toc-page')?.remove();
   const close = () => { page.remove(); stopEscape(); };
   const page = h('div', { class: 'toc-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': heading },
-    h('header', { class: 'toc-head' },
-      h('button', { class: 'icon-btn toc-close', type: 'button', 'aria-label': 'Back to the book', title: 'Back to the book', onclick: close }, svg(ICONS.back)),
-      h('h2', {}, heading), h('span', { class: 'toc-title' }, sub)),
+    titleBar({ back: close, backLabel: 'Back to the book', title: heading, sub: h('div', { class: 'fp-sub' }, sub), className: 'toc-head' }),
     content(close));
   document.body.append(page);
   const stopEscape = escapeCloses(close);
-  requestAnimationFrame(() => { onOpen?.(page); page.querySelector('.toc-close').focus(); });
+  requestAnimationFrame(() => { onOpen?.(page); page.querySelector('.tb-back').focus(); });
 }
 // A book's contents (an EPUB's or a text's), the part being read marked and in view; go(entry) opens one.
 function bookContentsPage(book, title, chapter, go) {
@@ -5836,16 +5834,14 @@ async function renderBookReader() {
   const sizeBtn = barBtn('Text size', ICONS.sliders, () => { sizePanel.hidden = !sizePanel.hidden; sizeBtn.setAttribute('aria-expanded', String(!sizePanel.hidden)); });
   sizeBtn.setAttribute('aria-expanded', 'false');
   // (The same title bar as a PDF's or a file's: back, the book's title, its options.)
-  const titleEl = h('span', { class: 'bar-title lib-title' }, b.title);
-  const topBar = h('header', { class: 'b-topbar' },
-    barBtn('Back to shelf', ICONS.back, toLibrary), titleEl,
+  const topBar = titleBar({ back: toLibrary, backLabel: 'Back to shelf', title: b.title, titleClass: 'lib-title', className: 'b-topbar',
     // ⋯: only what works while reading (the book's own options — rename, cover, delete — are on the shelf).
-    moreMenu([
+    menu: moreMenu([
       { id: 'bk-contents', label: 'Contents', icon: ICONS.contents, action: () => showContents() },
       { id: 'bk-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => showBookNotes() },
       { id: 'bk-size', label: 'Text size', icon: ICONS.sliders, action: () => { setBars(true); sizePanel.hidden = false; sizeBtn.setAttribute('aria-expanded', 'true'); } },
       { id: 'bk-goto', label: 'Go to chapter…', icon: ICONS.read, action: () => goToChapter() },
-    ], { lang: false }));
+    ], { lang: false }) });
   const toolbar = h('nav', { class: 'b-toolbar', 'aria-label': 'Book' }, barBtn('Contents', ICONS.contents, () => showContents()),
     barBtn('Notes', ICONS.notes, () => showBookNotes()), sizeBtn,
 );
