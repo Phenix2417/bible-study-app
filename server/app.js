@@ -4,6 +4,7 @@ import os from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { BOOKS, BOOK_IDS } from './books.js';
 import { commentaryList, CommentaryError, COMMENTARY_IDS } from './commentary.js';
 import { PronounceError } from './pronounce.js';
@@ -1238,15 +1239,31 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     } catch { throw new HttpError(400, 'Invalid JSON'); }
   }
 
-  function send(res, status, body, headers = {}) {
-    const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
-    res.writeHead(status, {
+  // Text (JSON, scripts, styles, pages) goes compressed when the browser takes it: brotli, else gzip. (precompressed: the
+  // static files' own, made once.)
+  const TEXTY = /json|javascript|css|html|svg|text|xml|webmanifest/;
+  function encodingFor(req) {
+    const a = String(req?.headers?.['accept-encoding'] || '');
+    return /\bbr\b/.test(a) ? 'br' : /\bgzip\b/.test(a) ? 'gzip' : null;
+  }
+  function send(res, status, body, headers = {}, precompressed = null) {
+    let data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+    const all = {
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       ...(typeof body === 'object' && !Buffer.isBuffer(body) ? { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' } : {}),
       ...headers,
-    });
-    res.end(data);
+    };
+    const enc = encodingFor(res.req);
+    if (enc && status === 200 && TEXTY.test(all['Content-Type'] || '') && Buffer.byteLength(data) > 1024) {
+      data = precompressed?.[enc] || (enc === 'br'
+        ? zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } })
+        : zlib.gzipSync(data, { level: 6 }));
+      all['Content-Encoding'] = enc;
+      all.Vary = 'Accept-Encoding';
+    }
+    res.writeHead(status, all);
+    res.end(res.req?.method === 'HEAD' ? undefined : data);
   }
 
   function serveStatic(req, res, pathname) {
@@ -1255,18 +1272,39 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     if (rel === '/' || !path.extname(rel)) rel = '/index.html'; // SPA fallback
     const file = path.resolve(publicDir, '.' + rel);
     if (!file.startsWith(path.resolve(publicDir) + path.sep)) return send(res, 404, { error: 'Not found' });
-    fs.readFile(file, (err, data) => {
-      if (err) return send(res, 404, { error: 'Not found' });
+    fs.stat(file, (err, st) => {
+      if (err || !st.isFile()) return send(res, 404, { error: 'Not found' });
       const ext = path.extname(file);
-      send(res, 200, data, {
+      const headers = {
         'Content-Type': MIME[ext] || 'application/octet-stream',
         'Cache-Control': rel.startsWith('/bible/') ? 'public, max-age=604800' : 'no-cache',
         ...(ext === '.html' ? {
           'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://player.bilibili.com https://platform.twitter.com https://www.instagram.com https://www.tiktok.com https://open.douyin.com https://www.facebook.com; base-uri 'none'; frame-ancestors 'none'",
         } : {}),
+      };
+      // Kept in memory with its ETag (and compressed copies of text, at their smallest), until the file changes:
+      // a browser that has it already gets a short "not modified" instead of the whole file again.
+      let hit = staticCache.get(file);
+      const load = hit && hit.mtime === st.mtimeMs && hit.size === st.size ? Promise.resolve(hit) : fs.promises.readFile(file).then((data) => {
+        hit = { mtime: st.mtimeMs, size: st.size, data, etag: `"${crypto.createHash('sha1').update(data).digest('base64url')}"` };
+        if (TEXTY.test(headers['Content-Type']) && data.length > 1024) {
+          hit.br = zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } });
+          hit.gzip = zlib.gzipSync(data, { level: 9 });
+        }
+        if (data.length < 8 * 1024 * 1024) staticCache.set(file, hit);
+        return hit;
       });
+      load.then((f) => {
+        headers.ETag = f.etag;
+        if (String(req.headers['if-none-match'] || '').split(/\s*,\s*/).includes(f.etag)) {
+          res.writeHead(304, { ETag: f.etag, 'Cache-Control': headers['Cache-Control'], Vary: 'Accept-Encoding' });
+          return res.end();
+        }
+        send(res, 200, f.data, headers, f.br ? { br: f.br, gzip: f.gzip } : null);
+      }, () => send(res, 404, { error: 'Not found' }));
     });
   }
+  const staticCache = new Map();
 
   return Object.assign(async function handler(req, res) {
     const url = new URL(req.url, 'http://x');

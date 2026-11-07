@@ -135,8 +135,6 @@ const uid = () => state.auth?.user.id;
 // Display names can be in any language; @username is the ASCII handle used to add friends.
 const dn = (u) => u?.displayName || u?.username || 'Someone';
 const firstChar = (s) => (Array.from(s)[0] || '?').toUpperCase();
-const personName = (u, extra) => h('div', { class: 'person-name' },
-  h('div', {}, h('div', { class: 'dname' }, dn(u)), h('div', { class: 'handle-sub' }, '@' + u.username)), extra);
 const mineKey = () => `mine.${uid()}`;
 const loadMine = () => { state.mine = store.get(mineKey(), { notes: {}, queue: [] }); };
 const saveMine = () => store.set(mineKey(), state.mine);
@@ -4830,13 +4828,6 @@ function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, actio
   const body = h('div', { class: 'fp-body' }, h('p', { class: 'empty-inline' }, 'Opening…'));
   fullScreenView({ title, titleClass: 'lib-title', menu, actions, body, cleanups });
   previewPdf(doc, body, cleanups, start, onPage, view).then((ctl) => onReady?.(ctl)).catch(() => body.replaceChildren(h('p', { class: 'error' }, "This PDF couldn't be shown.")));
-}
-// A picture, full screen; a tap closes it.
-function viewImage(src, alt) {
-  const close = () => { box.remove(); stopEscape(); };
-  const box = h('div', { class: 'img-viewer', role: 'dialog', 'aria-label': 'Photo', onclick: close }, h('img', { src, alt: alt || '' }));
-  const stopEscape = escapeCloses(close);
-  document.body.append(box);
 }
 // One voice message plays at a time.
 let playingVoice = null;
