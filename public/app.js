@@ -4449,6 +4449,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     paintSel();
     return true;
   };
+  const doubleTap = (x, y) => { const side = sideOfTap(pages, x); if (side) { clearSel(); turn(side); } else zoomAt(x, y); };
   // A double tap goes through the sizes, around the spot tapped: the whole page → 2× → 2.5× → the whole page again.
   const zoomAt = (cx, cy) => {
     clearSel();
@@ -4508,8 +4509,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
       const pg = sheet.firstChild, scale = pg.offsetWidth / (window.innerWidth * 0.75);
       down.pan = { sheet, scale, left: sheet.scrollLeft, top: sheet.scrollTop };
     }
-    // A double tap (at the same spot) zooms in there, or back out.
-    if (Date.now() - lastTap < 300 && Math.hypot(t.clientX - lastTapAt[0], t.clientY - lastTapAt[1]) < 30) { clearTimeout(tapTimer); e.preventDefault(); zoomAt(t.clientX, t.clientY); lastTap = 0; down = null; return; }
+    // A double tap (at the same spot): near a side, straight to the next (or previous) page; elsewhere, it zooms.
+    if (Date.now() - lastTap < 300 && Math.hypot(t.clientX - lastTapAt[0], t.clientY - lastTapAt[1]) < 30) { clearTimeout(tapTimer); e.preventDefault(); doubleTap(t.clientX, t.clientY); lastTap = 0; down = null; return; }
     // A long press on a word selects it.
     clearTimeout(longTimer);
     const d = down;
@@ -4590,7 +4591,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const x = e.clientX, y = e.clientY;
     tapLater(x, y, 250);
   });
-  pages.addEventListener('dblclick', (e) => { if (!('ontouchstart' in window)) { clearTimeout(tapTimer); zoomAt(e.clientX, e.clientY); } });
+  pages.addEventListener('dblclick', (e) => { if (!('ontouchstart' in window)) { clearTimeout(tapTimer); doubleTap(e.clientX, e.clientY); } });
   // With a mouse: press and drag across words to select them.
   let mouseSelected = false;
   pages.addEventListener('mousedown', async (e) => {
