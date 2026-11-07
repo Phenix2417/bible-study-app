@@ -6003,37 +6003,40 @@ function openShelfBookAt(bookId, at) {
   openLibraryBook(b);
 }
 // Every shelf book's highlights and notes, newest first; each with its ⋯ to edit or delete it.
-// (only: one book's, from its options on the shelf.)
-async function shelfNotesPage(only = null) {
+// (only: one book's, from its options on the shelf or its reader's ⋯; go(note): open it there, from inside the reader.)
+async function shelfNotesPage(only = null, { go = null } = {}) {
   const books = only ? [only] : lib.books || (lib.books = (await api('GET', '/api/library')).books);
   await Promise.all(books.map(async (b) => {
     try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
   }));
   const all = books.flatMap((b) => (lib.notes.get(b.id) || []).map((n) => [b, n])).sort(([, x], [, y]) => newestFirst(x, y));
   const opened = await openedShelfBooks(all.map(([b]) => b));
+  const places = await Promise.all(all.map(([b, n]) => placeIn(b, opened.get(b.id), n.chapter, n.page)));
   const sub = h('span');
   let left = all.length;
   const count = () => { sub.textContent = notesCount(left, only ? only.title : tr('Shelf'), !!only); };
   count();
-  readerPage('Notes', sub, (close) => h('div', { class: 'toc-list b-notes-list' }, ...(all.length ? all.map(([b, n]) => {
-    const place = shelfPlace(b, opened.get(b.id), n.chapter, n.page);
+  readerPage('Notes', sub, (close) => h('div', { class: 'toc-list b-notes-list' }, ...(all.length ? all.map(([b, n], i) => {
+    const place = places[i];
     return listNoteCard(n, { title: place.main, over: only ? null : b.title, under: place.sub, close, onRemoved: () => { left--; count(); },
-      onClick: () => { close(); openShelfBookAt(b.id, { chapter: n.chapter, block: b.format === 'pdf' ? 0 : n.start.verse }); } });
+      onClick: () => { close(); if (go) go(n); else openShelfBookAt(b.id, { chapter: n.chapter, block: b.format === 'pdf' ? 0 : n.start.verse }); } });
   }) : [h('p', { class: 'empty-inline' }, only ? 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.'
     : 'No highlights or notes in your books yet. Hold a word to select text, then pick a colour or Note.')])));
 }
 // The shelf books' bookmarks (or one book's), each with its book, chapter (or printed page), opening the book there.
-async function shelfBookmarksPage(only = null) {
+async function shelfBookmarksPage(only = null, { go = null } = {}) {
   const which = (x) => (x.kind === 'book' || x.kind === 'pdf') && (!only || x.book === only.id);
   const books = lib.books || (lib.books = await api('GET', '/api/library').then((r) => r.books).catch(() => []));
   const byId = new Map(books.map((b) => [b.id, b]));
-  const opened = await openedShelfBooks((bookmarks.list || []).filter(which).map((x) => byId.get(x.book)).filter(Boolean));
-  bookmarksPage(only ? only.title : tr('Shelf'), which, (x) => openShelfBookAt(x.book, { chapter: x.chapter, frac: x.frac || 0 }), {
-    describe: (x) => {
-      const b = byId.get(x.book);
-      const place = b ? shelfPlace(b, opened.get(b.id), x.chapter, null, x.kind === 'pdf' ? x.label : null) : { main: x.label };
-      return { over: only ? null : b?.title || x.title, ...place };
-    } });
+  if (only) byId.set(only.id, only);
+  const marks = (bookmarks.list || []).filter(which);
+  const opened = await openedShelfBooks(marks.map((x) => byId.get(x.book)).filter(Boolean));
+  const places = new Map(await Promise.all(marks.map(async (x) => {
+    const b = byId.get(x.book);
+    return [x, b ? await placeIn(b, opened.get(b.id), x.chapter, null, x.kind === 'pdf' ? x.label : null) : { main: x.label }];
+  })));
+  bookmarksPage(only ? only.title : tr('Shelf'), which, go || ((x) => openShelfBookAt(x.book, { chapter: x.chapter, frac: x.frac || 0 })), {
+    describe: (x) => ({ over: only ? null : byId.get(x.book)?.title || x.title, ...(places.get(x) || { main: x.label }) }) });
 }
 // These books' contents (once each): book id -> { toc: [{ label, chapter, depth }] } — an ebook opened; a PDF's outline
 // (its chapter = a page index), read once and kept on the phone.
@@ -6067,19 +6070,42 @@ async function pdfOutlineOf(b) {
   store.set(key, out);
   return out;
 }
-// Where in a shelf book, by name from its contents (an ebook's, or a PDF's outline), no numbers: the chapter, and under
-// it the parts it's in (subtitle › lesson › section …); a PDF adds its page as printed. Without contents: the page,
-// or "Chapter n".
-function shelfPlace(b, book, chapter, printed = null, pageText = null) {
+// Where in a book, by name from its contents (an ebook's, or a PDF's outline): the chapter, and under it the parts it's
+// in (subtitle › lesson › section …); a PDF adds its page as printed. A number is shown only where the book prints one:
+// an ebook's heading at that place, when it has a number its contents leave out ("Chapter 2: The Beginning"), is used
+// instead. Without contents: a PDF's page; an ebook's chapter heading as printed, else "Chapter n".
+async function placeIn(b, book, chapter, printed = null, pageText = null) {
   const pdf = b.format === 'pdf', page = pdf ? pageText || pageLabel(printed || chapter + 1) : null;
   const toc = book?.toc || [];
   let at = -1;
   toc.forEach((t, k) => { if (t.chapter <= chapter) at = k; });
-  if (at < 0) return pdf ? { main: page } : { main: book?.chapterTitle?.(chapter) || chapterLabel(chapter) };
+  if (at < 0) {
+    if (pdf) return { main: page };
+    return { main: book?.chapterTitle?.(chapter) || await printedHeading(b, book, { chapter, anchor: '', label: '' }) || chapterLabel(chapter) };
+  }
   const path = [toc[at]];
   for (let k = at - 1; k >= 0 && path[0].depth > 0; k--) if (toc[k].depth < path[0].depth) path.unshift(toc[k]);
-  const sub = [path.slice(1).map((t) => t.label).join(' › '), page].filter(Boolean).join(' · ');
-  return { main: path[0].label, sub: sub || null };
+  const names = pdf ? path.map((t) => t.label) : await Promise.all(path.map(async (t) => await printedHeading(b, book, t) || t.label));
+  const sub = [names.slice(1).join(' › '), page].filter(Boolean).join(' · ');
+  return { main: names[0], sub: sub || null };
+}
+// The heading printed at a contents entry in an ebook, if it numbers what the entry doesn't (its label: '' = any heading).
+const NUMBERED = /\d|\b[ivxlc]+\b|[一二三四五六七八九十百千零〇两]/i;
+const chapterPages = new Map(); // `${book id}:${chapter}` -> the chapter, rendered (once)
+async function printedHeading(b, book, entry) {
+  if (!book?.render || (entry.label && NUMBERED.test(entry.label))) return null;
+  const key = `${b.id}:${entry.chapter}`;
+  if (!chapterPages.has(key)) chapterPages.set(key, book.render(entry.chapter).then((f) => { const d = document.createElement('div'); d.append(f); return d; }).catch(() => null));
+  const d = await chapterPages.get(key);
+  if (!d) return null;
+  const heads = [...d.querySelectorAll('h1, h2, h3, h4, h5, h6')];
+  const el = entry.anchor ? d.querySelector(`[id="${CSS.escape(ANCHOR_PREFIX + entry.anchor)}"]`) : null; // (ids as rendered)
+  const hd = !el ? heads[0] : /^H[1-6]$/.test(el.tagName) ? el : el.querySelector('h1, h2, h3, h4, h5, h6')
+    || heads.find((x) => el.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const text = hd?.textContent.replace(/\s+/g, ' ').trim() || '';
+  if (!text || text.length > 80 || !NUMBERED.test(text)) return null;
+  const want = entry.label.toLowerCase().replace(/\s+/g, ' ').trim();
+  return !want || text.toLowerCase().includes(want) ? text : null;
 }
 // An EPUB on the shelf, in the Bible reader: its translations side by side, if it's been added as a Bible. If not, it's
 // offered to be added (the app reads its books, chapters and verses and shows what it found first), and once added
@@ -6406,18 +6432,6 @@ function bookContentsPage(book, title, chapter, go) {
     style: `padding-left:${16 + Math.min(t.depth || 0, 4) * 18}px`, onclick: () => { close(); go(t); } }, t.label))),
   (page) => page.querySelector('.current')?.scrollIntoView({ block: 'center' }));
 }
-// A shelf book's highlights and notes, newest first. place(note): where it is (a chapter, a page); go(note): open it there.
-function bookNotesPage(b, place, go) {
-  const notes = (lib.notes.get(b.id) || []).slice().sort(newestFirst);
-  const sub = h('span');
-  let left = notes.length;
-  const count = () => { sub.textContent = notesCount(left, b.title, true); };
-  count();
-  readerPage('Notes', sub,
-    (close) => h('div', { class: 'toc-list b-notes-list' }, ...(notes.length
-      ? notes.map((n) => listNoteCard(n, { title: place(n), close, onClick: () => { close(); go(n); }, onRemoved: () => { left--; count(); } }))
-      : [h('p', { class: 'empty-inline' }, 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.')])));
-}
 // Go to a page or a chapter by its number (1–max), from a small sheet.
 // free: the number as typed is passed on (a page as printed, which may not be a plain count); range: [first, last] shown.
 function askNumber(what, max, value, go, { free = false, range = [1, max] } = {}) {
@@ -6465,8 +6479,8 @@ async function openLibraryBook(b) {
     const menu = moreMenu([
       { id: 'pdf-goto', label: 'Go to page…', icon: ICONS.contents, action: () => ctl && askNumber('page', ctl.pages, ctl.label, (t) => ctl.goToLabel(t), { free: true, range: ctl.labels }) },
       ...bookmarkItems(pdfPlace,
-        () => bookmarksPage(b.title, (x) => x.kind === 'pdf' && x.book === b.id, (x) => ctl?.goTo(x.chapter + 1))),
-      { id: 'pdf-notes', label: 'Notes', icon: ICONS.notes, action: () => bookNotesPage(b, (n) => pageLabel(n.page || ctl?.labelOf(n.chapter + 1) || n.chapter + 1), (n) => ctl?.goTo(n.chapter + 1)) },
+        () => shelfBookmarksPage(b, { go: (x) => ctl?.goTo(x.chapter + 1) })),
+      { id: 'pdf-notes', label: 'Notes', icon: ICONS.notes, action: () => shelfNotesPage(b, { go: (n) => ctl?.goTo(n.chapter + 1) }) },
       { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
       { id: 'pdf-info', label: 'Book info', icon: ICONS.info, action: async () => bookInfoSheet(await pdfInfo(doc), b) },
       gesturesItem('pdf'),
@@ -6511,7 +6525,7 @@ async function renderBookReader() {
       { id: 'bk-goto', label: 'Go to chapter…', icon: ICONS.read, action: () => goToChapter() },
       { id: 'bk-notes', label: 'Notes', icon: ICONS.notes, action: () => showBookNotes() },
       ...bookmarkItems(bookPlace,
-        () => bookmarksPage(b.title, (x) => x.kind === 'book' && x.book === b.id, (x) => show(x.chapter, { frac: x.frac || 0 }))),
+        () => shelfBookmarksPage(b, { go: (x) => show(x.chapter, { frac: x.frac || 0 }) })),
       b.format === 'epub' ? { id: 'bk-bible', label: 'Open as Bible', icon: ICONS.read, action: () => { saveBookPosition(true); openAsBible(b); } } : null,
       { id: 'bk-size', label: 'Text size', icon: ICONS.sliders, action: () => { setBars(true); sizePanel.hidden = false; sizeBtn.setAttribute('aria-expanded', 'true'); } },
       { id: 'bk-info', label: 'Book info', icon: ICONS.info, action: () => (book ? bookInfoSheet(epubInfo(book), b) : shelfBookInfo(b)) },
@@ -6574,7 +6588,7 @@ async function renderBookReader() {
   lib.show = show;
   // Contents, notes and Go to chapter: the same pages and sheet as every reader's.
   const showContents = () => bookContentsPage(book, b.title, chapter, (t) => show(t.chapter, { anchor: t.anchor }));
-  const showBookNotes = () => bookNotesPage(b, (n) => book.chapterTitle(n.chapter) || chapterLabel(n.chapter), (n) => show(n.chapter, { block: n.start.verse }));
+  const showBookNotes = () => shelfNotesPage(b, { go: (n) => show(n.chapter, { block: n.start.verse }) });
   const goToChapter = () => askNumber('chapter', book.chapters.length, chapter + 1, (n) => show(n - 1));
   lib.where = () => {
     const max = Math.max(1, scroller.scrollHeight - scroller.clientHeight);
