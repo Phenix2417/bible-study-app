@@ -4154,6 +4154,17 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   pages.addEventListener('touchend', (e) => {
     if (pinch) { if (e.touches.length < 2) { pinch = null; if (zoom <= 1) enlarged = false; showSize(); sharpen(); } return; }
     const t = e.changedTouches[0];
+    // Enlarged, a one-finger swipe does what a tap on the side it heads for does (swipe left = tap at the right, up = at the bottom).
+    if (down && zoom > 1) {
+      const dx = t.clientX - down.x, dy = t.clientY - down.y;
+      if (Math.hypot(dx, dy) > 40 && Date.now() - down.time < 800) {
+        down = null; clearTimeout(tapTimer);
+        const cols = sheets[at - 1]?.dataset.cols === '1';
+        if (Math.abs(dx) > Math.abs(dy)) { const side = dx < 0 ? 1 : -1; cols ? nudge('x', side) : step(side); }
+        else { const v = dy < 0 ? 1 : -1; cols ? step(v) : nudge('y', v); }
+        return;
+      }
+    }
     if (!down || Date.now() - down.time > 350 || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10) { down = null; return; }
     down = null; lastTap = Date.now(); lastTapAt = [t.clientX, t.clientY];
     const act = tapAction(t.clientX, t.clientY);
