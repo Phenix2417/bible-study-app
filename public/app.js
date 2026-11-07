@@ -4152,7 +4152,10 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (point && Math.abs(key(point)[0] - cur[0]) <= Math.min(gap * 0.5, 1e9)) point = down ? [sheet.scrollLeft, point[1]] : [point[0], sheet.scrollTop];
     return { parts, to, point };
   };
+  // Moving to another part hides the bars and buttons, as turning the page does (a tap in the middle shows them again).
+  const hideBarsToMove = () => { if (viewBars(body, false)) { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; } };
   const step = (dir) => {
+    hideBarsToMove();
     const sheet = sheets[at - 1];
     const { parts, to, point } = partTo(sheet, dir);
     if (to < 0 || to >= parts.length) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); return; }
@@ -4354,6 +4357,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // Enlarged, a tap at the top or bottom only moves the view a band up or down, in the same column (or side):
   // it stops at the page's top and bottom, and never changes the column or the page (the left and right taps do).
   const nudgeY = (dir) => {
+    hideBarsToMove();
     const sheet = sheets[at - 1];
     const { ys } = partsOf(sheet);
     const x = sheet.scrollLeft, y = ys[Math.max(0, Math.min(ys.length - 1, nearest(ys, sheet.scrollTop) + dir))];
