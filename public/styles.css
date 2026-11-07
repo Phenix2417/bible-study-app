@@ -1047,3 +1047,10 @@ span.verse-card-text { display: block; }
 .fp-scroll { padding-top: calc(48px + env(safe-area-inset-top, 0px)); padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)); }
 .reader-page > .b-running { z-index: 11; }   /* (under the Bible's header) */
 .reader-page > .b-progress { z-index: 9; }   /* (under the tabs) */
+
+/* Book info */
+.info-rows { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 4px 0 8px; }
+.info-row { display: contents; }
+.info-label { color: var(--muted); font-size: 14px; }
+.info-value { font-size: 15px; overflow-wrap: anywhere; }
+.info-desc { color: var(--on-bg); font-size: 15px; line-height: 1.5; margin: 12px 0 4px; white-space: pre-line; }

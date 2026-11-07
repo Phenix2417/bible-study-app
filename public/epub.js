@@ -115,7 +115,12 @@ export async function openEpub(buf) {
   for (const t of toc) t.chapter = chapters.findIndex((c) => c.href === t.file);
   const tocInBook = toc.filter((t) => t.chapter >= 0);
 
-  return { kind: 'epub', title: dc('title'), author: dc('creator'), lang: dc('language'), zip, chapters, toc: tocInBook,
+  // What the book says about itself (for Book info): every author, the publisher, its date, what it's about…
+  const dcAll = (name) => [...opf.getElementsByTagNameNS(DC, name)].map((e) => e.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const isbn = dcAll('identifier').map((x) => x.replace(/^urn:isbn:/i, '')).find((x) => /^(97[89])?[\d-]{9,}[\dXx]$/.test(x.replace(/\s/g, ''))) || '';
+  const info = { authors: dcAll('creator'), contributors: dcAll('contributor'), publisher: dc('publisher'), date: dc('date'),
+    description: dc('description').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(), subjects: dcAll('subject'), rights: dc('rights'), isbn };
+  return { kind: 'epub', title: dc('title'), author: dc('creator'), lang: dc('language'), info, zip, chapters, toc: tocInBook,
     coverPath: cover?.href || null,
     // Every picture in the book (JPEG/PNG/WebP/GIF), in the book's order: for choosing a cover.
     images: items.map(([, it]) => it).filter((it) => /^image\/(jpeg|png|webp|gif)/.test(it.type)).map((it) => it.href),

@@ -68,6 +68,7 @@ const ICONS = {
   crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
   chevronRight: '<path d="m9 18 6-6-6-6"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5h.01"/>',
   flowDown: '<path d="M6 4v16"/><path d="m3 17 3 3 3-3"/><path d="M18 4v16"/><path d="m15 17 3 3 3-3"/>',
   flowAcross: '<path d="M4 6h16"/><path d="m17 3 3 3-3 3"/><path d="M4 18h16"/><path d="m17 15 3 3-3 3"/>',
   enlarge: '<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>',
@@ -3836,7 +3837,9 @@ async function previewChatFile(f) {
   const url = chatFileUrl(f), cleanups = [];
   const body = h('div', { class: 'fp-body' });
   const foot = h('div', { class: 'fp-foot', hidden: true });
-  const menu = moreMenu((f.expired ? [{ id: 'fp-save', label: 'Save', icon: ICONS.arrowDown, run: () => saveChatFile(f) }] : chatFileActions(f, { before: () => close() }))
+  let infoOf = null; // (a book's info, once it's open)
+  const menu = moreMenu([...(f.expired ? [{ id: 'fp-save', label: 'Save', icon: ICONS.arrowDown, run: () => saveChatFile(f) }] : chatFileActions(f, { before: () => close() })),
+    ...(isBookFile(f) && !f.expired ? [{ id: 'fp-info', label: 'Book info', icon: ICONS.info, run: () => (infoOf ? infoOf() : toast('Opening…')) }] : [])]
     .map(({ run, ...it }) => ({ ...it, action: run })), { lang: false });
   const { box, close } = fullScreenView({ title: cleanBookTitle(f.book?.title || '') || (isBookName(f.name) ? cleanBookName(f.name) : f.name),
     sub: f.expiresAt && !f.expired ? expiryLine(f, 'fp-expiry') : null, menu, body, foot, cleanups });
@@ -3861,11 +3864,14 @@ async function previewChatFile(f) {
   if (isPdf) {
     const pageLine = h('div', { class: 'fp-sub' });
     box.querySelector('.fp-heading')?.append(pageLine);
-    return previewPdf(buf, body, cleanups, 1, null, { pageLine }).catch(() => fail(tr("This PDF couldn't be shown.")));
+    return previewPdf(buf, body, cleanups, 1, null, { pageLine })
+      .then((ctl) => { infoOf = async () => bookInfoSheet(await pdfInfo(ctl.doc), { format: 'pdf', size: f.size }); })
+      .catch(() => fail(tr("This PDF couldn't be shown.")));
   }
   // An ebook or text: page by page, with its contents.
   let book;
   try { book = isEpubFile(f) ? await openEpub(buf) : openText(buf, f.name.replace(/\.[^.]+$/, '')); } catch { return fail(tr("This book couldn't be opened.")); }
+  infoOf = () => bookInfoSheet(epubInfo(book), { format: isEpubFile(f) ? 'epub' : 'txt', size: f.size });
   cleanups.push(() => { for (const u of book.blobs?.values?.() || []) URL.revokeObjectURL(u); });
   const page = h('div', { class: 'book-body fp-book', style: `--verse-size:${state.fontSize}px` });
   const scroller = h('div', { class: 'fp-scroll' }, page);
@@ -4576,6 +4582,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     get label() { return printedOf(at) ?? ''; },
     get labels() { let first = 1; while (first < doc.numPages && printedOf(first) == null) first++; return [labelOf(first), labelOf(doc.numPages)]; },
     pages: doc.numPages,
+    doc,
   };
 }
 // A PDF's pages as printed, full screen, from a given page. menu: a button for the top bar; onClose: when it's closed.
@@ -5779,6 +5786,7 @@ function bookOptions(b, { onSaved = renderLibrary, onDeleted = renderLibrary } =
       h('p', { class: 'handle-sub' }, `${b.format.toUpperCase()} · ${(b.size / 1048576).toFixed(b.size < 10485760 ? 1 : 0)} MB${b.local ? ` · ${tr('On this phone only (over 100 MB)')}` : ''}`),
       // Other ways to open it, and its cover.
       h('div', { class: 'option-rows' },
+        h('button', { class: 'option-row', type: 'button', onclick: () => { close(); shelfBookInfo(b); } }, svg(ICONS.info), h('span', {}, 'Book info')),
         b.format === 'epub' ? bibleRow : null,
         b.format === 'epub' ? h('button', { class: 'option-row', type: 'button', onclick: () => { close(); openLibraryBook(b, { asEbook: true }); } }, svg(ICONS.books), h('span', {}, 'Open as ebook')) : null,
         h('button', { class: 'option-row', type: 'button', onclick: () => (b.format === 'epub' || b.format === 'pdf' ? chooseCover() : coverInput.click()) }, svg(ICONS.image), h('span', {}, 'Change cover')),
@@ -5816,6 +5824,55 @@ async function bibleVersionsOf(b) {
 
 // asEbook: open an imported Bible as the ebook anyway (from the book's options).
 /* ----- Shared by every reader (shelf books, PDFs, books opened from a chat) ----- */
+// What a book says about itself — an EPUB's details, a PDF's document properties — as one plain record.
+function epubInfo(book) {
+  const i = book.info || {};
+  return { title: book.title, authors: i.authors?.length ? i.authors : [book.author].filter(Boolean), contributors: i.contributors, publisher: i.publisher,
+    date: i.date, language: book.lang, isbn: i.isbn, subjects: i.subjects, description: i.description, rights: i.rights, parts: book.chapters?.length };
+}
+async function pdfInfo(doc) {
+  let info = {}, xmp = null;
+  try { ({ info = {}, metadata: xmp } = await doc.getMetadata()); } catch { /* none */ }
+  const x = (k) => { try { const v = xmp?.get(k); return Array.isArray(v) ? v.join(', ') : v || ''; } catch { return ''; } };
+  const pdfDate = (d) => { const m = /^D:(\d{4})(\d{2})?(\d{2})?/.exec(d || ''); return m ? [m[1], m[2], m[3]].filter(Boolean).join('-') : ''; };
+  return { title: info.Title || x('dc:title'), authors: [info.Author || x('dc:creator')].filter(Boolean), publisher: x('dc:publisher'),
+    date: x('xmp:createdate')?.slice(0, 10) || pdfDate(info.CreationDate), language: x('dc:language') || info.Language || '',
+    subjects: [info.Subject, info.Keywords].filter(Boolean), description: x('dc:description'), rights: x('dc:rights'),
+    made: [info.Creator, info.Producer].filter(Boolean).join(' · '), pages: doc.numPages };
+}
+// Book info: what's known about a book (its own details, and the shelf's: format, size, added), in a sheet. Any book.
+function bookInfoSheet(i, b = null) {
+  const row = (label, value) => (value && String(value).trim() ? h('div', { class: 'info-row' }, h('span', { class: 'info-label' }, label), h('span', { class: 'info-value' }, value)) : null);
+  const list = (v) => (Array.isArray(v) ? v.filter(Boolean).join(', ') : v);
+  const date = (d) => { const t = /^\d{4}(-\d{2}(-\d{2})?)?/.exec(d || '')?.[0]; if (!t) return d; if (t.length === 4) return t; try { return new Date(t).toLocaleDateString(LANG === 'zh' ? 'zh-CN' : undefined, { year: 'numeric', month: t.length > 7 ? 'long' : 'long', ...(t.length > 7 ? { day: 'numeric' } : {}) }); } catch { return t; } };
+  const size = b?.size ? fileSize(b.size) : null;
+  const langName = (code) => { try { return new Intl.DisplayNames([LANG === 'zh' ? 'zh-CN' : 'en'], { type: 'language' }).of(code) || code; } catch { return code; } };
+  openSheet(() => [h('h2', {}, 'Book info'),
+    h('div', { class: 'info-rows' },
+      row(tr('Title'), i.title || b?.title),
+      row(tr('Author'), list(i.authors)),
+      row(tr('Contributors'), list(i.contributors)),
+      row(tr('Publisher'), i.publisher),
+      row(tr('Date'), date(i.date)),
+      row(tr('Language'), i.language && langName(i.language)),
+      row('ISBN', i.isbn),
+      row(tr('Subjects'), list(i.subjects)),
+      row(i.pages ? tr('Pages') : tr('Chapters'), i.pages || i.parts),
+      row(tr('Format'), b?.format?.toUpperCase() || i.format),
+      row(tr('Size'), size),
+      row(tr('Added on'), b?.createdAt ? new Date(b.createdAt).toLocaleDateString(LANG === 'zh' ? 'zh-CN' : undefined) : null),
+      row(tr('Made with'), i.made),
+      row(tr('Rights'), i.rights)),
+    i.description ? h('p', { class: 'info-desc' }, i.description) : null], { label: 'Book info' });
+}
+// A shelf book's info (its file is opened to read what it says about itself).
+async function shelfBookInfo(b) {
+  try {
+    if (b.format === 'pdf') { const doc = await openShelfPdf(b); const i = await pdfInfo(doc); doc.destroy(); return bookInfoSheet(i, b); }
+    if (b.format === 'epub') return bookInfoSheet(epubInfo(await openShelfBook(b)), b);
+  } catch (e) { if (e instanceof OfflineError) { toast(shelfOpenError(e)); return; } }
+  bookInfoSheet({ title: b.title, authors: [b.author].filter(Boolean) }, b);
+}
 // A full page over the reader (a book's contents, its notes): a back button, its heading and the book's title beside it.
 // Back or Escape closes it. content(close) gives what's on it.
 function readerPage(heading, sub, content, onOpen = null) {
@@ -5902,6 +5959,7 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
     const menu = moreMenu([
       { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
       { id: 'pdf-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => bookNotesPage(b, (n) => pageLabel(n.chapter + 1), (n) => ctl?.goTo(n.chapter + 1)) },
+      { id: 'pdf-info', label: 'Book info', icon: ICONS.info, action: async () => bookInfoSheet(await pdfInfo(doc), b) },
       { id: 'pdf-goto', label: 'Go to page…', icon: ICONS.contents, action: () => ctl && askNumber('page', ctl.pages, ctl.label, (t) => ctl.goToLabel(t), { free: true, range: ctl.labels }) },
     ], { lang: false });
     try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
@@ -5940,6 +5998,7 @@ async function renderBookReader() {
       { id: 'bk-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => showBookNotes() },
       { id: 'bk-size', label: 'Text size', icon: ICONS.sliders, action: () => { setBars(true); sizePanel.hidden = false; sizeBtn.setAttribute('aria-expanded', 'true'); } },
       { id: 'bk-goto', label: 'Go to chapter…', icon: ICONS.read, action: () => goToChapter() },
+      { id: 'bk-info', label: 'Book info', icon: ICONS.info, action: () => (book ? bookInfoSheet(epubInfo(book), b) : shelfBookInfo(b)) },
     ], { lang: false }) });
   const toolbar = h('nav', { class: 'b-toolbar', 'aria-label': 'Book' }, barBtn('Contents', ICONS.contents, () => showContents()),
     barBtn('Notes', ICONS.notes, () => showBookNotes()), sizeBtn,
