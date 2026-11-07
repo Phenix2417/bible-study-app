@@ -4048,6 +4048,12 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], parts[to]);
     sheet.scrollTo({ left: parts[to][0], top: parts[to][1], behavior: 'smooth' });
   };
+  // Show or hide the title bar, the Enlarge button and the page counter (not the arrow); the page then uses the room.
+  const toggleChrome = () => {
+    const box = body.closest('.file-preview') || body;
+    box.classList.toggle('chrome-hidden');
+    requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; if (zoom > 1) sharpen(); });
+  };
   const updateHint = () => {
     const sheet = sheets[at - 1];
     if (!sheet || zoom <= 1) { nextHint.hidden = true; return; }
@@ -4183,11 +4189,12 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     }
     if (!down || Date.now() - down.time > 350 || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10) { down = null; return; }
     down = null; lastTap = Date.now(); lastTapAt = [t.clientX, t.clientY];
-    const act = tapAction(t.clientX, t.clientY);
-    if (act) { clearTimeout(tapTimer); tapTimer = setTimeout(act, 280); }
+    // A tap near an edge moves; anywhere else it shows or hides the bars and buttons (after a moment, for a double tap).
+    const act = tapAction(t.clientX, t.clientY) || toggleChrome;
+    clearTimeout(tapTimer); tapTimer = setTimeout(act, 280);
   });
   // A mouse: click a side to turn; Ctrl + wheel (a trackpad pinch) zooms. Keys: ← → turn the page.
-  pages.addEventListener('click', (e) => { if (e.pointerType === 'mouse' || e.detail && !('ontouchstart' in window)) { if (e.detail === 1) { clearWord(); tapAction(e.clientX, e.clientY)?.(); } } });
+  pages.addEventListener('click', (e) => { if (e.pointerType === 'mouse' || e.detail && !('ontouchstart' in window)) { if (e.detail === 1) { clearWord(); const act = tapAction(e.clientX, e.clientY) || toggleChrome; clearTimeout(tapTimer); tapTimer = setTimeout(act, 250); } } });
   pages.addEventListener('dblclick', (e) => { if (!('ontouchstart' in window)) selectWordAt(e.clientX, e.clientY); });
   pages.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); clearTimeout(pages.sharpenTimer); pages.sharpenTimer = setTimeout(sharpen, 200); }, { passive: false });
   const onKey = (e) => {

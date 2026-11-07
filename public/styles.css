@@ -1024,3 +1024,5 @@ span.verse-card-text { display: block; }
 .fp-next-hint[data-edge="right"] { right: 0; top: 50%; transform: translateY(-50%); flex-direction: column; }
 .fp-next-hint[data-edge="bottom"] { left: 50%; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); }
 @keyframes hint-in { from { opacity: 0; } }
+/* PDF reader with its bars and buttons hidden (a tap in the middle of the page): only the page, and the arrow. */
+.chrome-hidden .fp-top, .chrome-hidden .fp-size-btn, .chrome-hidden .fp-count { display: none; }
