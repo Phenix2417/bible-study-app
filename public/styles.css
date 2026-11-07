@@ -1091,6 +1091,8 @@ img { -webkit-user-drag: none; }
 .bookmark-book, .note-over { color: var(--muted); font-size: 13px; }
 .bookmark-sub, .note-under { color: var(--muted); font-size: 14px; }
 .note-over { margin: -4px 0 6px; overflow-wrap: anywhere; }
+.note-foot { margin-top: 10px; color: var(--muted); font-size: 13px; }
+.note-foot .note-time { font-size: inherit; }
 .note-under { margin: -4px 0 10px; } /* (a long title goes on to the next line) */
 .bookmark-when { color: var(--muted); font-size: 13px; flex: none; }
 .row-trash { position: absolute; right: 0; top: 0; bottom: 0; width: 80px; display: grid; place-items: center; border: 0; background: var(--error); color: var(--on-error); }

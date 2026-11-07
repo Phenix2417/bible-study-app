@@ -545,12 +545,13 @@ function noteCard(n, { onClick, friend, onEdit, onDelete, title, menu, over, und
   return h('div', { class: 'card' + (onClick ? ' clickable' : ''), onclick: onClick, tabindex: onClick ? 0 : null,
     onkeydown: onClick ? (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onClick(); } : null },
   over ? h('div', { class: 'note-over' }, over) : null,
-  h('div', { class: 'card-head' }, h('span', { class: 'note-title' }, title || noteRef(n), noteTime(n)), friend ? h('span', { class: 'who', title: '@' + n.author.username }, dn(n.author)) : null,
+  h('div', { class: 'card-head' }, h('span', { class: 'note-title' }, title || noteRef(n)), friend ? h('span', { class: 'who', title: '@' + n.author.username }, dn(n.author)) : null,
     onEdit || onDelete ? h('span', { class: 'note-actions' }, onEdit ? editNoteBtn(onEdit) : null, onDelete ? deleteNoteBtn(onDelete) : null) : null,
     menu ? h('span', { class: 'card-menu', onclick: (e) => e.stopPropagation(), onkeydown: (e) => e.stopPropagation() }, moreMenu(menu, { lang: false })) : null),
   under ? h('div', { class: 'note-under' }, under) : null,
   noteQuote(n),
-  n.body ? h('p', { class: 'note-body' }, noteBodyNodes(n.body)) : null);
+  n.body ? h('p', { class: 'note-body' }, noteBodyNodes(n.body)) : null,
+  h('div', { class: 'note-foot' }, noteTime(n))); // (the time always last)
 }
 // A note card in a list of notes, with its ⋯ (Edit, Share to chat, Delete) as everywhere else; close: closes the list.
 // A notes page's subtitle: "16 in <book>" (or "Shelf · 16"); just the name when there are none.
@@ -636,9 +637,10 @@ function noteMenu(note, opts = {}) { return moreMenu(noteActions(note, opts), { 
 
 function noteViewer(note) {
   openSheet((close) => [
-    h('div', { class: 'title-row note-view-head' }, h('h2', {}, noteRef(note), noteTime(note)), noteMenu(note, { close })),
+    h('div', { class: 'title-row note-view-head' }, h('h2', {}, noteRef(note)), noteMenu(note, { close })),
     noteQuote(note),
     note.body ? h('p', { class: 'note-body' }, noteBodyNodes(note.body)) : null,
+    h('div', { class: 'note-foot' }, noteTime(note)),
   ], { label: 'Note' });
 }
 
@@ -6038,38 +6040,14 @@ async function shelfBookmarksPage(only = null, { go = null } = {}) {
   bookmarksPage(only ? only.title : tr('Shelf'), which, go || ((x) => openShelfBookAt(x.book, { chapter: x.chapter, frac: x.frac || 0 })), {
     describe: (x) => ({ over: only ? null : byId.get(x.book)?.title || x.title, ...(places.get(x) || { main: x.label }) }) });
 }
-// These books' contents (once each): book id -> { toc: [{ label, chapter, depth }] } — an ebook opened; a PDF's outline
-// (its chapter = a page index), read once and kept on the phone.
+// These ebooks (once each), opened: book id -> book.
 async function openedShelfBooks(list) {
   const opened = new Map();
   await Promise.all([...new Set(list)].map(async (b) => {
-    try { opened.set(b.id, b.format === 'pdf' ? { toc: await pdfOutlineOf(b) } : await openShelfBook(b)); } catch { /* by number then */ }
+    if (b.format === 'pdf') return; // (a PDF's headings are read from its pages)
+    try { opened.set(b.id, await openShelfBook(b)); } catch { /* by number then */ }
   }));
   return opened;
-}
-async function pdfOutlineOf(b) {
-  const key = `pdfOutline2.${b.id}`, kept = store.get(key, null);
-  if (kept) return kept;
-  const doc = await openShelfPdf(b);
-  const out = [];
-  try {
-    const labels = await doc.getPageLabels().catch(() => null); // (the page numbers as printed, when the PDF has them)
-    const walk = async (items, depth) => {
-      for (const it of items || []) {
-        let page = -1;
-        try {
-          const dest = typeof it.dest === 'string' ? await doc.getDestination(it.dest) : it.dest;
-          if (Array.isArray(dest)) page = typeof dest[0] === 'number' ? dest[0] : await doc.getPageIndex(dest[0]);
-        } catch { /* no page for it */ }
-        const label = String(it.title || '').replace(/\s+/g, ' ').trim();
-        if (label && page >= 0) out.push({ label, chapter: page, depth, printed: labels?.[page] || null });
-        await walk(it.items, depth + 1);
-      }
-    };
-    await walk(await doc.getOutline(), 0);
-  } finally { doc.destroy(); }
-  store.set(key, out);
-  return out;
 }
 // Where in a book, by name from its contents (an ebook's, or a PDF's outline): the chapter, and under it the parts it's
 // in (subtitle › lesson › section …); a PDF adds its page as printed. A number is shown only where the book prints one:
@@ -6082,6 +6060,10 @@ async function placeIn(b, book, chapter, printed = null, pageText = null, where 
     // An ebook: only what's printed — the chapter's heading and the subtitle above the place, not its contents' names.
     const seen = await printedPlace(b, book, chapter, where);
     if (seen) return seen;
+  } else {
+    // A PDF: only what's printed too — the headings (the larger type) above the place, and the page as printed.
+    const seen = await pdfPrintedPlace(b, chapter, where.block ?? null).catch(() => null);
+    return seen ? { main: seen.main, sub: [seen.sub, page].filter(Boolean).join(' · ') } : { main: page };
   }
   const toc = book?.toc || [];
   let at = -1;
@@ -6160,6 +6142,61 @@ async function renderedChapter(b, book, ch) {
   const key = `${b.id}:${ch}`;
   if (!chapterPages.has(key)) chapterPages.set(key, book.render(ch).then((f) => { const d = document.createElement('div'); d.append(f); return d; }).catch(() => null));
   return chapterPages.get(key);
+}
+// A PDF page's lines of text, top to bottom, each with its type size; and which line a word (by its number in the page's
+// words, counted as the reader counts them) is on. Kept while the app is open.
+const pdfDocs = new Map(), pdfLines = new Map();
+async function pdfPageLines(b, n) {
+  const key = `${b.id}:${n}`;
+  if (!pdfLines.has(key)) pdfLines.set(key, (async () => {
+    if (!pdfDocs.has(b.id)) pdfDocs.set(b.id, openShelfPdf(b));
+    const doc = await pdfDocs.get(b.id);
+    if (n < 1 || n > doc.numPages) return null;
+    const page = await doc.getPage(n), vp = page.getViewport({ scale: 1 }), tc = await page.getTextContent(), { Util } = await loadPdfjs();
+    const lines = [];
+    let words = 0;
+    for (const it of tc.items) {
+      const str = it.str || '';
+      if (!str.trim()) continue;
+      const m = Util.transform(vp.transform, it.transform), size = Math.hypot(m[2], m[3]) || 10;
+      if (Math.abs(m[1]) > Math.abs(m[0])) continue; // (turned text, as the reader skips it)
+      const count = (str.match(/[぀-ヿ㐀-鿿豈-﫿]|[\p{L}\p{N}'’-]+/gu) || []).length;
+      const y = m[5];
+      let line = lines.find((l) => Math.abs(l.y - y) < size * 0.5);
+      if (!line) lines.push(line = { y, size, text: '', first: words, chars: 0 });
+      line.text += (line.text && !/\s$/.test(line.text) && !/^\s/.test(str) ? ' ' : '') + str;
+      line.size = Math.max(line.size, size); line.chars += str.length;
+      words += count;
+    }
+    lines.sort((x, y) => x.y - y.y);
+    for (const l of lines) l.text = l.text.replace(/\s+/g, ' ').trim();
+    // The body's type size: the size most of the page's letters are in.
+    const bySize = new Map();
+    for (const l of lines) bySize.set(Math.round(l.size), (bySize.get(Math.round(l.size)) || 0) + l.chars);
+    const body = [...bySize].sort((x, y) => y[1] - x[1])[0]?.[0] || 10;
+    return { lines, body };
+  })().catch(() => null));
+  return pdfLines.get(key);
+}
+// The headings printed above a place in a PDF (lines in type well larger than the page's text): the largest before it
+// (on its page, or the last pages before) and the nearest smaller one after that. A page number alone isn't a heading.
+async function pdfPrintedPlace(b, chapter, word = null) {
+  for (let n = chapter + 1, back = 0; n >= 1 && back < 8; n--, back++) {
+    const p = await pdfPageLines(b, n);
+    if (!p) return null;
+    let lines = p.lines;
+    if (back === 0 && word != null) {
+      const at = lines.filter((l) => l.first <= word).sort((x, y) => y.first - x.first)[0];
+      if (at) lines = lines.filter((l) => l.y <= at.y);
+    }
+    const heads = lines.filter((l) => l.size >= p.body * 1.25 && l.text.length <= 100 && !/^[\divxlc\s.·-]+$/i.test(l.text));
+    if (!heads.length) continue;
+    const top = Math.max(...heads.map((l) => Math.round(l.size)));
+    const c = heads.map((l) => Math.round(l.size)).lastIndexOf(top);
+    const sub = heads.slice(c + 1).filter((l) => Math.round(l.size) < top).at(-1);
+    return { main: heads[c].text, sub: sub?.text || null };
+  }
+  return null;
 }
 // Is short a short form of full ("撒下-2Sa" of "撒母耳记下 (2Samuel)", "Gen" of "Genesis")? Its letters and digits, in order, in full's.
 function shortFor(short, full) {
