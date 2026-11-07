@@ -4043,14 +4043,20 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     sheet.scrollTo({ left: parts[to][0], top: parts[to][1], behavior: 'smooth' });
   };
   // Enlarged, a tap across the page's reading direction just moves the view that way — to the other side at the same
-  // height, or a band up or down on the same side — and stops at the page's edge (it never changes the page).
+  // height, or a band up or down on the same side — and stops at the page's edge; only from the page's first part
+  // (going back) or its last (going on) does it change the page, as any tap there does.
   const nudge = (axis, dir) => {
     const sheet = sheets[at - 1];
     const maxX = sheet.scrollWidth - sheet.clientWidth, maxY = sheet.scrollHeight - sheet.clientHeight, band = Math.max(1, sheet.clientHeight * (1 - OVERLAP));
     let x = sheet.scrollLeft, y = sheet.scrollTop;
     if (axis === 'x') x = dir > 0 ? maxX : 0;
     else { const ys = []; for (let yy = 0; yy < maxY - 4; yy += band) ys.push(Math.round(yy)); ys.push(Math.max(0, maxY)); const row = ys.reduce((b, yy, i) => (Math.abs(yy - y) < Math.abs(ys[b] - y) ? i : b), 0); y = ys[Math.max(0, Math.min(ys.length - 1, row + dir))]; }
-    if (Math.abs(x - sheet.scrollLeft) < 2 && Math.abs(y - sheet.scrollTop) < 2) return; // at the edge already
+    if (Math.abs(x - sheet.scrollLeft) < 2 && Math.abs(y - sheet.scrollTop) < 2) {
+      // At the edge already. From the page's first part (top left) back, or its last (bottom right) forward, the page changes.
+      const atFirst = sheet.scrollLeft < 2 && sheet.scrollTop < 2, atLast = sheet.scrollLeft > maxX - 2 && sheet.scrollTop > maxY - 2;
+      if ((dir < 0 && atFirst) || (dir > 0 && atLast)) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); }
+      return;
+    }
     markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], [x, y]);
     sheet.scrollTo({ left: x, top: y, behavior: 'smooth' });
   };
