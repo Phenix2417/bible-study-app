@@ -983,8 +983,10 @@ function viewBars(el, show = null) {
 }
 // Every reader's turning gesture: swipe sideways on el (content follows the finger), or — with sideTaps — tap near
 // a side; onSwipe(+1 / -1). content: the element that moves (or a function giving it); blocked(): not now.
-function enableChapterSwipe(el, content, onSwipe, { blocked = () => false, sideTaps = true, fade = false } = {}) {
+// hide(): put the bars away — a swipe or side tap does, everywhere, even at the end of the book.
+function enableChapterSwipe(el, content, onSwipe0, { blocked = () => false, sideTaps = true, fade = false, hide = () => setBars(false) } = {}) {
   let g = null, pendingTurn = null;
+  const onSwipe = (dir) => { hide(); onSwipe0(dir); };
   const moving = () => (typeof content === 'function' ? content() : content);
   const settle = () => { const c = moving(); c.style.transition = 'transform .18s ease, opacity .18s ease'; c.style.transform = ''; c.style.opacity = ''; };
   el.addEventListener('pointerdown', (e) => {
@@ -1259,6 +1261,7 @@ function attachReaderGestures(body) {
     const now = Date.now();
     if (p.word && lastTap && now - lastTap.time < 320 && !cmp(lastTap.word, p.word)) {
       clearTimeout(lastTap.timer); lastTap = null;
+      setBars(false); // (any tap but a single one in the middle hides the bars — everywhere)
       openDictionaryFor(p.word);
       return;
     }
@@ -1271,6 +1274,7 @@ function attachReaderGestures(body) {
       if (lastMarkTap && lastMarkTap.v === v && now - lastMarkTap.time < 350) {
         clearTimeout(lastMarkTap.timer); lastMarkTap = null;
         const ws = reader.words.filter((x) => x.v === v);
+        setBars(false);
         if (ws.length) setSelection({ v, w: 0 }, { v, w: ws.at(-1).w });
         return;
       }
@@ -3858,7 +3862,7 @@ async function previewChatFile(f) {
   body.replaceChildren(scroller);
   foot.replaceChildren(prev, where, next); foot.hidden = false;
   // As in the readers: swipe, or tap near a side, to turn; a tap in the middle shows or hides the bars.
-  enableChapterSwipe(scroller, page, (dir) => turnBook(at + dir, book.chapters.length, dir, (to) => show(to)));
+  enableChapterSwipe(scroller, page, (dir) => turnBook(at + dir, book.chapters.length, dir, (to) => show(to)), { hide: () => viewBars(body, false) });
   scroller.addEventListener('click', (e) => {
     if (e.target.closest('a, button, input, img, .bk-link') || sideOfTap(scroller, e.clientX)) return;
     viewBars(body);
