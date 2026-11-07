@@ -3994,7 +3994,14 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // (as the bands going down do), and you can see where you left off.
   let enlarged = false, arriveAt = 'start';
   const ENLARGE = 1.82, OVERLAP = 0.15;
-  const enlargeZoom = (sheet) => { const ratio = ratioOf(sheet), fw = Math.min(sheet.clientWidth - 16, (sheet.clientHeight - 16) * ratio); return (ENLARGE * sheet.clientWidth) / fw; };
+  // How far Enlarge goes: about twice the screen's width, or (chosen in the ⋯ menu) as many screens wide as the page
+  // has columns, so each column fills the view (a page without columns: twice).
+  let enlargeBy = opts.enlargeBy === 'columns' ? 'columns' : 'double';
+  const enlargeTimes = (sheet) => {
+    const cols = enlargeBy === 'columns' && sheet.dataset.colx ? JSON.parse(sheet.dataset.colx).length : 0;
+    return cols >= 2 ? cols : ENLARGE;
+  };
+  const enlargeZoom = (sheet) => { const ratio = ratioOf(sheet), fw = Math.min(sheet.clientWidth - 16, (sheet.clientHeight - 16) * ratio); return (enlargeTimes(sheet) * sheet.clientWidth) / fw; };
   // Shade, for a moment, the part of the screen that was also on the screen before (where you left off).
   const markSeen = (sheet, from, to) => {
     const pg = sheet.firstChild, w = sheet.clientWidth, hgt = sheet.clientHeight;
@@ -4417,6 +4424,11 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // For the reader's menu.
   return {
     get trim() { return trim; },
+    get enlargeBy() { return enlargeBy; },
+    setEnlargeBy(how) {
+      enlargeBy = how === 'columns' ? 'columns' : 'double'; opts.onEnlargeBy?.(enlargeBy);
+      if (zoom > 1) enlargeHere('start'); // (enlarged now: again, at the new size)
+    },
     setTrim(on) {
       trim = !!on; opts.onTrim?.(trim);
       if (zoom > 1) shrinkHere();
@@ -5746,8 +5758,11 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
     };
     // The reader's ⋯: only what works while reading (the book's own options are on the shelf).
     let ctl = null;
+    const enlargeBy = store.get(`pdfEnlarge.${b.id}`, 'double');
     const menu = moreMenu([
       { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
+      { id: 'pdf-enlarge-2', label: 'Enlarge: 2×', icon: ICONS.enlarge, toggle: { announce: false, get: () => (ctl?.enlargeBy ?? enlargeBy) === 'double', set: () => { ctl?.setEnlargeBy('double'); toast('Enlarge: 2×'); } } },
+      { id: 'pdf-enlarge-cols', label: 'Enlarge: by columns', icon: ICONS.enlarge, toggle: { announce: false, get: () => (ctl?.enlargeBy ?? enlargeBy) === 'columns', set: () => { ctl?.setEnlargeBy('columns'); toast('Enlarge: by columns'); } } },
       { id: 'pdf-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => showPdfNotes() },
       { id: 'pdf-goto', label: 'Go to page…', icon: ICONS.contents, action: () => goToPage() },
     ], { lang: false });
@@ -5783,7 +5798,7 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
       setTimeout(() => { input.focus(); input.select(); }, 50);
     };
     openPdfPages(b.title, doc, (b.position?.chapter ?? 0) + 1, { onPage: save, menu,
-      view: { bookId: b.id, trim: store.get(`pdfTrim.${b.id}`, false), onTrim: (on) => store.set(`pdfTrim.${b.id}`, on) }, onReady: (c) => { ctl = c; },
+      view: { bookId: b.id, enlargeBy, onEnlargeBy: (how) => store.set(`pdfEnlarge.${b.id}`, how), trim: store.get(`pdfTrim.${b.id}`, false), onTrim: (on) => store.set(`pdfTrim.${b.id}`, on) }, onReady: (c) => { ctl = c; },
       onClose: () => { clearTimeout(timer); if (b.position) api('PUT', `/api/library/${b.id}`, { position: b.position }).catch(() => {}); doc.destroy(); if (state.tab === 'books') renderLibrary(); } });
     return;
   }
