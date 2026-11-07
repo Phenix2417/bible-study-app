@@ -544,12 +544,12 @@ const editNoteBtn = (onclick) => h('button', { class: 'icon-btn edit-note', type
 function noteCard(n, { onClick, friend, onEdit, onDelete, title, menu, over, under } = {}) {
   return h('div', { class: 'card' + (onClick ? ' clickable' : ''), onclick: onClick, tabindex: onClick ? 0 : null,
     onkeydown: onClick ? (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onClick(); } : null },
-  // The top line: the book's name (wrapping when long), and the time at the right.
-  h('div', { class: 'note-top' }, h('span', { class: 'note-over' }, over || ''), noteTime(n)),
+  over ? h('div', { class: 'note-over' }, over) : null,
   h('div', { class: 'card-head' }, h('span', { class: 'note-title' }, title || noteRef(n)), friend ? h('span', { class: 'who', title: '@' + n.author.username }, dn(n.author)) : null,
     onEdit || onDelete ? h('span', { class: 'note-actions' }, onEdit ? editNoteBtn(onEdit) : null, onDelete ? deleteNoteBtn(onDelete) : null) : null,
     menu ? h('span', { class: 'card-menu', onclick: (e) => e.stopPropagation(), onkeydown: (e) => e.stopPropagation() }, moreMenu(menu, { lang: false })) : null),
-  under ? h('div', { class: 'note-under' }, under) : null,
+  // The time goes after the subtitle and page, on their line (or on its own there), right before the quoted words.
+  under ? h('div', { class: 'note-under' }, under, ' · ', noteTime(n)) : h('div', { class: 'note-foot' }, noteTime(n)),
   noteQuote(n),
   n.body ? h('p', { class: 'note-body' }, noteBodyNodes(n.body)) : null);
 }
@@ -637,8 +637,8 @@ function noteMenu(note, opts = {}) { return moreMenu(noteActions(note, opts), { 
 
 function noteViewer(note) {
   openSheet((close) => [
-    h('div', { class: 'note-top' }, h('span', { class: 'note-over' }), noteTime(note)),
     h('div', { class: 'title-row note-view-head' }, h('h2', {}, noteRef(note)), noteMenu(note, { close })),
+    h('div', { class: 'note-foot' }, noteTime(note)),
     noteQuote(note),
     note.body ? h('p', { class: 'note-body' }, noteBodyNodes(note.body)) : null,
   ], { label: 'Note' });
