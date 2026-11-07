@@ -3486,12 +3486,19 @@ addEventListener('message', (e) => {
 });
 
 const TEXT_LINK_RE = new RegExp(`${VIDEO_LINK_RE.source}|(?:https?:\\/\\/|\\bwww\\.)[^\\s<>"'\\u3000-\\u303f\\u3400-\\u9fff\\uff00-\\uffef]+`, 'gi');
-// A message that quotes another starts with a line "> Name: words".
+// A forwarded message starts with a line "↪ [conversation#id] Name" (where it was first sent, and who wrote it); a
+// message that quotes another, with "> [#id] Name: words" (the id of the one quoted). Older ones have no [...].
+// head: those lines as they are (kept when the message is edited).
 function splitQuote(body) {
-  const b = String(body || '');
-  const m = b.match(/^> ([^\n]{1,200})\n/);
-  return m ? { quote: m[1], rest: b.slice(m[0].length) } : { quote: '', rest: b };
+  let b = String(body || ''), head = '', fwd = null, quote = '', qid = null;
+  const f = b.match(/^\u21aa (?:\[([\w-]+)#(\d+)\] )?([^\n]{1,120})\n/);
+  if (f) { fwd = { conv: f[1] || null, id: f[2] ? Number(f[2]) : null, from: f[3] }; head += f[0]; b = b.slice(f[0].length); }
+  const m = b.match(/^> (?:\[#(\d+)\] )?([^\n]{1,200})\n/);
+  if (m) { quote = m[2]; qid = m[1] ? Number(m[1]) : null; head += m[0]; b = b.slice(m[0].length); }
+  return { fwd, quote, qid, head, rest: b };
 }
+// A conversation, the same for everyone in it: a group by its id; two people by both their ids.
+const convKey = (chat) => (chat.kind === 'group' ? `g${chat.id}` : `d${[Number(uid()), Number(chat.id)].sort((a, b) => a - b).join('-')}`);
 function linkified(text) {
   const out = []; let last = 0;
   // Links: the video/post links (Wikipedia titles may be in Chinese), then any other web address.
@@ -5111,7 +5118,17 @@ async function renderChatPage() {
       }
       // A shared verse first, then any words with it (a shared note's text).
       const content = m.deleted ? [h('div', { class: 'bubble-text deleted' }, tr('This message was deleted'))]
-        : [splitQuote(m.body).quote ? h('div', { class: 'bubble-quote' }, splitQuote(m.body).quote) : null,
+        : [(() => { // forwarded: from whom; a tap goes to the original when it's in this chat
+            const { fwd } = splitQuote(m.body);
+            if (!fwd) return null;
+            const here = fwd.conv && fwd.conv === convKey(chat) && fwd.id != null;
+            return h('div', { class: `bubble-fwd${here ? ' link' : ''}`, onclick: here ? (e) => { e.stopPropagation(); goToMessage(fwd.id); } : null },
+              svg(ICONS.forward), h('span', {}, LANG === 'zh' ? `转发自 ${fwd.from}` : `Forwarded from ${fwd.from}`));
+          })(),
+          splitQuote(m.body).quote ? (() => { // a quote: a tap goes to the message quoted
+            const { quote, qid } = splitQuote(m.body);
+            return h('div', { class: 'bubble-quote link', onclick: (e) => { e.stopPropagation(); goToMessage(qid, quote.replace(/^[^:]{1,60}:\s*/, '')); } }, quote);
+          })() : null,
           m.ref ? verseCard(m.ref) : null, splitQuote(m.body).rest.trim() ? h('div', { class: 'bubble-text note-body' }, ...linkified(splitQuote(m.body).rest)) : null,
           m.file ? fileWithRepair(m) : null,
           m.file && !m.file.expired && m.file.expiresAt ? expiryLine(m.file, 'file-expiry') : null,
@@ -5121,11 +5138,11 @@ async function renderChatPage() {
       if (m.mine) {
         const bubble = h('div', { class: bubbleClass }, ...content);
         if (!m.deleted) messageActions(bubble, m);
-        kids.push(h('div', { class: 'chat-line mine' }, bubble));
+        kids.push(h('div', { class: 'chat-line mine', dataset: { id: m.id } }, bubble));
       }
       else {
         const from = m.from || chat.user;
-        kids.push(h('div', { class: 'chat-line' }, from ? avatar(from) : h('span', { class: 'avatar' }, '?'),
+        kids.push(h('div', { class: 'chat-line', dataset: { id: m.id } }, from ? avatar(from) : h('span', { class: 'avatar' }, '?'),
           h('div', { class: 'chat-col' }, chat.kind === 'group' ? h('div', { class: 'chat-from' }, from ? dn(from) : '—') : null,
             (() => { const bubble = h('div', { class: bubbleClass }, ...content); if (!m.deleted) messageActions(bubble, m); return bubble; })())));
       }
@@ -5149,9 +5166,9 @@ async function renderChatPage() {
   const editBar = h('div', { class: 'chat-attach edit-bar', hidden: true });
   const stopEditing = () => { editing = null; editBar.hidden = true; input.value = ''; input.style.height = ''; showAttach(); };
   // Quoting a message: shown above the box; sent as a first line "> Name: words".
-  let quoting = null;
+  let quoting = null, quotingId = null;
   const quoteBar = h('div', { class: 'chat-attach quote-bar', hidden: true });
-  const stopQuoting = () => { quoting = null; quoteBar.hidden = true; quoteBar.replaceChildren(); };
+  const stopQuoting = () => { quoting = null; quotingId = null; quoteBar.hidden = true; quoteBar.replaceChildren(); };
   const plainText = (m) => [m.ref ? `${verseRef(m.ref)} ${m.ref.text || ''}${m.ref.alt?.text ? `\n${m.ref.alt.text}` : ''}` : '', splitQuote(m.body).rest, m.file ? fileLabel(m.file) : ''].filter((x) => x.trim()).join('\n');
   const whoWrote = (m) => dn(m.mine ? state.auth?.user : m.from || chat.user);
   function startEdit(m) {
@@ -5168,26 +5185,49 @@ async function renderChatPage() {
     if (editing) stopEditing();
     const words = plainText(m).replace(/\s+/g, ' ').trim();
     quoting = `${whoWrote(m)}: ${words.length > 80 ? `${words.slice(0, 80)}…` : words}`;
+    quotingId = m.id;
     quoteBar.hidden = false;
     quoteBar.replaceChildren(h('div', { class: 'chat-attach-main' }, h('div', { class: 'chat-attach-text' }, quoting)),
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Cancel', title: 'Cancel', onclick: stopQuoting }, svg(ICONS.close)));
     input.focus();
   }
+  // Forward a message to a chat, with words of your own after it if you like. It says where it came from (the first
+  // place it was sent, when it was already forwarded) and who wrote it.
   async function forward(m) {
     await refreshChats();
     const chats = state.chats?.chats || [];
-    const body = splitQuote(m.body).rest.trim();
+    const { fwd, rest } = splitQuote(m.body);
+    const source = fwd?.conv ? fwd : { conv: convKey(chat), id: m.id, from: whoWrote(m) };
+    const body = `\u21aa [${source.conv}#${source.id}] ${String(source.from).replace(/\n/g, ' ').slice(0, 100)}\n${rest.trim()}`;
+    const note = h('textarea', { class: 'forward-note', placeholder: tr('Add a message (optional)'), maxlength: 4000, rows: 2 });
     openSheet((close) => [
       h('h2', {}, 'Forward to'),
+      h('label', { class: 'field' }, note),
       chats.length ? h('div', { class: 'chat-rows' }, ...chats.map((x) => h('button', { class: 'chat-row', type: 'button', onclick: async () => {
+        const extra = note.value.trim();
         close();
-        if (await sendToChat(x, { ...(body ? { body } : {}), ...(m.ref ? { ref: m.ref } : {}), ...(m.file && !m.file.expired ? { file: { id: m.file.id } } : {}) })) {
+        if (await sendToChat(x, { body, ...(m.ref ? { ref: m.ref } : {}), ...(m.file && !m.file.expired ? { file: { id: m.file.id } } : {}) })) {
+          if (extra) await sendToChat(x, { body: extra });
           toast(`Sent to ${x.name}`);
           if (x.kind === chat.kind && x.id === chat.id) load();
         }
       } }, x.kind === 'group' ? avatar(null, x.name) : avatar(x.user), h('div', { class: 'chat-main' }, h('div', { class: 'chat-name' }, x.name)))))
         : h('p', { class: 'empty-inline' }, 'No chats yet. Add a friend in Chat first.'),
     ], { label: 'Forward to' });
+  }
+  // Go to a message in this chat (from a quote of it, or a forward of it): scrolled into view and flashed. By its id;
+  // for an older quote (without one), by its words.
+  function goToMessage(id, words = '') {
+    let line = id != null ? list.querySelector(`.chat-line[data-id="${id}"]`) : null;
+    if (!line && words) {
+      const want = words.replace(/…$/, '').replace(/\s+/g, ' ').trim();
+      const m = shown.find((x) => !x.deleted && want && plainText(x).replace(/\s+/g, ' ').trim().startsWith(want));
+      if (m) line = list.querySelector(`.chat-line[data-id="${m.id}"]`);
+    }
+    if (!line) { toast('The original message isn’t in this chat any more.'); return; }
+    line.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const b = line.querySelector('.chat-bubble');
+    b?.classList.remove('flash'); void b?.offsetWidth; b?.classList.add('flash');
   }
   async function removeMessage(m) {
     if (!await confirmSheet({ title: 'Delete this message?', message: tr('Everyone in the chat will see “This message was deleted”.') })) return;
@@ -5233,8 +5273,8 @@ async function renderChatPage() {
       if (!text && !editing.ref) return;
       sendBtn.disabled = true;
       try {
-        const { quote } = splitQuote(editing.body);
-        const { message } = await api('PUT', `/api/${chat.kind === 'group' ? 'group' : 'dm'}-messages/${editing.id}`, { body: quote ? `> ${quote}\n${text}` : text });
+        const { head } = splitQuote(editing.body);
+        const { message } = await api('PUT', `/api/${chat.kind === 'group' ? 'group' : 'dm'}-messages/${editing.id}`, { body: head + text });
         draw(shown.map((x) => (x.id === editing.id ? { ...x, ...message } : x)));
         stopEditing();
       } catch (e) { toast(e.message); }
@@ -5243,7 +5283,7 @@ async function renderChatPage() {
     }
     if (!text && !attached) return;
     sendBtn.disabled = true;
-    const body = text && quoting ? `> ${quoting.replace(/\n/g, ' ')}\n${text}` : text;
+    const body = text && quoting ? `> ${quotingId != null ? `[#${quotingId}] ` : ''}${quoting.replace(/\n/g, ' ')}\n${text}` : text;
     const m = await sendToChat(chat, { ...(body ? { body } : {}), ...(attached ? { ref: attached } : {}) });
     if (m) { input.value = ''; store.del(draftKey); input.style.height = ''; attached = null; showAttach(); stopQuoting(); draw([...shown, m]); list.scrollTop = list.scrollHeight; }
     sendBtn.disabled = false;

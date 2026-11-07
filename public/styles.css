@@ -1094,3 +1094,11 @@ img { -webkit-user-drag: none; }
 .bm-btn[aria-pressed="true"] svg { fill: currentColor; }
 .bm-btn[aria-pressed="true"] { color: var(--primary); }
 .r-head .bm-btn { margin-left: auto; }
+
+/* A forwarded message's line, and quotes: a tap goes to the original (when it's in this chat). */
+.bubble-fwd { display: flex; align-items: center; gap: 6px; font-size: 12px; opacity: .8; margin-bottom: 4px; }
+.bubble-fwd .line-icon { width: 14px; height: 14px; }
+.bubble-fwd.link, .bubble-quote.link { cursor: pointer; }
+.chat-bubble.flash { animation: msg-flash 1.2s ease; }
+@keyframes msg-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--primary); } 100% { box-shadow: 0 0 0 0 transparent; } }
+.forward-note { width: 100%; box-sizing: border-box; resize: vertical; }
