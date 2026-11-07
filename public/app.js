@@ -6181,22 +6181,33 @@ async function pdfPageLines(b, n) {
 // The headings printed above a place in a PDF (lines in type well larger than the page's text): the largest before it
 // (on its page, or the last pages before) and the nearest smaller one after that. A page number alone isn't a heading.
 async function pdfPrintedPlace(b, chapter, word = null) {
-  for (let n = chapter + 1, back = 0; n >= 1 && back < 8; n--, back++) {
-    const p = await pdfPageLines(b, n);
-    if (!p) return null;
+  // This page and up to seven before it; the text's usual size measured over all of them (a page of pictures whose only
+  // text is its heading still shows that as a heading).
+  const pages = [];
+  for (let n = chapter + 1; n >= 1 && pages.length < 8; n--) pages.push({ n, p: await pdfPageLines(b, n) });
+  // (Near the start of the book, the next pages help measure it too.)
+  const more = [];
+  for (let n = chapter + 2; pages.length + more.length < 6 && more.length < 4; n++) { const p = await pdfPageLines(b, n); if (!p) break; more.push({ n, p }); }
+  const bySize = new Map();
+  for (const { p } of [...pages, ...more]) for (const l of p?.lines || []) bySize.set(Math.round(l.size), (bySize.get(Math.round(l.size)) || 0) + l.chars);
+  const body = [...bySize].sort((x, y) => y[1] - x[1])[0]?.[0];
+  if (!body) return null;
+  // Every heading before the place, in reading order: the largest is the chapter's (the last of that size), and the
+  // nearest smaller one after it the subtitle (a section printed on a later page than the chapter's title).
+  const heads = [];
+  for (const [i, { p }] of [...pages.entries()].reverse()) {
+    if (!p) continue;
     let lines = p.lines;
-    if (back === 0 && word != null) {
+    if (i === 0 && word != null) {
       const at = lines.filter((l) => l.first <= word).sort((x, y) => y.first - x.first)[0];
       if (at) lines = lines.filter((l) => l.y <= at.y);
     }
-    const heads = lines.filter((l) => l.size >= p.body * 1.25 && l.text.length <= 100 && !/^[\divxlc\s.·-]+$/i.test(l.text));
-    if (!heads.length) continue;
-    const top = Math.max(...heads.map((l) => Math.round(l.size)));
-    const c = heads.map((l) => Math.round(l.size)).lastIndexOf(top);
-    const sub = heads.slice(c + 1).filter((l) => Math.round(l.size) < top).at(-1);
-    return { main: heads[c].text, sub: sub?.text || null };
+    heads.push(...lines.filter((l) => l.size >= body * 1.25 && l.text.length <= 100 && !/^[\divxlc\s.·-]+$/i.test(l.text)));
   }
-  return null;
+  if (!heads.length) return null;
+  const sizes = heads.map((l) => Math.round(l.size)), top = Math.max(...sizes), c = sizes.lastIndexOf(top);
+  const sub = heads.slice(c + 1).filter((l) => Math.round(l.size) < top).at(-1);
+  return { main: heads[c].text, sub: sub?.text || null };
 }
 // Is short a short form of full ("撒下-2Sa" of "撒母耳记下 (2Samuel)", "Gen" of "Genesis")? Its letters and digits, in order, in full's.
 function shortFor(short, full) {
