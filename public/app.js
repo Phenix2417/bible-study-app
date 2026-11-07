@@ -6547,19 +6547,37 @@ function goUp() {
 }
 // The phone's back: one step of its history stands in for the app; going back uses it, and it's put back after — but
 // from the Bible (nothing open) it's let go, so the phone leaves the app.
-// (The phone shows a picture of where its back leads, taken when that step was put back. So the step is put back with
-// the screen blank for an instant: the picture is the app's plain background — not a copy of the screen being left.)
+// The phone shows a picture of where its back leads: the screen that was showing when that step of its history was
+// added. So:
+// - Opening a screen from its own parent (a conversation from Chat, a book from Shelf, the commentary from the Bible),
+//   a step is added just before it shows — the parent still on screen: going back, the picture is the parent itself.
+//   Leaving it some other way (its ← arrow, a tab) takes that step off again.
+// - Otherwise (from a tab to the tab on its left, say) the app's own step is put back with the screen blank for an
+//   instant: the picture is the app's plain background, never a copy of the screen being left.
+const backNav = { child: null, going: false, ignorePop: false };
+const blankThen = (fn) => {
+  document.documentElement.classList.add('nav-blank');
+  requestAnimationFrame(() => requestAnimationFrame(() => { fn(); document.documentElement.classList.remove('nav-blank'); }));
+};
+const guardStep = () => { try { history.pushState({ app: 1 }, ''); } catch { /* fine */ } };
+// Called as each screen is about to show (from render): the parent is still on screen at this point.
+function trackBackSteps(prevTab) {
+  if (backNav.going) return;
+  if (PARENT[state.tab] && PARENT[state.tab] === prevTab && backNav.child !== state.tab) {
+    try { history.pushState({ app: 1, child: state.tab }, ''); backNav.child = state.tab; } catch { /* fine */ }
+  } else if (backNav.child && state.tab !== backNav.child) {
+    backNav.child = null; backNav.ignorePop = true; history.back(); // (left another way: its step goes)
+  }
+}
 {
-  const blankThen = (fn) => {
-    document.documentElement.classList.add('nav-blank');
-    requestAnimationFrame(() => requestAnimationFrame(() => { fn(); document.documentElement.classList.remove('nav-blank'); }));
-  };
-  const guard = () => { try { history.pushState({ app: 1 }, ''); } catch { /* fine */ } };
-  if (!history.state?.app) blankThen(guard);
+  if (!history.state?.app) blankThen(guardStep);
   window.addEventListener('popstate', () => {
-    if (closeTopmost()) { blankThen(guard); return; }
+    if (backNav.ignorePop) { backNav.ignorePop = false; return; }
+    const wasChild = backNav.child; backNav.child = null;
+    if (closeTopmost()) { blankThen(guardStep); return; } // (something open on top closes; the screen stays)
+    if (wasChild) { backNav.going = true; goUp(); backNav.going = false; return; } // (its step was just used: the parent, pictured)
     if (!(PARENT[state.tab] || TAB_ORDER.indexOf(state.tab) > 0)) { history.back(); return; } // (the Bible: out of the app)
-    blankThen(() => { guard(); goUp(); });
+    blankThen(() => { guardStep(); backNav.going = true; goUp(); backNav.going = false; });
   });
 }
 function slideBack() { history.back(); } // (the same as the phone's back: up a step, or out of the app)
@@ -6593,7 +6611,9 @@ function nextTab() {
     if (side === 'right' && dx < 0) nextTab();
   }, { passive: true });
 }
+let lastTab = null;
 async function render() {
+  trackBackSteps(lastTab); lastTab = state.tab;
   saveScreen();
   if (state.tab !== 'read') setBars(true);
   document.body.classList.toggle('book-mode', state.tab === 'book'); // the book reader is full screen
