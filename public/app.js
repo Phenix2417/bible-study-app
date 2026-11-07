@@ -4077,6 +4077,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (n === at) return;
     if (zoom > 1) { const prev = sheets[at - 1]; zoom = 1; prev.classList.remove('zoomed'); fit(prev); prev.scrollLeft = prev.scrollTop = 0; pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); }
     at = n; count.textContent = `${n} / ${doc.numPages}`; onPage?.(n);
+    // A new page hides the bars and buttons (a tap in the middle shows them again).
+    const box = body.closest('.file-preview') || body;
+    if (!box.classList.contains('chrome-hidden')) { box.classList.add('chrome-hidden'); fitAll(); pages.scrollLeft = (n - 1) * pages.clientWidth; }
     if (enlarged) enlargeHere(arriveAt); else showSize();
     arriveAt = 'start';
   };
