@@ -3893,13 +3893,13 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
     const slot = h('div', { class: 'fp-page', dataset: { n: String(n) }, style: `aspect-ratio:${base.width}/${base.height}` });
     slots.push(slot); pages.append(slot);
   }
-  const drawn = new Set();
+  const drawn = new Map(); // page -> the width it was drawn for
   const draw = async (slot) => {
-    const n = Number(slot.dataset.n);
-    if (drawn.has(n)) return; drawn.add(n);
+    const n = Number(slot.dataset.n), want = Math.min(4096, Math.round(slot.clientWidth * Math.min(devicePixelRatio || 1, 2.5)));
+    if (drawn.get(n) >= want * 0.9) return; drawn.set(n, want);
     const p = await doc.getPage(n), vp1 = p.getViewport({ scale: 1 });
     slot.style.aspectRatio = `${vp1.width}/${vp1.height}`;
-    const scale = (slot.clientWidth * Math.min(devicePixelRatio || 1, 2.5)) / vp1.width, vp = p.getViewport({ scale });
+    const scale = want / vp1.width, vp = p.getViewport({ scale });
     const canvas = h('canvas', { width: Math.floor(vp.width), height: Math.floor(vp.height) });
     await p.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
     slot.replaceChildren(canvas);
@@ -3917,6 +3917,40 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null) {
     shown = n; count.textContent = `${n} / ${doc.numPages}`; onPage?.(n);
   };
   pages.addEventListener('scroll', where, { passive: true });
+
+  // Zoom (the pages only — not the title bar): pinch with two fingers, or double-tap a spot (again to go back).
+  // The spot under the fingers stays put; when the pinch ends, the pages in view are drawn again, sharp at the new size.
+  let zoom = 1;
+  const setZoom = (z, cx, cy) => {
+    const old = zoom; zoom = Math.max(1, Math.min(5, z));
+    if (zoom === old) return;
+    const r = pages.getBoundingClientRect(), ox = cx - r.left, oy = cy - r.top;
+    const px = pages.scrollLeft + ox, py = pages.scrollTop + oy;
+    pages.style.setProperty('--zoom', String(zoom));
+    pages.classList.toggle('zoomed', zoom > 1);
+    pages.scrollLeft = px * (zoom / old) - ox; pages.scrollTop = py * (zoom / old) - oy;
+  };
+  const sharpen = () => { for (const sl of slots) { const b = sl.getBoundingClientRect(), r = pages.getBoundingClientRect(); if (b.bottom > r.top - 200 && b.top < r.bottom + 200) draw(sl).catch(() => {}); } };
+  let pinch = null, lastTap = 0;
+  const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
+  pages.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) { pinch = { d: dist(e.touches), z: zoom }; e.preventDefault(); return; }
+    if (e.touches.length === 1) {
+      const now = Date.now(), t = e.touches[0];
+      if (now - lastTap < 300) { e.preventDefault(); setZoom(zoom > 1 ? 1 : 2.5, t.clientX, t.clientY); lastTap = 0; setTimeout(sharpen, 50); }
+      else lastTap = now;
+    }
+  }, { passive: false });
+  pages.addEventListener('touchmove', (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    const [cx, cy] = mid(e.touches);
+    setZoom(pinch.z * dist(e.touches) / pinch.d, cx, cy);
+  }, { passive: false });
+  pages.addEventListener('touchend', (e) => { if (pinch && e.touches.length < 2) { pinch = null; sharpen(); } });
+  // With a mouse or trackpad: Ctrl + wheel (a trackpad pinch) zooms the same way.
+  pages.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); clearTimeout(pages.sharpenTimer); pages.sharpenTimer = setTimeout(sharpen, 200); }, { passive: false });
   requestAnimationFrame(() => { if (start > 1) slots[Math.min(start, slots.length) - 1]?.scrollIntoView({ block: 'start' }); shown = start; count.textContent = `${Math.min(start, slots.length)} / ${doc.numPages}`; });
 }
 // A PDF's pages as printed, full screen, from a given page. menu: a button for the top bar; onClose: when it's closed.
