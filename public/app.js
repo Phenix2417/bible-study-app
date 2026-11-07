@@ -4087,15 +4087,14 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const updateHint = () => {
     const sheet = sheets[at - 1];
     if (!sheet || zoom <= 1) { nextHint.hidden = true; return; }
-    const cols = sheet.dataset.cols === '1';
     const { parts } = partsOf(sheet);
     const x = sheet.scrollLeft, y = sheet.scrollTop;
     const here = parts.reduce((b, p, i) => (Math.hypot(p[0] - x, p[1] - y) < Math.hypot(parts[b][0] - x, parts[b][1] - y) ? i : b), 0);
     const next = parts[here + 1];
-    // It stays at the edge you tap or swipe towards (the right, or the bottom for a page in columns), and points the way
+    // It stays at the right edge (where to tap or swipe for the next part), and points the way
     // the view will go next: from the bottom of a column up to the top of the next, say; to the right for the next page.
     const angle = next ? (Math.atan2(next[1] - y, next[0] - x) * 180) / Math.PI : 0;
-    nextHint.dataset.edge = cols ? 'bottom' : 'right';
+    nextHint.dataset.edge = 'right'; // (where to tap for it)
     if (!nextHint.firstChild) nextHint.append(svg(ICONS.chevronRight));
     nextHint.firstChild.style.transform = `rotate(${Math.round(angle)}deg)`;
     nextHint.hidden = !next && at >= doc.numPages; // (the end of the book: nothing further)
@@ -4288,24 +4287,14 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   };
   pages.addEventListener('scroll', () => { if (sel && pageAt() !== sel.n) clearSel(); }, { passive: true });
   cleanups.push(clearSel);
-  // Enlarged, a tap across the page's reading direction just moves the view that way — to the other side at the same
-  // height, or a band up or down on the same side — and stops at the page's edge; only from the page's first part
-  // (going back) or its last (going on) does it change the page, as any tap there does.
-  const nudge = (axis, dir) => {
+  // Enlarged, a tap at the top or bottom only moves the view a band up or down, in the same column (or side):
+  // it stops at the page's top and bottom, and never changes the column or the page (the left and right taps do).
+  const nudgeY = (dir) => {
     const sheet = sheets[at - 1];
-    const { xs, ys, parts } = partsOf(sheet);
-    let x = sheet.scrollLeft, y = sheet.scrollTop;
-    // (Across: to the next column's stop, or the other side; down: a band.)
-    if (axis === 'x') x = xs[Math.max(0, Math.min(xs.length - 1, nearest(xs, x) + dir))];
-    else y = ys[Math.max(0, Math.min(ys.length - 1, nearest(ys, y) + dir))];
-    if (Math.abs(x - sheet.scrollLeft) < 2 && Math.abs(y - sheet.scrollTop) < 2) {
-      // At the edge already. From the page's first part back, or its last forward, the page changes.
-      const isAt = (p) => Math.abs(sheet.scrollLeft - p[0]) < 4 && Math.abs(sheet.scrollTop - p[1]) < 4;
-      const atFirst = isAt(parts[0]), atLast = isAt(parts.at(-1));
-      if ((dir < 0 && atFirst) || (dir > 0 && atLast)) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); }
-      return;
-    }
-    markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], [x, y]);
+    const { ys } = partsOf(sheet);
+    const x = sheet.scrollLeft, y = ys[Math.max(0, Math.min(ys.length - 1, nearest(ys, sheet.scrollTop) + dir))];
+    if (Math.abs(y - sheet.scrollTop) < 2) return;
+    markSeen(sheet, [x, sheet.scrollTop], [x, y]);
     sheet.scrollTo({ left: x, top: y, behavior: 'smooth' });
   };
   // Where a tap is: near a side (it moves across), else near the top or bottom (it moves down or up), else neither.
@@ -4314,11 +4303,10 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const r = pages.getBoundingClientRect(), zone = Math.min(r.height * 0.18, 120);
     const v = side ? 0 : y > r.bottom - zone ? 1 : y < r.top + zone ? -1 : 0;
     if (zoom <= 1) return side ? () => turn(side) : null; // full view: left and right turn the page; top and bottom do nothing
-    // Enlarged: taps along the page's reading direction go through its parts in order (and on to the next page);
-    // taps across it only move the view that way. A page in small columns reads down; others across.
-    const down = sheets[at - 1]?.dataset.cols === '1';
-    if (side) return () => (down && side > 0 ? nudge('x', side) : step(side)); // (the left always goes back a part, or a page)
-    if (v) return () => (down ? step(v) : nudge('y', v));
+    // Enlarged: the right goes on through the page's parts in reading order (down each column first, for a page in
+    // columns) and on to the next page; the left goes back the same way. The top and bottom only move up or down.
+    if (side) return () => step(side);
+    if (v) return () => nudgeY(v);
     return null;
   };
   let settle = null;
@@ -4368,9 +4356,8 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
       const dx = t.clientX - down.x, dy = t.clientY - down.y;
       if (Math.hypot(dx, dy) > 40 && Date.now() - down.time < 800) {
         down = null; clearTimeout(tapTimer);
-        const cols = sheets[at - 1]?.dataset.cols === '1';
-        if (Math.abs(dx) > Math.abs(dy)) { const side = dx < 0 ? 1 : -1; cols && side > 0 ? nudge('x', side) : step(side); }
-        else { const v = dy < 0 ? 1 : -1; cols ? step(v) : nudge('y', v); }
+        if (Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
+        else nudgeY(dy < 0 ? 1 : -1);
         return;
       }
     }
@@ -4410,8 +4397,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const onKey = (e) => {
     const d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
     const v = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-    const down = sheets[at - 1]?.dataset.cols === '1';
-    if (d) (zoom > 1 ? (down && d > 0 ? nudge('x', d) : step(d)) : turn(d)); else if (v && zoom > 1) { e.preventDefault(); down ? step(v) : nudge('y', v); }
+    if (d) (zoom > 1 ? step(d) : turn(d)); else if (v && zoom > 1) { e.preventDefault(); nudgeY(v); }
   };
   document.addEventListener('keydown', onKey); cleanups.push(() => document.removeEventListener('keydown', onKey));
   // Zoomed in, moving around the page: the newly shown part is drawn sharp once it settles.
