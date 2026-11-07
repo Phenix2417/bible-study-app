@@ -5304,9 +5304,11 @@ async function renderBookReader() {
   const sizePanel = h('div', { class: 'b-size-panel', role: 'group', 'aria-label': 'Text size', hidden: true }, textSizeControl());
   const sizeBtn = barBtn('Text size', ICONS.sliders, () => { sizePanel.hidden = !sizePanel.hidden; sizeBtn.setAttribute('aria-expanded', String(!sizePanel.hidden)); });
   sizeBtn.setAttribute('aria-expanded', 'false');
+  // (The same title bar as a PDF's or a file's: back, the book's title, its options.)
+  const titleEl = h('span', { class: 'bar-title lib-title' }, b.title);
   const topBar = h('header', { class: 'b-topbar' },
-    barBtn('Back to shelf', ICONS.back, toLibrary), h('span', { class: 'spacer' }),
-    barBtn('Book options', ICONS.more, () => bookOptions(b, { onSaved: () => { runEl.textContent = runEl.textContent.replace(/^[^·]*/, b.title + ' '); }, onDeleted: toLibrary })));
+    barBtn('Back to shelf', ICONS.back, toLibrary), titleEl,
+    barBtn('Book options', ICONS.more, () => bookOptions(b, { onSaved: () => { titleEl.textContent = b.title; runEl.textContent = runEl.textContent.replace(/^[^·]*/, b.title + ' '); }, onDeleted: toLibrary })));
   const toolbar = h('nav', { class: 'b-toolbar', 'aria-label': 'Book' }, barBtn('Contents', ICONS.contents, () => showContents()),
     barBtn('Notes', ICONS.notes, () => showBookNotes()), sizeBtn,
 );

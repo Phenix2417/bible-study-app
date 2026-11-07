@@ -926,7 +926,17 @@ span.verse-card-text { display: block; }
 .chat-book-author { font-size: 13px; opacity: .85; }
 /* A chat file, full screen (preview before saving). */
 .file-preview { position: fixed; inset: 0; z-index: 26; /* (under menus, sheets and messages, which open over it) */ display: flex; flex-direction: column; background: var(--bg); color: var(--on-bg); }
-.fp-top { touch-action: none; /* no zooming the title bar */ display: flex; align-items: center; gap: 6px; padding: calc(6px + env(safe-area-inset-top)) 8px 6px; border-bottom: 1px solid var(--divider); }
+/* One title bar for every kind of book and file (EPUB, text, PDF, a file from chat): the reader's — soft background,
+   light shadow, large plain buttons — with the title in the middle. */
+.fp-top { touch-action: none; /* no zooming the title bar */ position: relative; z-index: 2; display: flex; align-items: center; gap: 6px;
+  padding: calc(6px + env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) 6px max(10px, env(safe-area-inset-left, 0px));
+  background: var(--surface-2); box-shadow: 0 0 10px rgba(0,0,0,.12); }
+.fp-top .icon-btn { width: 48px; height: 48px; border-radius: 24px; display: grid; place-items: center; padding: 0; background: none; color: var(--on-bg); flex: none; }
+.fp-top .icon-btn svg { width: 26px; height: 26px; }
+.fp-top .icon-btn[aria-expanded="true"] { background: var(--pill); }
+.bar-title, .fp-top .fp-title { font-size: 16px; font-weight: 600; color: var(--on-bg); }
+.bar-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+.fp-top .fp-heading { text-align: center; }
 .fp-heading { flex: 1; min-width: 0; }
 .fp-expiry { font-size: 12px; color: var(--muted); }
 .fp-title { min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
