@@ -4290,6 +4290,19 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     }
     return out;
   };
+  // Boxes on lines one above the other meet halfway between the lines rather than overlap (an overlap shows darker).
+  const unoverlap = (boxes) => {
+    const bs = [...boxes].sort((p, q) => p.y - q.y);
+    for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) {
+      const a = bs[i], b = bs[j];
+      if (b.y - a.y < Math.min(a.h, b.h) * 0.5) continue; // (the same line)
+      if (b.y >= a.y + a.h) continue; // (no overlap)
+      if (b.x >= a.x + a.w || a.x >= b.x + b.w) continue; // (side by side)
+      const mid = (a.y + a.h + b.y) / 2;
+      b.h -= mid - b.y; b.y = mid; a.h = mid - a.y;
+    }
+    return boxes;
+  };
   const cjkChar = /[぀-ヿ㐀-鿿豈-﫿]/;
   const quoteOf = (words, a, b) => words.slice(a, b + 1).reduce((t, wd, i) => (i && !(cjkChar.test(wd.text) && cjkChar.test(t.slice(-1))) ? `${t} ${wd.text}` : t + wd.text), '');
   // A word's box on the page element (percentages, so it follows zoom and trim).
@@ -4326,13 +4339,14 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     for (const note of [...notes].sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0))) {
       for (let i = note.start.verse; i <= note.end.verse && i < words.length; i++) owner.set(i, note);
     }
-    const idx = [...owner.keys()].sort((x, y) => x - y);
+    const idx = [...owner.keys()].sort((x, y) => x - y), boxes = [];
     for (let k = 0; k < idx.length;) {
       const note = owner.get(idx[k]); let e = k;
       while (e + 1 < idx.length && idx[e + 1] === idx[e] + 1 && owner.get(idx[e + 1]) === note) e++;
-      for (const box of lineBoxes(words, idx[k], idx[e])) pg.append(h('div', { class: 'pdf-mark', dataset: { c: note.color, note: note.id }, style: boxStyle(sheet, box) }));
+      for (const box of lineBoxes(words, idx[k], idx[e])) boxes.push({ ...box, note });
       k = e + 1;
     }
+    for (const box of unoverlap(boxes)) pg.append(h('div', { class: 'pdf-mark', dataset: { c: box.note.color, note: box.note.id }, style: boxStyle(sheet, box) }));
     // A highlight with a note: the same pencil as in the Bible, just after its last word (a tap on it opens the note).
     const [cl, ct, cr, cb] = cropOf(sheet);
     for (const note of new Set(owner.values())) {
@@ -4392,7 +4406,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const pg = sheet.firstChild;
     pg.querySelectorAll('.pdf-sel').forEach((el) => el.remove());
     const a = Math.min(sel.a, sel.b), b = Math.max(sel.a, sel.b);
-    for (const box of lineBoxes(words, a, b)) pg.append(h('div', { class: 'pdf-sel', style: boxStyle(sheet, box) }));
+    for (const box of unoverlap(lineBoxes(words, a, b))) pg.append(h('div', { class: 'pdf-sel', style: boxStyle(sheet, box) }));
     const [cl, ct, cr, cb] = cropOf(sheet);
     for (const [role, i] of [['start', a], ['end', b]]) {
       const box = lineBoxes(words, i, i)[0], el = handleFor(role);
