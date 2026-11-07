@@ -497,9 +497,13 @@ function swatchRow(selected, onPick) {
 }
 
 // "Today, 2:41 PM", "Nov 6, 2:41 PM" this year, "Nov 6, 2025" before; "Edited …" once changed after it was made.
+// When a note was made (or last edited, if that was later): the time it shows.
+const noteEdited = (n) => !!(n.updatedAt && n.createdAt && n.updatedAt - n.createdAt > 60000);
+const noteStamp = (n) => (noteEdited(n) ? n.updatedAt : n.createdAt) || n.updatedAt || 0;
+const newestFirst = (x, y) => (y.createdAt || y.updatedAt || 0) - (x.createdAt || x.updatedAt || 0); // (most recently made first)
 function noteTime(n) {
-  const edited = n.updatedAt && n.createdAt && n.updatedAt - n.createdAt > 60000;
-  const t = new Date((edited ? n.updatedAt : n.createdAt) || n.updatedAt || Date.now()), now = new Date();
+  const edited = noteEdited(n);
+  const t = new Date(noteStamp(n) || Date.now()), now = new Date();
   const today = t.toDateString() === now.toDateString();
   const opts = today ? { hour: 'numeric', minute: '2-digit' }
     : t.getFullYear() === now.getFullYear() ? { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
@@ -3375,14 +3379,13 @@ function goTo(pos, verse, select) {
 }
 
 /* ---------------- Notes (from the Bible's ⋯) ---------------- */
-// The Bible's highlights and notes, as a page like a book's notes: mine in Bible order (or friends' shared with me,
-// newest first). A tap opens one in the reader; the pencil edits it, the cross deletes it.
+// The Bible's highlights and notes, as a page like a book's notes: mine (or friends' shared with me), newest first.
+// A tap opens one in the reader; slide one left to edit or delete it.
 async function bibleNotesPage() {
   const list = h('div', { class: 'b-notes-cards' });
   const banner = h('div');
   const sub = h('span');
   const seg = h('div', { class: 'segmented notes-seg', role: 'group', 'aria-label': 'Whose notes' });
-  const order = (n) => { const i = (state.books || []).findIndex((b) => b.id === n.book); return i < 0 ? 999 : i; };
   let close = () => {};
   const draw = (failed) => {
     const mine = state.notesTab !== 'friends';
@@ -3390,8 +3393,7 @@ async function bibleNotesPage() {
       h('button', { 'aria-pressed': String(mine), onclick: () => { state.notesTab = 'mine'; saveScreen(); show(); } }, 'Mine'),
       h('button', { 'aria-pressed': String(!mine), onclick: () => { state.notesTab = 'friends'; saveScreen(); show(); } }, "Friends'"));
     banner.replaceChildren(failed ? h('p', { class: 'error' }, "Couldn't refresh. Showing saved notes.") : '');
-    const notes = mine ? Object.values(state.mine.notes).sort((x, y) => order(x) - order(y) || x.chapter - y.chapter
-      || x.start.verse - y.start.verse || x.start.word - y.start.word) : state.friendsFeed || [];
+    const notes = (mine ? Object.values(state.mine.notes) : (state.friendsFeed || []).slice()).sort(newestFirst);
     const whose = tr(mine ? 'My notes' : "Friends' notes");
     sub.textContent = notes.length ? `${whose} · ${notes.length}${LANG === 'zh' ? ' 条' : ''}` : whose;
     list.replaceChildren(...(notes.length ? notes.map((n) => {
@@ -6000,19 +6002,21 @@ function openShelfBookAt(bookId, at) {
   lib.openAt = { book: b.id, ...at };
   openLibraryBook(b, { asEbook: true });
 }
-// Every shelf book's highlights and notes, book by book in reading order; slide one left to edit or delete it.
+// Every shelf book's highlights and notes, newest first; slide one left to edit or delete it.
 // (only: one book's, from its options on the shelf.)
 async function shelfNotesPage(only = null) {
   const books = only ? [only] : lib.books || (lib.books = (await api('GET', '/api/library')).books);
   await Promise.all(books.map(async (b) => {
     try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
   }));
-  const groups = books.map((b) => [b, (lib.notes.get(b.id) || []).slice()
-    .sort((x, y) => x.chapter - y.chapter || x.start.verse - y.start.verse || x.start.word - y.start.word)]).filter(([, ns]) => ns.length);
-  const count = groups.reduce((t, [, ns]) => t + ns.length, 0);
+  // Newest first, across the books; a book's name above its notes (again whenever the list comes back to it).
+  const all = books.flatMap((b) => (lib.notes.get(b.id) || []).map((n) => [b, n])).sort(([, x], [, y]) => newestFirst(x, y));
+  const groups = [];
+  for (const [b, n] of all) { if (groups.at(-1)?.[0] === b) groups.at(-1)[1].push(n); else groups.push([b, [n]]); }
+  const count = all.length;
   // An ebook's notes are titled by its chapters' own names, as in the reader (opened once and kept).
   const opened = new Map();
-  await Promise.all(groups.filter(([b]) => b.format !== 'pdf').map(async ([b]) => { try { opened.set(b.id, await openShelfBook(b)); } catch { /* "Chapter n" then */ } }));
+  await Promise.all([...new Set(groups.map(([b]) => b))].filter((b) => b.format !== 'pdf').map(async (b) => { try { opened.set(b.id, await openShelfBook(b)); } catch { /* "Chapter n" then */ } }));
   const placeOf = (b, n) => (b.format === 'pdf' ? pageLabel(n.page || n.chapter + 1) : opened.get(b.id)?.chapterTitle(n.chapter) || chapterLabel(n.chapter));
   const where = only ? only.title : tr('Shelf');
   const sub = h('span', {}, count ? (only && LANG !== 'zh' ? `${count} in ${where}` : `${where} · ${count}${LANG === 'zh' ? ' 条' : ''}`) : where);
@@ -6158,9 +6162,9 @@ const refreshBookmarkButtons = () => bookmarkButtons.forEach((b) => b.isConnecte
 function bookmarkItems(place, list) {
   return [{ id: 'bookmarks', label: 'Bookmarks', icon: ICONS.bookmarks, action: list }];
 }
-// A reader's bookmarks as a full page, in order; a tap goes there; slide one to the left for its trash can.
+// A reader's bookmarks as a full page, newest first; a tap goes there; slide one to the left for its trash can.
 function bookmarksPage(sub, which, go, { withTitle = false } = {}) {
-  const marks = (bookmarks.list || []).filter(which).sort((x, y) => x.book === y.book ? x.chapter - y.chapter || (x.verse || 0) - (y.verse || 0) : 0);
+  const marks = (bookmarks.list || []).filter(which).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)); // newest first
   readerPage('Bookmarks', sub, (close) => h('div', { class: 'toc-list' }, ...(marks.length ? marks.map((b) => {
     const trash = h('button', { class: 'row-trash', type: 'button', 'aria-label': 'Remove bookmark', title: 'Remove bookmark', onclick: () => {
       bookmarks.list = bookmarks.list.filter((x) => x !== b); saveBookmarks(); row.remove();
@@ -6345,10 +6349,9 @@ function bookContentsPage(book, title, chapter, go) {
     style: `padding-left:${16 + Math.min(t.depth || 0, 4) * 18}px`, onclick: () => { close(); go(t); } }, t.label))),
   (page) => page.querySelector('.current')?.scrollIntoView({ block: 'center' }));
 }
-// A shelf book's highlights and notes, in reading order. place(note): where it is (a chapter, a page); go(note): open it there.
+// A shelf book's highlights and notes, newest first. place(note): where it is (a chapter, a page); go(note): open it there.
 function bookNotesPage(b, place, go) {
-  const notes = (lib.notes.get(b.id) || []).slice()
-    .sort((x, y) => x.chapter - y.chapter || x.start.verse - y.start.verse || x.start.word - y.start.word);
+  const notes = (lib.notes.get(b.id) || []).slice().sort(newestFirst);
   readerPage('Notes', notes.length ? (LANG === 'zh' ? `${b.title} · ${notes.length} 条` : `${notes.length} in ${b.title}`) : b.title,
     (close) => h('div', { class: 'toc-list b-notes-list' }, ...(notes.length
       ? notes.map((n) => slidingNoteCard(n, { title: place(n), onClick: () => { close(); go(n); },
