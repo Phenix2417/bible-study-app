@@ -285,9 +285,14 @@ const FALLBACK_VERSIONS = [
 const VERSION_YEARS = { ESV: 2001, NIV: 1978, NASB: 1971, NKJV: 1982, CSB: 2017, NLT: 1996, NRSV: 1989, RSV: 1952, KJV: 1611, AMP: 1965, MSG: 2002,
   和合本: 1919, 新译本: 1992, 当代译本: 1979, 思高本: 1968 };
 const versionYear = (v) => v?.year || (v?.mine ? VERSION_YEARS[v.short] : null) || null;
-async function loadVersions() {
+let versionsAsked = 0, versionsLatest = null;
+function loadVersions() { return (versionsLatest = fetchVersions(++versionsAsked)); }
+async function fetchVersions(asked) {
   try {
-    state.versions = (await api('GET', '/api/versions')).versions; store.set('versions', state.versions);
+    // (Only the latest answer counts: an older one, asked for before a Bible was added, would undo choosing it.)
+    const { versions } = await api('GET', '/api/versions');
+    if (asked !== versionsAsked) return versionsLatest;
+    state.versions = versions; store.set('versions', state.versions);
     // The version being read is remembered on the phone, not per account: one this account doesn't have (another
     // account's own Bible, or one deleted) falls back to the World English Bible.
     const has = (id) => state.versions.some((v) => v.id === id);
@@ -3162,7 +3167,6 @@ const KNOWN_CHINESE = [[/和合|\bCUV\b/i, '和合本', '和合本'], [/新译�
 // (Or a function that puts it there, e.g. for a book sent in chat.)
 // onAdded: what to do once the Bible is added (e.g. open the shelf book in the Bible reader).
 async function checkBibleEpub(bufPromise, fileName, file = null, repair = null, onAdded = null) {
-  const startTab = state.tab; // (asked to open it: it opens once added, unless you've gone to another screen by then)
   const status = h('p', { class: 'confirm-text' }, 'Reading your Bible…');
   const body = h('div', {}, status);
   const close = openSheet(() => [h('h2', {}, 'Add a Bible'), body], { label: 'Check Bible' });
@@ -3294,7 +3298,7 @@ async function checkBibleEpub(bufPromise, fileName, file = null, repair = null, 
           }
           // The Bibles being read stay as they were: the new ones are in the list of versions (or a tap on the note
           // above opens them).
-          if (!repair && (stillOpen || (state.tab === startTab && !document.querySelector('.file-preview')))) onAdded?.(added);
+          if (!repair) onAdded?.(added); // (asked for by Open as Bible: the new Bibles open)
         } catch (err) {
           // Don't leave half-saved versions behind (a repair keeps its version: try again).
           for (const v of added) await api('DELETE', `/api/my-versions/${v.id}`).catch(() => {});
