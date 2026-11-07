@@ -3808,8 +3808,12 @@ async function previewChatFile(f) {
   const where = h('button', { class: 'text-btn fp-where', type: 'button', onclick: () => contents() });
   const prev = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Previous', title: 'Previous', onclick: () => show(at - 1) }, svg(ICONS.back));
   const next = h('button', { class: 'icon-btn fp-next', type: 'button', 'aria-label': 'Next', title: 'Next', onclick: () => show(at + 1) }, svg(ICONS.back));
-  let at = 0;
+  let at = 0, shown = false;
+  const chromeBox = () => body.closest('.file-preview') || body;
   async function show(i, anchor = '') {
+    // Turning to another part hides the title bar and the bar below (a tap in the middle brings them back).
+    if (shown) chromeBox().classList.add('chrome-hidden');
+    shown = true;
     at = Math.max(0, Math.min(book.chapters.length - 1, i));
     try { page.replaceChildren(await book.render(at)); } catch { page.replaceChildren(h('p', { class: 'error' }, "Couldn't show this part of the book.")); }
     const target = anchor && page.querySelector(`#${CSS.escape(ANCHOR_PREFIX + anchor)}`);
@@ -3832,6 +3836,16 @@ async function previewChatFile(f) {
   });
   body.replaceChildren(scroller);
   foot.replaceChildren(prev, where, next); foot.hidden = false;
+  // As in the readers: swipe, or tap near a side, to turn; a tap in the middle shows or hides the bars.
+  enableChapterSwipe(scroller, page, (dir) => {
+    const to = at + dir;
+    if (to < 0 || to >= book.chapters.length) { toast(dir > 0 ? 'This is the end of the book.' : 'This is the beginning of the book.'); return; }
+    show(to);
+  });
+  scroller.addEventListener('click', (e) => {
+    if (e.target.closest('a, button, input, img, .bk-link') || sideOfTap(scroller, e.clientX)) return;
+    chromeBox().classList.toggle('chrome-hidden');
+  });
   await show(0);
 }
 const chapterLabel = (i) => (LANG === 'zh' ? `第 ${i + 1} 章` : `Chapter ${i + 1}`);
