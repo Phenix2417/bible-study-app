@@ -4139,17 +4139,19 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // Make the page shown enlarged, at its first part ('start': top left) or its last ('end': bottom right).
   // where: 'start' (its first part), 'end' (its last), or 'same' — from one size to another, the part at the new size
   // nearest to what was in the middle of the view (from the whole page: the first part).
+  // (where can also be a spot on the page as shares of it, [x, y]: the part with that spot nearest its middle.)
   const enlargeHere = (where = 'start') => {
     const sheet = sheets[at - 1];
     if (!sheet) return;
-    const keep = where === 'same' && sheet.classList.contains('zoomed');
-    const fx = (sheet.scrollLeft + sheet.clientWidth / 2) / sheet.scrollWidth, fy = (sheet.scrollTop + sheet.clientHeight / 2) / sheet.scrollHeight;
+    const keep = Array.isArray(where) || (where === 'same' && sheet.classList.contains('zoomed'));
+    let fx = (sheet.scrollLeft + sheet.clientWidth / 2) / sheet.scrollWidth, fy = (sheet.scrollTop + sheet.clientHeight / 2) / sheet.scrollHeight;
     zoom = enlargeZoom(sheet); fit(sheet); sheet.classList.add('zoomed');
     pages.querySelectorAll('.fp-detail').forEach((c) => c.remove());
     requestAnimationFrame(() => {
       const { parts } = partsOf(sheet);
       let p = where === 'end' ? parts.at(-1) : parts[0];
       if (keep) {
+        if (Array.isArray(where)) { const pg = sheet.firstChild; fx = (pg.offsetLeft + where[0] * pg.offsetWidth) / sheet.scrollWidth; fy = (pg.offsetTop + where[1] * pg.offsetHeight) / sheet.scrollHeight; }
         const tx = fx * sheet.scrollWidth - sheet.clientWidth / 2, ty = fy * sheet.scrollHeight - sheet.clientHeight / 2;
         p = parts.reduce((b, q) => (Math.hypot(q[0] - tx, q[1] - ty) < Math.hypot(b[0] - tx, b[1] - ty) ? q : b), parts[0]);
       }
@@ -4490,7 +4492,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // A double tap right at an edge (a narrow strip, so zooming has the rest) turns the page; anywhere else it zooms.
   const edgeOf = (x) => { const r = pages.getBoundingClientRect(), strip = Math.max(28, r.width * 0.08); return x < r.left + strip ? -1 : x > r.right - strip ? 1 : 0; };
   const doubleTap = (x, y) => { const side = edgeOf(x); if (side) { clearSel(); turn(side); } else zoomAt(x, y); };
-  // A double tap goes through the sizes: the whole page → 2× (its first part) → 2.5× (the part nearest the one in view) → the whole page.
+  // A double tap goes through the sizes: the whole page → 2× (the part where it was tapped) → 2.5× (the part nearest the one in view) → the whole page.
   const zoomAt = (cx, cy) => {
     clearSel();
     clearTimeout(choosingTimer); choosing = false;
@@ -4499,8 +4501,11 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     // (A double tap hides the bars and buttons, as any tap on the page but a single one in the middle does.)
     hideBarsToMove();
     if (zoom > 1 && enlargeBy === 'wider') { shrinkHere(); flashZoom(); return; }
+    // From the whole page: the part with the spot tapped; from 2×: the part at 2.5× nearest the one in view.
+    const pr = sheet.firstChild.getBoundingClientRect();
+    const spot = zoom > 1 ? 'same' : [Math.min(1, Math.max(0, (cx - pr.left) / pr.width)), Math.min(1, Math.max(0, (cy - pr.top) / pr.height))];
     enlarged = true; enlargeBy = zoom > 1 ? 'wider' : 'double';
-    enlargeHere('same'); flashZoom(); // (the same parts as the size button: from the whole page, the first)
+    enlargeHere(spot); flashZoom();
   };
   pages.addEventListener('scroll', () => { if (sel && pageAt() !== sel.n) clearSel(); }, { passive: true });
   cleanups.push(clearSel);
