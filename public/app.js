@@ -540,21 +540,24 @@ const deleteNoteBtn = (onclick, label = 'Delete') => h('button', { class: 'icon-
 const editNoteBtn = (onclick) => h('button', { class: 'icon-btn edit-note', type: 'button', 'aria-label': 'Edit note', title: 'Edit note',
   onclick: (e) => { e.stopPropagation(); onclick(); } }, svg(ICONS.pencil));
 // menu: a ⋯ button with these items (e.g. Share to chat, Edit, Delete).
-function noteCard(n, { onClick, friend, onEdit, onDelete, title, menu } = {}) {
+// over: a line above (a shelf note's book); under: one below the title (the section of the chapter).
+function noteCard(n, { onClick, friend, onEdit, onDelete, title, menu, over, under } = {}) {
   return h('div', { class: 'card' + (onClick ? ' clickable' : ''), onclick: onClick, tabindex: onClick ? 0 : null,
     onkeydown: onClick ? (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onClick(); } : null },
+  over ? h('div', { class: 'note-over' }, over) : null,
   h('div', { class: 'card-head' }, h('span', { class: 'note-title' }, title || noteRef(n), noteTime(n)), friend ? h('span', { class: 'who', title: '@' + n.author.username }, dn(n.author)) : null,
     onEdit || onDelete ? h('span', { class: 'note-actions' }, onEdit ? editNoteBtn(onEdit) : null, onDelete ? deleteNoteBtn(onDelete) : null) : null,
     menu ? h('span', { class: 'card-menu', onclick: (e) => e.stopPropagation(), onkeydown: (e) => e.stopPropagation() }, moreMenu(menu, { lang: false })) : null),
+  under ? h('div', { class: 'note-under' }, under) : null,
   noteQuote(n),
   n.body ? h('p', { class: 'note-body' }, noteBodyNodes(n.body)) : null);
 }
 // A note card in a list of notes: slide it to the left for its pencil and trash can (a tap closes them again).
-function slidingNoteCard(n, { onClick, onEdit, onDelete, title } = {}) {
+function slidingNoteCard(n, { onClick, onEdit, onDelete, title, over, under } = {}) {
   const behind = h('div', { class: 'row-actions' },
     h('button', { class: 'row-edit', type: 'button', 'aria-label': 'Edit note', title: 'Edit note', onclick: () => { row.classList.remove('open'); onEdit(); } }, svg(ICONS.pencil)),
     h('button', { class: 'row-trash', type: 'button', 'aria-label': 'Delete', title: 'Delete', onclick: () => { row.classList.remove('open'); onDelete(row); } }, svg(ICONS.trash)));
-  const card = noteCard(n, { title, onClick: () => { if (row.classList.contains('open')) { row.classList.remove('open'); return; } onClick(); } });
+  const card = noteCard(n, { title, over, under, onClick: () => { if (row.classList.contains('open')) { row.classList.remove('open'); return; } onClick(); } });
   card.classList.add('slide-front');
   const row = h('div', { class: 'note-row' }, behind, card);
   slideToReveal(row, card, 160);
@@ -6009,30 +6012,51 @@ async function shelfNotesPage(only = null) {
   await Promise.all(books.map(async (b) => {
     try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
   }));
-  // Newest first, across the books; a book's name above its notes (again whenever the list comes back to it).
   const all = books.flatMap((b) => (lib.notes.get(b.id) || []).map((n) => [b, n])).sort(([, x], [, y]) => newestFirst(x, y));
-  const groups = [];
-  for (const [b, n] of all) { if (groups.at(-1)?.[0] === b) groups.at(-1)[1].push(n); else groups.push([b, [n]]); }
-  const count = all.length;
-  // An ebook's notes are titled by its chapters' own names, as in the reader (opened once and kept).
-  const opened = new Map();
-  await Promise.all([...new Set(groups.map(([b]) => b))].filter((b) => b.format !== 'pdf').map(async (b) => { try { opened.set(b.id, await openShelfBook(b)); } catch { /* "Chapter n" then */ } }));
-  const placeOf = (b, n) => (b.format === 'pdf' ? pageLabel(n.page || n.chapter + 1) : opened.get(b.id)?.chapterTitle(n.chapter) || chapterLabel(n.chapter));
+  const opened = await openedShelfBooks(all.map(([b]) => b));
   const where = only ? only.title : tr('Shelf');
-  const sub = h('span', {}, count ? (only && LANG !== 'zh' ? `${count} in ${where}` : `${where} · ${count}${LANG === 'zh' ? ' 条' : ''}`) : where);
-  readerPage('Notes', sub, (close) => h('div', { class: 'toc-list b-notes-list' }, ...(count ? groups.flatMap(([b, ns]) => [
-    only ? null : h('div', { class: 'section-label notes-book' }, b.title),
-    ...ns.map((n) => slidingNoteCard(n, { title: placeOf(b, n),
+  const sub = h('span', {}, all.length ? (only && LANG !== 'zh' ? `${all.length} in ${where}` : `${where} · ${all.length}${LANG === 'zh' ? ' 条' : ''}`) : where);
+  readerPage('Notes', sub, (close) => h('div', { class: 'toc-list b-notes-list' }, ...(all.length ? all.map(([b, n]) => {
+    const place = shelfPlace(b, opened.get(b.id), n.chapter, n.page);
+    return slidingNoteCard(n, { title: place.main, over: only ? null : b.title, under: place.sub,
       onClick: () => { close(); openShelfBookAt(b.id, { chapter: n.chapter, block: b.format === 'pdf' ? 0 : n.start.verse }); },
       onEdit: () => { close(); noteEditor(n); },
-      onDelete: (row) => confirmDeleteNote(n, () => row.remove()) })),
-  ].filter(Boolean)) : [h('p', { class: 'empty-inline' }, only ? 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.'
+      onDelete: (row) => confirmDeleteNote(n, () => row.remove()) });
+  }) : [h('p', { class: 'empty-inline' }, only ? 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.'
     : 'No highlights or notes in your books yet. Hold a word to select text, then pick a colour or Note.')])));
 }
-// The shelf books' bookmarks (or one book's), each opening the book there.
-function shelfBookmarksPage(only = null) {
-  bookmarksPage(only ? only.title : tr('Shelf'), (x) => (x.kind === 'book' || x.kind === 'pdf') && (!only || x.book === only.id),
-    (x) => openShelfBookAt(x.book, { chapter: x.chapter, frac: x.frac || 0 }), { withTitle: !only });
+// The shelf books' bookmarks (or one book's), each with its book, chapter (or printed page), opening the book there.
+async function shelfBookmarksPage(only = null) {
+  const which = (x) => (x.kind === 'book' || x.kind === 'pdf') && (!only || x.book === only.id);
+  const books = lib.books || (lib.books = await api('GET', '/api/library').then((r) => r.books).catch(() => []));
+  const byId = new Map(books.map((b) => [b.id, b]));
+  const opened = await openedShelfBooks((bookmarks.list || []).filter(which).map((x) => byId.get(x.book)).filter(Boolean));
+  bookmarksPage(only ? only.title : tr('Shelf'), which, (x) => openShelfBookAt(x.book, { chapter: x.chapter, frac: x.frac || 0 }), {
+    describe: (x) => {
+      const b = byId.get(x.book);
+      const place = x.kind === 'pdf' ? { main: x.label } : b ? shelfPlace(b, opened.get(b.id), x.chapter) : { main: x.label };
+      return { over: only ? null : b?.title || x.title, ...place };
+    } });
+}
+// The ebooks among these (once each), opened for their contents: book id -> book.
+async function openedShelfBooks(list) {
+  const opened = new Map();
+  await Promise.all([...new Set(list)].filter((b) => b.format !== 'pdf').map(async (b) => { try { opened.set(b.id, await openShelfBook(b)); } catch { /* "Chapter n" then */ } }));
+  return opened;
+}
+// Where in a shelf book: a PDF's page as printed; an ebook's chapter (its number, when its name has none) and, below it,
+// the section within it, from the book's contents.
+function shelfPlace(b, book, chapter, printed = null) {
+  if (b.format === 'pdf') return { main: pageLabel(printed || chapter + 1) };
+  const toc = book?.toc || [];
+  let at = -1;
+  toc.forEach((t, k) => { if (t.chapter <= chapter) at = k; });
+  if (at < 0) return { main: book?.chapterTitle?.(chapter) || chapterLabel(chapter) };
+  let top = at;
+  while (top > 0 && toc[top].depth > 0) top--;
+  const number = toc.slice(0, top + 1).filter((t) => !t.depth).length;
+  const name = toc[top].label;
+  return { main: /\d/.test(name) ? name : `${chapterLabel(number - 1)} · ${name}`, sub: at !== top ? toc[at].label : null };
 }
 // An EPUB on the shelf, in the Bible reader: its translations side by side, if it's been added as a Bible. If not, it's
 // offered to be added (the app reads its books, chapters and verses and shows what it found first), and once added
@@ -6163,14 +6187,19 @@ function bookmarkItems(place, list) {
   return [{ id: 'bookmarks', label: 'Bookmarks', icon: ICONS.bookmarks, action: list }];
 }
 // A reader's bookmarks as a full page, newest first; a tap goes there; slide one to the left for its trash can.
-function bookmarksPage(sub, which, go, { withTitle = false } = {}) {
+// describe(bookmark): { over, main, sub } — its book above, where it is, and a section under it (the shelf's list).
+function bookmarksPage(sub, which, go, { describe = null } = {}) {
   const marks = (bookmarks.list || []).filter(which).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)); // newest first
   readerPage('Bookmarks', sub, (close) => h('div', { class: 'toc-list' }, ...(marks.length ? marks.map((b) => {
     const trash = h('button', { class: 'row-trash', type: 'button', 'aria-label': 'Remove bookmark', title: 'Remove bookmark', onclick: () => {
       bookmarks.list = bookmarks.list.filter((x) => x !== b); saveBookmarks(); row.remove();
     } }, svg(ICONS.trash));
     const front = h('button', { class: 'bookmark-go', type: 'button', onclick: () => { if (row.classList.contains('open')) { row.classList.remove('open'); return; } close(); go(b); } },
-      svg(ICONS.bookmark), h('span', { class: 'bookmark-label' }, withTitle && b.title ? `${b.title} · ${b.label}` : b.label),
+      svg(ICONS.bookmark), (() => {
+        const d = describe ? describe(b) : { main: b.label };
+        return h('span', { class: 'bookmark-label' }, d.over ? h('span', { class: 'bookmark-book' }, d.over) : null, h('span', {}, d.main),
+          d.sub ? h('span', { class: 'bookmark-sub' }, d.sub) : null);
+      })(),
       h('span', { class: 'bookmark-when' }, new Date(b.createdAt).toLocaleDateString(LANG === 'zh' ? 'zh-CN' : undefined)));
     const row = h('div', { class: 'bookmark-row' }, trash, front);
     slideToReveal(row, front);
