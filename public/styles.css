@@ -1090,6 +1090,7 @@ img { -webkit-user-drag: none; }
 .bookmark-row.open .row-trash, .bookmark-row.sliding .row-trash { visibility: visible; }
 
 /* The bookmark button in a reader's title bar: filled when this chapter or page is bookmarked. */
+.bm-btn, .bm-btn[aria-pressed], .title-bar .bm-btn[aria-pressed="true"] { background: none !important; box-shadow: none !important; } /* (just the outline of a bookmark) */
 .bm-btn[aria-pressed="true"] svg { fill: currentColor; }
 .bm-btn[aria-pressed="true"] { color: var(--primary); }
 .r-head .bm-btn { margin-left: auto; }
