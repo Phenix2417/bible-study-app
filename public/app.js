@@ -337,7 +337,7 @@ function ref(n) {
   if (n.lib) { // a note in one of the person's own books
     const t = lib.books?.find((x) => x.id === n.lib)?.title || lib.current?.title || 'Book';
     const bk = lib.books?.find((x) => x.id === n.lib) || (lib.current?.id === n.lib ? lib.current : null);
-    const ch = bk?.format === 'pdf' ? `${tr('Page')} ${n.chapter + 1}` : lib.opened.get(n.lib)?.chapterTitle(n.chapter);
+    const ch = bk?.format === 'pdf' ? pageLabel(n.chapter + 1) : lib.opened.get(n.lib)?.chapterTitle(n.chapter);
     return ch && ch !== t ? `${t} · ${ch}` : t;
   }
   const b = bookName(n.book);
@@ -364,19 +364,13 @@ function tipAt(anchor, text) {
   tipEl = tip;
   const place = () => {
     const r = anchor.getBoundingClientRect(), w = tip.offsetWidth, hgt = tip.offsetHeight, gap = 8;
-    const vw = document.documentElement.clientWidth, vh = window.innerHeight;
-    let left, top, side;
-    if (anchor.closest('.side-dock')) { left = r.left - w - gap; top = r.top + r.height / 2 - hgt / 2; side = 'left'; } // side bar: to its left
-    else {
-      left = r.left + r.width / 2 - w / 2; top = r.top - hgt - gap; side = 'above';
-      if (top < 8) { top = r.bottom + gap; side = 'below'; }
-    }
-    left = Math.max(8, Math.min(left, vw - w - 8)); top = Math.max(8, Math.min(top, vh - hgt - 8));
+    const vh = window.innerHeight;
+    // Above the element (below if there's no room), as any pop-up; by the side bar, to its left.
+    if (!anchor.closest('.side-dock')) { tip.dataset.side = placePopup(tip, { x: r.left + r.width / 2, top: r.top, bottom: r.bottom, gap }) ? 'below' : 'above'; return; }
+    const left = Math.max(8, r.left - w - gap), top = Math.max(8, Math.min(r.top + r.height / 2 - hgt / 2, vh - hgt - 8));
     Object.assign(tip.style, { left: `${left}px`, top: `${top}px` });
-    tip.dataset.side = side;
-    // Point the little arrow at the element.
-    if (side === 'left') tip.style.setProperty('--arrow-y', `${Math.max(10, Math.min(r.top + r.height / 2 - top, hgt - 10))}px`);
-    else tip.style.setProperty('--arrow-x', `${Math.max(12, Math.min(r.left + r.width / 2 - left, w - 12))}px`);
+    tip.dataset.side = 'left';
+    tip.style.setProperty('--arrow-y', `${Math.max(10, Math.min(r.top + r.height / 2 - top, hgt - 10))}px`);
   };
   place();
   const restart = () => { clearTimeout(tipTimer); tipTimer = setTimeout(hideTip, 3000); };
@@ -453,6 +447,13 @@ function enableSwipeToClose(sheet, scrim, close) {
   });
 }
 
+// Escape closes it (unless something matching `over` is open on top of it, which closes first). Call what it returns
+// when it closes, to stop listening. (Every sheet, menu, full-screen view and page.)
+function escapeCloses(close, over = null) {
+  const onKey = (e) => { if (e.key === 'Escape' && !(over && document.querySelector(over))) close(); };
+  document.addEventListener('keydown', onKey);
+  return () => document.removeEventListener('keydown', onKey);
+}
 function openSheet(build, { label, onClose } = {}) {
   const key = label || 'Dialog';
   openSheets.get(key)?.();
@@ -461,14 +462,13 @@ function openSheet(build, { label, onClose } = {}) {
   const close = () => {
     if (!scrim.isConnected) return;
     if (document.querySelector('.more-menu') && sheet.querySelector('.more-btn[aria-expanded="true"]')) closeMenu(); // its menu goes with it
-    scrim.remove(); document.removeEventListener('keydown', onKey);
+    scrim.remove(); stopEscape();
     onClose?.();
     if (openSheets.get(key) === close) openSheets.delete(key);
   };
   openSheets.set(key, close);
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
   scrim.addEventListener('click', (e) => { if (e.target === scrim) close(); });
-  document.addEventListener('keydown', onKey);
+  const stopEscape = escapeCloses(close);
   sheet.append(...[build(close)].flat().filter((x) => x != null && x !== false));
   enableSwipeToClose(sheet, scrim, close);
   document.body.append(scrim);
@@ -705,16 +705,8 @@ async function renderReader() {
   if (back) screen.append(back);
   const turned = reader.hideBars; reader.hideBars = false;
   setBars(!turned);
-  // Reading further down slides the bars away; a tap brings them back. (The scrolling done when a chapter opens —
-  // to its top, or to a verse — isn't reading, so it leaves them alone.)
-  let lastTop = 0, settling = true;
-  setTimeout(() => { settling = false; lastTop = scroller.scrollTop; }, 400);
-  scroller.addEventListener('scroll', () => {
-    if (state.selection) { positionHandles(); positionToolbar(); }
-    const top = scroller.scrollTop;
-    if (!settling && top > lastTop + 6 && top > 60 && !state.selection) setBars(false);
-    lastTop = top;
-  }, { passive: true });
+  // Reading further down slides the bars away; a tap brings them back.
+  hideBarsWhileReading(scroller);
 
   let data;
   const version = state.version;
@@ -739,7 +731,7 @@ async function renderReader() {
   buildVerses(data || [], alt, parallel);
   paint();
   markBibleWords();
-  if (reader.slideFrom) { body.classList.add(reader.slideFrom > 0 ? 'slide-from-right' : 'slide-from-left'); reader.slideFrom = 0; }
+  if (reader.slideFrom) { slideIn(body, reader.slideFrom); reader.slideFrom = 0; }
   refreshChapterFriendNotes().then(() => { if (reader.body === body) paint(); });
 }
 
@@ -944,32 +936,82 @@ function sideOfTap(el, x) {
 // Sideways swipe on the Bible text (or a book's) changes chapter, and so does a tap near either side of the page —
 // left for the one before, right for the next. Ignored while text is selected or being selected. A side tap waits a
 // moment, so a double tap there (selecting a verse by its number) isn't taken for turning the page.
-function enableChapterSwipe(el, content, onSwipe) {
+// Every reader's turning: to part `to` (0-based) of `count`, or, past either end, a word that it's the end (or the
+// beginning) of the book.
+function turnBook(to, count, dir, go) {
+  if (to < 0 || to >= count) { toast(dir > 0 ? 'This is the end of the book.' : 'This is the beginning of the book.'); return; }
+  go(to);
+}
+// Links inside a book (its contents, cross-references) go to their chapter and place: go(chapter, anchor).
+function followBookLinks(el, book, go) {
+  el.addEventListener('click', (e) => {
+    const link = e.target.closest('.bk-link');
+    if (!link || state.selection) return;
+    e.preventDefault();
+    const i = book.chapters.findIndex((c) => c.href === link.dataset.file);
+    if (i >= 0) go(i, link.dataset.anchor);
+  });
+}
+// A page coming in from the side it was turned towards (dir > 0: from the right).
+function slideIn(el, dir) {
+  el.classList.remove('slide-from-right', 'slide-from-left'); void el.offsetWidth;
+  el.classList.add(dir > 0 ? 'slide-from-right' : 'slide-from-left');
+}
+// Every reader: reading on down the page slides the bars away (the reader's own scrolling — not the jump made on opening
+// a page — and not while text is selected); the selection's handles and bubble follow the text. reading(): whether
+// scrolling counts just now; onHide: also hide; onScroll(top): anything else to do.
+function hideBarsWhileReading(scroller, { reading = () => true, onHide = null, onScroll = null } = {}) {
+  let lastTop = 0, touched = false;
+  for (const ev of ['pointerdown', 'wheel', 'keydown']) scroller.addEventListener(ev, () => { touched = true; }, { passive: true });
+  scroller.addEventListener('scroll', () => {
+    const top = scroller.scrollTop;
+    if (state.selection) { positionHandles(); positionToolbar(); }
+    if (touched && reading() && top > lastTop + 6 && top > 60 && !state.selection) { setBars(false); onHide?.(); }
+    lastTop = top;
+    onScroll?.(top);
+  }, { passive: true });
+}
+// Show the bars if they're hidden, hide them if shown (a tap in the middle of a page).
+const toggleBars = () => setBars(document.body.classList.contains('bars-hidden'));
+// The same for a full-screen view (a PDF, a file from chat): its title bar, buttons and bar below shown (true), hidden
+// (false) or switched (no `show`). Says whether they changed.
+function viewBars(el, show = null) {
+  const box = el.closest('.file-preview') || el, hidden = box.classList.contains('chrome-hidden');
+  const hide = show === null ? !hidden : !show;
+  box.classList.toggle('chrome-hidden', hide);
+  return hide !== hidden;
+}
+// Every reader's turning gesture: swipe sideways on el (content follows the finger), or — with sideTaps — tap near
+// a side; onSwipe(+1 / -1). content: the element that moves (or a function giving it); blocked(): not now.
+function enableChapterSwipe(el, content, onSwipe, { blocked = () => false, sideTaps = true, fade = false } = {}) {
   let g = null, pendingTurn = null;
+  const moving = () => (typeof content === 'function' ? content() : content);
+  const settle = () => { const c = moving(); c.style.transition = 'transform .18s ease, opacity .18s ease'; c.style.transform = ''; c.style.opacity = ''; };
   el.addEventListener('pointerdown', (e) => {
     clearTimeout(pendingTurn); pendingTurn = null;
-    if ((e.pointerType === 'mouse' && e.button !== 0) || state.selection || e.target.closest('button, .handle')) return;
+    if ((e.pointerType === 'mouse' && e.button !== 0) || blocked() || state.selection || e.target.closest('button, a, input, .handle')) return;
     g = { x: e.clientX, y: e.clientY, id: e.pointerId, dx: 0, horiz: null, t: Date.now() };
   });
   el.addEventListener('pointermove', (e) => {
     if (!g || e.pointerId !== g.id) return;
-    if (state.selection) { g = null; content.style.transform = ''; return; } // a long-press started a selection
+    if (state.selection) { g = null; settle(); return; } // a long-press started a selection
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if (g.horiz === null && Math.hypot(dx, dy) > 10) g.horiz = Math.abs(dx) > Math.abs(dy) * 1.3;
     if (!g.horiz) return;
     g.dx = dx;
-    content.style.transition = 'none';
-    content.style.transform = `translateX(${dx * 0.5}px)`;
+    const c = moving();
+    c.style.transition = 'none';
+    c.style.transform = `translateX(${dx * 0.5}px)`;
+    if (fade) c.style.opacity = String(1 - Math.min(Math.abs(dx) / 500, 0.4));
   });
   const end = (e) => {
     if (!g) return;
     const { dx, horiz, x, y, t } = g;
     g = null;
-    content.style.transition = 'transform .18s ease';
-    content.style.transform = '';
-    if (horiz && Math.abs(dx) > 80) { onSwipe(dx < 0 ? 1 : -1); return; }
+    settle();
+    if (horiz && Math.abs(dx) > 75) { onSwipe(dx < 0 ? 1 : -1); return; }
     // A tap (short, hardly moved) near a side, not on a link, picture or button.
-    if (e.type !== 'pointerup' || horiz || Date.now() - t > 350 || Math.hypot(e.clientX - x, e.clientY - y) > 10 || state.selection) return;
+    if (!sideTaps || e.type !== 'pointerup' || horiz || Date.now() - t > 350 || Math.hypot(e.clientX - x, e.clientY - y) > 10 || state.selection) return;
     if (e.target.closest('a, button, input, textarea, img, .bk-link, .handle')) return;
     const side = sideOfTap(el, e.clientX);
     if (side) pendingTurn = setTimeout(() => { pendingTurn = null; if (!state.selection) onSwipe(side); }, 260);
@@ -1036,8 +1078,19 @@ function selectedQuote(which = null) {
 }
 
 const KNOB = 22;
+// A selection handle: a bar the height of the word, with a knob above the start or below the end (any reader's).
+const handleEl = () => h('div', { class: 'handle', role: 'slider', tabindex: 0 }, h('div', { class: 'bar' }), h('div', { class: 'knob' }));
+// Put a handle at a word: left (a CSS length) at its start or end, top and height (px) its line's.
+function layoutHandle(handle, role, left, top, height) {
+  handle.dataset.role = role;
+  handle.className = `handle ${role}`;
+  handle.setAttribute('aria-label', role === 'start' ? 'Selection start' : 'Selection end');
+  Object.assign(handle.style, { left, top: `${role === 'start' ? top - KNOB + 2 : top}px`, height: `${height + KNOB}px` });
+  Object.assign(handle.firstChild.style, { top: `${role === 'start' ? KNOB - 2 : 0}px`, height: `${height}px` });
+  handle.lastChild.style.top = role === 'start' ? '0px' : `${height - 2}px`;
+}
 function makeHandle() {
-  const el = h('div', { class: 'handle', role: 'slider', tabindex: 0 }, h('div', { class: 'bar' }), h('div', { class: 'knob' }));
+  const el = handleEl();
   el.addEventListener('pointerdown', (e) => startHandleDrag(e, el));
   el.addEventListener('keydown', (e) => nudgeHandle(e, el.dataset.role));
   return el;
@@ -1058,12 +1111,7 @@ function positionHandles() {
     const r = role === 'start' ? rects[0] : rects[rects.length - 1];
     const x = (role === 'start' ? r.left : r.right) - box.left;
     const top = r.top - box.top, height = r.height;
-    handle.dataset.role = role;
-    handle.className = `handle ${role}`;
-    handle.setAttribute('aria-label', role === 'start' ? 'Selection start' : 'Selection end');
-    Object.assign(handle.style, { left: `${x}px`, top: `${role === 'start' ? top - KNOB + 2 : top}px`, height: `${height + KNOB}px` });
-    Object.assign(handle.firstChild.style, { top: `${role === 'start' ? KNOB - 2 : 0}px`, height: `${height}px` });
-    handle.lastChild.style.top = role === 'start' ? '0px' : `${height - 2}px`;
+    layoutHandle(handle, role, `${x}px`, top, height);
   }
 }
 
@@ -1230,7 +1278,7 @@ function attachReaderGestures(body) {
       lastMarkTap = { v, time: now, timer: setTimeout(() => {
         lastMarkTap = null;
         if (state.selection) clearSelection();
-        else if (!(reader.scroller && sideOfTap(reader.scroller, p.x))) setBars(document.body.classList.contains('bars-hidden')); // (a side tap turns the page)
+        else if (!(reader.scroller && sideOfTap(reader.scroller, p.x))) toggleBars(); // (a side tap turns the page)
       }, 300) };
       return;
     }
@@ -1241,7 +1289,7 @@ function attachReaderGestures(body) {
       // A tap on a word with notes opens them; any other tap shows or hides the top and bottom bars.
       const here = p.word ? notesAt(p.word) : { mine: [], friends: [] };
       if (here.mine.length || here.friends.length) showNotesAt(p.word);
-      else setBars(document.body.classList.contains('bars-hidden'));
+      else toggleBars();
     };
     if (!p.word) { single(); return; } // taps off words can't be double taps: act at once
     clearTimeout(lastTap?.timer);
@@ -1280,33 +1328,30 @@ function showToolbar() {
   });
   if (reader.mode === 'commentary') return showCommentaryToolbar();
   if (reader.mode === 'book') return showBookToolbar();
-  const bar = h('div', { class: 'sel-toolbar', role: 'toolbar', 'aria-label': 'Selection actions' },
-    h('div', { class: 'row' }, ...COLORS.map((c) => h('button', { class: 'swatch', dataset: { c }, 'aria-label': `Highlight ${tr(c)}`, onclick: () => {
-      saveNote(draft(c)); clearSelection(); toast('Highlighted');
-    } })),
-    h('span', { class: 'sel-divider', 'aria-hidden': 'true' }),
-    bubbleBtn('Note', ICONS.notes, () => noteEditor(draft('yellow'), { isNew: true })),
-    bubbleBtn('Copy', ICONS.copy, async () => {
-      // A complete sentence gets its reference; a word or phrase is copied as is.
-      const text = selectionHasFullSentence() ? `${selectedQuote()} — ${ref(draft('yellow'))}` : selectedQuote();
-      try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast("Couldn't copy"); }
-      clearSelection();
-    }),
-    bubbleBtn('Share to chat', ICONS.message, () => {
-      // Each version's words apart (reading two side by side), each with its name.
-      const main = selectedQuote('main'), alt = reader.altVersion ? selectedQuote('alt') : '';
-      const mainVersion = main ? state.version : reader.altVersion;
-      const verse = { book: state.pos.book, chapter: state.pos.chapter, start: Math.floor(start.v), end: Math.floor(end.v),
-        version: mainVersion, label: versionInfo(mainVersion).short, text: (main || alt).slice(0, 2000),
-        parts: main ? { main: selectedParts('main'), alt: alt ? selectedParts('alt') : [] } : { main: selectedParts('alt'), alt: [] },
-        ...(main && alt ? { alt: { version: reader.altVersion, label: versionInfo(reader.altVersion).short, text: alt.slice(0, 2000) } } : {}) };
-      clearSelection();
-      shareVerse(verse);
-    }),
-    bubbleBtn('Commentary', ICONS.commentaryBooks, () => { const sel = inAlt ? null : { start, end }; clearSelection(); openCommentaryPage(Math.floor(start.v), sel); }),
+  const bar = selectionBubble({
+    swatch: (c) => { saveNote(draft(c)); clearSelection(); toast('Highlighted'); },
+    note: () => noteEditor(draft('yellow'), { isNew: true }),
+    // A complete sentence gets its reference; a word or phrase is copied as is.
+    copy: () => (selectionHasFullSentence() ? `${selectedQuote()} — ${ref(draft('yellow'))}` : selectedQuote()),
+    done: () => clearSelection(),
+    extra: [
+      bubbleBtn('Share to chat', ICONS.message, () => {
+        // Each version's words apart (reading two side by side), each with its name.
+        const main = selectedQuote('main'), alt = reader.altVersion ? selectedQuote('alt') : '';
+        const mainVersion = main ? state.version : reader.altVersion;
+        const verse = { book: state.pos.book, chapter: state.pos.chapter, start: Math.floor(start.v), end: Math.floor(end.v),
+          version: mainVersion, label: versionInfo(mainVersion).short, text: (main || alt).slice(0, 2000),
+          parts: main ? { main: selectedParts('main'), alt: alt ? selectedParts('alt') : [] } : { main: selectedParts('alt'), alt: [] },
+          ...(main && alt ? { alt: { version: reader.altVersion, label: versionInfo(reader.altVersion).short, text: alt.slice(0, 2000) } } : {}) };
+        clearSelection();
+        shareVerse(verse);
+      }),
+      bubbleBtn('Commentary', ICONS.commentaryBooks, () => { const sel = inAlt ? null : { start, end }; clearSelection(); openCommentaryPage(Math.floor(start.v), sel); }),
+    ],
     // One word: its dictionary entry. Several words: the selection translated, then each word to look up.
     // (The dictionary is English–Chinese, so it isn't offered on a Chinese version's text.)
-    isChineseVersion(textVersion) ? null : bubbleBtn('Dictionary', ICONS.dictionary, (e) => toggleDictionary(bar, e.currentTarget), 'dict-btn')));
+    dictionary: !isChineseVersion(textVersion),
+  });
   reader.toolbar = bar;
   document.body.append(bar);
   positionToolbar();
@@ -2301,16 +2346,29 @@ function positionToolbar() {
   const offscreen = z.bottom < area.top || a.top > area.bottom;
   bar.style.visibility = offscreen ? 'hidden' : '';
   if (offscreen) return;
-  const knob = 26, gap = 10, w = bar.offsetWidth, hgt = bar.offsetHeight, vw = document.documentElement.clientWidth;
-  let top = a.top - knob - gap - hgt, below = false;
-  if (top < area.top + 4) { top = z.bottom + knob + gap; below = true; }
-  top = Math.max(area.top + 4, Math.min(top, area.bottom - hgt - 4));
-  // Centre on the selection when it's on one line; otherwise on the start of it.
-  const anchorX = Math.abs(a.top - z.top) < 4 ? (a.left + z.right) / 2 : a.left + Math.min(60, a.width / 2);
-  const left = Math.max(8, Math.min(anchorX - w / 2, vw - w - 8));
-  Object.assign(bar.style, { top: `${top}px`, left: `${left}px` });
-  bar.classList.toggle('below', below);
-  bar.style.setProperty('--arrow-x', `${Math.max(20, Math.min(anchorX - left, w - 20))}px`);
+  placeBubble(bar, a, z, area);
+}
+// Put a selection bubble by the selected words — a: the first one's box, z: the last one's — just above them (below if
+// there's no room), its pointer at them, kept inside area (the part of the screen showing the text). Any reader's.
+function placeBubble(bar, a, z, area) {
+  // Centre on the selection when it's on one line; otherwise on the start of it. (Clear of the handles' knobs.)
+  const x = Math.abs(a.top - z.top) < 4 ? (a.left + z.right) / 2 : a.left + Math.min(60, a.width / 2);
+  Object.assign(bar.style, { bottom: 'auto', transform: 'none' });
+  placePopup(bar, { x, top: a.top, bottom: z.bottom, gap: 36, area });
+}
+// Put a pop-up (a selection bubble, a message's menu, a tip) just above a spot — top: its top, bottom: its bottom —
+// or below it if there's no room, centred on x and kept on screen (inside area), its little pointer at x.
+// Says whether it went below.
+function placePopup(el, { x, top, bottom, gap = 10, area = { top: 4, bottom: innerHeight - 4 } }) {
+  const w = el.offsetWidth, hgt = el.offsetHeight, vw = document.documentElement.clientWidth;
+  let y = top - gap - hgt, below = false;
+  if (y < area.top + 4) { y = bottom + gap; below = true; }
+  y = Math.max(area.top + 4, Math.min(y, area.bottom - hgt - 4));
+  const left = Math.max(8, Math.min(x - w / 2, vw - w - 8));
+  Object.assign(el.style, { top: `${y}px`, left: `${left}px` });
+  el.classList.toggle('below', below);
+  el.style.setProperty('--arrow-x', `${Math.max(16, Math.min(x - left, w - 16))}px`);
+  return below;
 }
 
 function showNotesAt(p) {
@@ -2418,14 +2476,13 @@ function switchLanguage(lang = LANG === 'zh' ? 'en' : 'zh') {
 function moreMenu(items, { lang: withLanguage = true } = {}) {
   const btn = h('button', { class: 'icon-btn more-btn', type: 'button', 'aria-label': 'More options', title: 'More options',
     'aria-haspopup': 'menu', 'aria-expanded': 'false' }, svg(ICONS.more));
-  let menu = null;
+  let menu = null, stopEscape = () => {};
   const close = () => {
     if (!menu) return;
     menu.remove(); menu = null;
     btn.setAttribute('aria-expanded', 'false');
-    document.removeEventListener('keydown', onKey);
+    stopEscape();
   };
-  const onKey = (e) => { if (e.key === 'Escape') { close(); btn.focus(); } };
   const open = () => {
     closeMenu();
     closeMenu = close; // the menu that's open is the one an outside tap, a scroll or a new screen closes
@@ -2460,7 +2517,7 @@ function moreMenu(items, { lang: withLanguage = true } = {}) {
     menu.style.top = `${below ? r.bottom + 6 : Math.max(8, r.top - 6 - menu.offsetHeight)}px`;
     menu.style.right = `${Math.max(8, innerWidth - r.right)}px`;
     btn.setAttribute('aria-expanded', 'true');
-    document.addEventListener('keydown', onKey);
+    stopEscape = escapeCloses(() => { close(); btn.focus(); });
     menu.querySelector('.menu-item')?.focus({ preventScroll: true });
   };
   btn.addEventListener('click', () => (menu ? close() : open()));
@@ -2632,12 +2689,7 @@ function renderCommentaryPage() {
   cm.homeTop = 0;
   const toTop = h('button', { class: 'to-top page-top', type: 'button', hidden: true, 'aria-label': 'Back to where you started', title: 'Back to where you started',
     onclick: () => cm.scroller.scrollTo({ top: cm.homeTop, behavior: 'smooth' }) }, svg(ICONS.arrowUp));
-  let lastTop = 0, touched = false; // jumping to the verse on opening isn't reading on, so wait for the reader to scroll
-  for (const ev of ['pointerdown', 'wheel', 'keydown']) cm.scroller.addEventListener(ev, () => { touched = true; }, { passive: true });
-  cm.scroller.addEventListener('scroll', () => {
-    const top = cm.scroller.scrollTop;
-    if (state.selection) { positionHandles(); positionToolbar(); }
-    if (touched && top > lastTop + 6 && top > 60 && !cm.manageOpen && !state.selection) setBars(false);
+  hideBarsWhileReading(cm.scroller, { reading: () => !cm.manageOpen, onScroll: (top) => {
     // Below where the page opened: an up arrow. Above it: a down arrow. Either returns there.
     const dir = cm.manageOpen ? 0 : top > cm.homeTop + 300 ? 1 : top < cm.homeTop - 300 ? -1 : 0;
     toTop.hidden = !dir;
@@ -2646,12 +2698,11 @@ function renderCommentaryPage() {
       const name = dir > 0 ? 'Back up to where you started' : 'Back down to where you started';
       toTop.setAttribute('aria-label', name); toTop.title = name;
     }
-    lastTop = top;
-  }, { passive: true });
+  } });
   // A tap on the text (not a button, link or the list editor) shows or hides the bars.
   cm.scroller.addEventListener('click', (e) => {
     if (cm.manageOpen || cm.listEl.contains(e.target) || e.target.closest('button, a, input, .manage-panel')) return; // taps on the text are handled with the selection
-    setBars(document.body.classList.contains('bars-hidden'));
+    toggleBars();
   });
   mount(h('main', { class: 'screen commentary-page' },
     head,
@@ -2713,8 +2764,7 @@ async function loadCommentaryPage() {
   });
   cm.listEl.replaceChildren(...sections);
   if (cm.slideFrom) {
-    cm.listEl.classList.remove('slide-from-right', 'slide-from-left'); void cm.listEl.offsetWidth;
-    cm.listEl.classList.add(cm.slideFrom > 0 ? 'slide-from-right' : 'slide-from-left');
+    slideIn(cm.listEl, cm.slideFrom);
     cm.slideFrom = 0;
   }
 
@@ -2753,38 +2803,11 @@ function switchCommentary(dir) {
   return true;
 }
 
-// Horizontal swipe on the commentary area. Vertical movement is left to normal scrolling.
+// Horizontal swipe on the commentary area (the readers' own gesture), or the arrow keys. Vertical movement is left to scrolling.
 function enableCommentarySwipe(el) {
-  let g = null;
-  const list = () => cm.listEl;
-  el.addEventListener('pointerdown', (e) => {
-    if ((e.pointerType === 'mouse' && e.button !== 0) || cm.manageOpen || state.selection || e.target.closest('button, a, input, .handle')) return;
-    g = { x: e.clientX, y: e.clientY, id: e.pointerId, dx: 0, horiz: null };
-  });
-  el.addEventListener('pointermove', (e) => {
-    if (!g || e.pointerId !== g.id) return;
-    if (state.selection) { g = null; cm.listEl.style.transform = ''; cm.listEl.style.opacity = ''; return; } // a long press started a selection
-    const dx = e.clientX - g.x, dy = e.clientY - g.y;
-    if (g.horiz === null && Math.hypot(dx, dy) > 10) g.horiz = Math.abs(dx) > Math.abs(dy) * 1.3;
-    if (!g.horiz) return;
-    g.dx = dx;
-    list().style.transition = 'none';
-    list().style.transform = `translateX(${dx * 0.6}px)`;
-    list().style.opacity = String(1 - Math.min(Math.abs(dx) / 500, 0.4));
-  });
-  const end = () => {
-    if (!g) return;
-    const { dx, horiz } = g;
-    g = null;
-    list().style.transition = 'transform .18s ease, opacity .18s ease';
-    list().style.transform = '';
-    list().style.opacity = '';
-    if (horiz && Math.abs(dx) > 70 && !switchCommentary(dx < 0 ? 1 : -1)) {
-      toast(dx < 0 ? 'That was the last commentary in your list.' : 'That was the first commentary in your list.');
-    }
-  };
-  el.addEventListener('pointerup', end);
-  el.addEventListener('pointercancel', end);
+  enableChapterSwipe(el, () => cm.listEl, (dir) => {
+    if (!switchCommentary(dir)) toast(dir > 0 ? 'That was the last commentary in your list.' : 'That was the first commentary in your list.');
+  }, { blocked: () => cm.manageOpen, sideTaps: false, fade: true });
   el.addEventListener('keydown', (e) => { // keyboard: arrow keys while the commentary area has focus
     if (e.target.closest('.handle') || state.selection) return; // arrows move a selection handle instead
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); switchCommentary(e.key === 'ArrowRight' ? 1 : -1); }
@@ -2892,18 +2915,12 @@ function showCommentaryToolbar() {
     clearSelection();
     toast(`Added to your note on ${ref(note)}`);
   };
-  const bar = h('div', { class: 'sel-toolbar', role: 'toolbar', 'aria-label': 'Selection actions' },
-    h('div', { class: 'row' }, ...COLORS.map((c) => h('button', { class: 'swatch', dataset: { c }, 'aria-label': `Highlight ${tr(c)} in the Bible text, with this quote`, onclick: () => toBible(c) })),
-    h('span', { class: 'sel-divider', 'aria-hidden': 'true' }),
-    bubbleBtn('Note on the Bible text, linking to this quote', ICONS.noteLink, () => {
-      const { note, isNew, body } = commentaryTarget();
-      noteEditor({ ...note, body: body.slice(0, 10000) }, { isNew });
-    }),
-    bubbleBtn('Copy', ICONS.copy, async () => {
-      try { await navigator.clipboard.writeText(selectedQuote()); toast('Copied'); } catch { toast("Couldn't copy"); }
-      clearSelection();
-    }),
-    bubbleBtn('Dictionary', ICONS.dictionary, (e) => toggleDictionary(bar, e.currentTarget), 'dict-btn')));
+  const bar = selectionBubble({
+    swatch: toBible, swatchLabel: (c) => `Highlight ${tr(c)} in the Bible text, with this quote`,
+    note: () => { const { note, isNew, body } = commentaryTarget(); noteEditor({ ...note, body: body.slice(0, 10000) }, { isNew }); },
+    noteLabel: 'Note on the Bible text, linking to this quote', noteIcon: ICONS.noteLink,
+    copy: () => selectedQuote(), done: () => clearSelection(),
+  });
   reader.toolbar = bar;
   document.body.append(bar);
   positionToolbar();
@@ -3757,29 +3774,41 @@ function addChatBible(f) {
   const buf = fetch(chatFileUrl(f)).then((r) => { if (!r.ok) throw new Error(tr('This file has expired')); return r.arrayBuffer(); });
   checkBibleEpub(buf, f.book?.title || f.name, () => addChatFileToShelf(f, { quiet: true }));
 }
+// What can be done with a file sent in chat (in its message's menu and its preview's ⋯): add it as a Bible, add it to
+// the shelf, save it. before(): run first (e.g. closing the preview).
+function chatFileActions(f, { save = true, before = () => {} } = {}) {
+  if (f.expired) return [];
+  return [
+    isBibleFile(f) ? { id: 'fp-bible', label: 'Add as Bible', icon: ICONS.versions, run: () => { before(); addChatBible(f); } } : null,
+    isBookFile(f) ? { id: 'fp-shelf', label: 'Add to shelf', icon: ICONS.addBook, run: () => addChatFileToShelf(f) } : null,
+    save ? { id: 'fp-save', label: 'Save', icon: ICONS.arrowDown, run: () => saveChatFile(f) } : null,
+  ].filter(Boolean);
+}
 // Save a chat file to the phone.
 function saveChatFile(f) { const a = h('a', { href: chatFileUrl(f), download: f.name }); document.body.append(a); a.click(); a.remove(); }
+// A full-screen view (a chat file, a shelf PDF): the same title bar — back, the title (and a line under it), its ⋯ —
+// over its body (and a bar below). Back or Escape closes it (a sheet, menu or page on top closes first), running cleanups.
+function fullScreenView({ title, titleClass = 'file-name', sub = null, menu = null, body, foot = null, cleanups = [] }) {
+  const box = h('div', { class: 'file-preview', role: 'dialog', 'aria-label': title },
+    h('div', { class: 'fp-top' },
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close', title: 'Close', onclick: () => close() }, svg(ICONS.back)),
+      h('div', { class: 'fp-heading' }, h('div', { class: `fp-title ${titleClass}` }, title), sub), menu),
+    body, foot);
+  function close() { closeMenu(); for (const c of cleanups) { try { c(); } catch { /* gone */ } } box.remove(); stopEscape(); }
+  const stopEscape = escapeCloses(close, '.scrim, .more-menu, .toc-page');
+  document.body.append(box);
+  return { box, close };
+}
 // A chat file, full screen, to see what's in it before saving or adding it (as in WeChat): a picture, a video or sound
 // to play, an ebook or text to page through, a PDF's pages, or, for other files, what the file is.
 async function previewChatFile(f) {
   const url = chatFileUrl(f), cleanups = [];
   const body = h('div', { class: 'fp-body' });
   const foot = h('div', { class: 'fp-foot', hidden: true });
-  const menu = moreMenu([
-    isBibleFile(f) ? { id: 'fp-bible', label: 'Add as Bible', icon: ICONS.versions, action: () => { close(); addChatBible(f); } } : null,
-    isBookFile(f) ? { id: 'fp-shelf', label: 'Add to shelf', icon: ICONS.addBook, action: () => addChatFileToShelf(f) } : null,
-    { id: 'fp-save', label: 'Save', icon: ICONS.arrowDown, action: () => saveChatFile(f) },
-  ].filter(Boolean), { lang: false });
-  const box = h('div', { class: 'file-preview', role: 'dialog', 'aria-label': f.name },
-    h('div', { class: 'fp-top' },
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close', title: 'Close', onclick: () => close() }, svg(ICONS.back)),
-      h('div', { class: 'fp-heading' }, h('div', { class: 'fp-title file-name' }, cleanBookTitle(f.book?.title || '') || (isBookName(f.name) ? cleanBookName(f.name) : f.name)),
-        f.expiresAt && !f.expired ? expiryLine(f, 'fp-expiry') : null), menu),
-    body, foot);
-  const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.scrim, .more-menu, .toc-page')) close(); }; // (a sheet or menu on top closes first)
-  function close() { closeMenu(); for (const c of cleanups) { try { c(); } catch { /* gone */ } } box.remove(); document.removeEventListener('keydown', onKey); }
-  document.addEventListener('keydown', onKey);
-  document.body.append(box);
+  const menu = moreMenu((f.expired ? [{ id: 'fp-save', label: 'Save', icon: ICONS.arrowDown, run: () => saveChatFile(f) }] : chatFileActions(f, { before: () => close() }))
+    .map(({ run, ...it }) => ({ ...it, action: run })), { lang: false });
+  const { box, close } = fullScreenView({ title: cleanBookTitle(f.book?.title || '') || (isBookName(f.name) ? cleanBookName(f.name) : f.name),
+    sub: f.expiresAt && !f.expired ? expiryLine(f, 'fp-expiry') : null, menu, body, foot, cleanups });
   const fail = (msg) => body.replaceChildren(h('div', { class: 'fp-info' }, h('span', { class: 'chat-file-icon big' }, svg(ICONS.file)),
     h('div', { class: 'fp-name file-name' }, f.name), h('div', { class: 'fp-meta' }, fileSize(f.size)), h('p', { class: 'fp-note' }, msg),
     h('button', { class: 'filled-btn', type: 'button', onclick: () => saveChatFile(f) }, 'Save')));
@@ -3809,10 +3838,9 @@ async function previewChatFile(f) {
   const prev = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Previous', title: 'Previous', onclick: () => show(at - 1) }, svg(ICONS.back));
   const next = h('button', { class: 'icon-btn fp-next', type: 'button', 'aria-label': 'Next', title: 'Next', onclick: () => show(at + 1) }, svg(ICONS.back));
   let at = 0, shown = false;
-  const chromeBox = () => body.closest('.file-preview') || body;
   async function show(i, anchor = '') {
     // Turning to another part hides the title bar and the bar below (a tap in the middle brings them back).
-    if (shown) chromeBox().classList.add('chrome-hidden');
+    if (shown) viewBars(body, false);
     shown = true;
     at = Math.max(0, Math.min(book.chapters.length - 1, i));
     try { page.replaceChildren(await book.render(at)); } catch { page.replaceChildren(h('p', { class: 'error' }, "Couldn't show this part of the book.")); }
@@ -3821,30 +3849,15 @@ async function previewChatFile(f) {
     where.textContent = `${book.chapterTitle(at) || chapterLabel(at)} · ${at + 1}/${book.chapters.length}`;
     prev.disabled = at === 0; next.disabled = at === book.chapters.length - 1;
   }
-  function contents() {
-    const entries = book.toc.length ? book.toc : book.chapters.map((_, i) => ({ label: book.chapterTitle(i) || chapterLabel(i), chapter: i, depth: 0 }));
-    openSheet((closeSheet) => [h('h2', {}, 'Contents'), h('div', { class: 'toc-list' }, ...entries.filter((t) => t.chapter >= 0).map((t) => h('button', { class: 'toc-item', type: 'button',
-      style: `padding-left:${16 + Math.min(t.depth || 0, 4) * 18}px`, onclick: () => { closeSheet(); show(t.chapter); } }, t.label)))], { label: 'Contents' });
-  }
-  // Links inside the book (its contents, cross-references) go to their chapter and place on the page.
-  page.addEventListener('click', (e) => {
-    const link = e.target.closest('.bk-link');
-    if (!link) return;
-    e.preventDefault();
-    const i = book.chapters.findIndex((c) => c.href === link.dataset.file);
-    if (i >= 0) show(i, link.dataset.anchor);
-  });
+  const contents = () => bookContentsPage(book, body.closest('.file-preview')?.querySelector('.fp-title')?.textContent || '', at, (t) => show(t.chapter, t.anchor));
+  followBookLinks(page, book, (i, anchor) => show(i, anchor));
   body.replaceChildren(scroller);
   foot.replaceChildren(prev, where, next); foot.hidden = false;
   // As in the readers: swipe, or tap near a side, to turn; a tap in the middle shows or hides the bars.
-  enableChapterSwipe(scroller, page, (dir) => {
-    const to = at + dir;
-    if (to < 0 || to >= book.chapters.length) { toast(dir > 0 ? 'This is the end of the book.' : 'This is the beginning of the book.'); return; }
-    show(to);
-  });
+  enableChapterSwipe(scroller, page, (dir) => turnBook(at + dir, book.chapters.length, dir, (to) => show(to)));
   scroller.addEventListener('click', (e) => {
     if (e.target.closest('a, button, input, img, .bk-link') || sideOfTap(scroller, e.clientX)) return;
-    chromeBox().classList.toggle('chrome-hidden');
+    viewBars(body);
   });
   await show(0);
 }
@@ -4092,8 +4105,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (zoom > 1) { const prev = sheets[at - 1]; zoom = 1; prev.classList.remove('zoomed'); fit(prev); prev.scrollLeft = prev.scrollTop = 0; pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); }
     at = n; count.textContent = `${n} / ${doc.numPages}`; onPage?.(n);
     // A new page hides the bars and buttons (a tap in the middle shows them again).
-    const box = body.closest('.file-preview') || body;
-    if (!box.classList.contains('chrome-hidden')) { box.classList.add('chrome-hidden'); fitAll(); pages.scrollLeft = (n - 1) * pages.clientWidth; }
+    if (viewBars(body, false)) { fitAll(); pages.scrollLeft = (n - 1) * pages.clientWidth; }
     if (enlarged) enlargeHere(arriveAt); else showSize();
     arriveAt = 'start';
   };
@@ -4118,28 +4130,38 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     return { xs, ys, parts };
   };
   const nearest = (list, v) => list.reduce((b, x, i) => (Math.abs(x - v) < Math.abs(list[b] - v) ? i : b), 0);
+  // The part to go to next (dir +1) or back to (-1) in the page's reading order, from wherever the view is now (moved
+  // with two fingers, say): going on, never one behind it; going back, never one ahead. Past either end: -1 or
+  // parts.length. (A view a little off a column, or side, counts as in it; down the page, any way on counts.)
+  const partTo = (sheet, dir) => {
+    const { xs, ys, parts } = partsOf(sheet), down = downOf(sheet);
+    const key = (p) => (down ? p : [p[1], p[0]]); // the reading order's first measure, then its second
+    const firsts = down ? xs : ys;
+    const gap = firsts.length > 1 ? Math.min(...firsts.slice(1).map((v, i) => v - firsts[i])) : Infinity;
+    const cur = key([sheet.scrollLeft, sheet.scrollTop]);
+    const cmp = (k) => (Math.abs(k[0] - cur[0]) > Math.min(gap * 0.4, 1e9) ? k[0] - cur[0] : Math.abs(k[1] - cur[1]) > 4 ? k[1] - cur[1] : 0);
+    if (dir > 0) { const i = parts.findIndex((p) => cmp(key(p)) > 0); return { parts, to: i < 0 ? parts.length : i }; }
+    let i = -1;
+    parts.forEach((p, j) => { if (cmp(key(p)) < 0) i = j; });
+    return { parts, to: i };
+  };
   const step = (dir) => {
     const sheet = sheets[at - 1];
-    const { parts } = partsOf(sheet);
-    const here = parts.reduce((best, p, i) => (Math.hypot(p[0] - sheet.scrollLeft, p[1] - sheet.scrollTop) < Math.hypot(parts[best][0] - sheet.scrollLeft, parts[best][1] - sheet.scrollTop) ? i : best), 0);
-    const to = here + dir;
+    const { parts, to } = partTo(sheet, dir);
     if (to < 0 || to >= parts.length) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); return; }
     markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], parts[to]);
     sheet.scrollTo({ left: parts[to][0], top: parts[to][1], behavior: 'smooth' });
   };
   // Show or hide the title bar, the Enlarge button and the page counter (not the arrow); the page then uses the room.
   const toggleChrome = () => {
-    const box = body.closest('.file-preview') || body;
-    box.classList.toggle('chrome-hidden');
+    viewBars(body);
     requestAnimationFrame(() => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; if (zoom > 1) sharpen(); });
   };
   const updateHint = () => {
     const sheet = sheets[at - 1];
     if (!sheet || zoom <= 1) { nextHint.hidden = true; return; }
-    const { parts } = partsOf(sheet);
     const x = sheet.scrollLeft, y = sheet.scrollTop;
-    const here = parts.reduce((b, p, i) => (Math.hypot(p[0] - x, p[1] - y) < Math.hypot(parts[b][0] - x, parts[b][1] - y) ? i : b), 0);
-    const next = parts[here + 1];
+    const { parts, to } = partTo(sheet, 1), next = parts[to];
     // It stays at the right edge (where to tap or swipe for the next part), and points the way
     // the view will go next: from the bottom of a column up to the top of the next, say; to the right for the next page.
     const angle = next ? (Math.atan2(next[1] - y, next[0] - x) * 180) / Math.PI : 0;
@@ -4245,8 +4267,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const handle = (i, end) => {
       const box = lineBoxes(words, i, i)[0], [cl, ct, cr, cb] = cropOf(sheet);
       const hgt = (box.h / (cb - ct)) * pg.clientHeight, top = ((box.y - ct) / (cb - ct)) * pg.clientHeight;
-      const el = h('div', { class: `handle pdf-handle ${end ? 'end' : 'start'}`, style: `left:${((end ? box.x + box.w : box.x) - cl) / (cr - cl) * 100}%;top:${end ? top : top - KNOB + 2}px;height:${hgt + KNOB}px` },
-        h('div', { class: 'bar', style: `top:${end ? 0 : KNOB - 2}px;height:${hgt}px` }), h('div', { class: 'knob', style: `top:${end ? hgt - 2 : 0}px` }));
+      const el = handleEl();
+      layoutHandle(el, end ? 'end' : 'start', `${((end ? box.x + box.w : box.x) - cl) / (cr - cl) * 100}%`, top, hgt);
+      el.classList.add('pdf-handle');
       el.addEventListener('touchstart', (e) => { e.stopPropagation(); e.preventDefault(); dragging = end ? 'end' : 'start'; }, { passive: false });
       el.addEventListener('mousedown', (e) => { e.stopPropagation(); e.preventDefault(); dragging = end ? 'end' : 'start'; });
       pg.append(el);
@@ -4262,21 +4285,13 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // The bubble: the EPUB's own (highlight colours, Note, Copy, Dictionary — the dictionary opening inside it).
   let selBar = null;
   const showSelBar = (sheet, words, a, b, dict = false) => {
-    const quote = quoteOf(words, a, b).slice(0, 4000);
-    const draft = (color) => ({ id: newId(), lib: bookId, chapter: sel.n - 1, start: { verse: a, word: 0 }, end: { verse: b, word: 0 }, color, quote, body: '' });
-    const done = () => { clearSel(); };
-    const dictBtn = bubbleBtn('Dictionary', ICONS.dictionary, () => toggleDictionary(bar, dictBtn, { tokens: words.slice(a, b + 1).map((wd) => wd.text), place: placeBar }), 'dict-btn');
-    const bar = h('div', { class: 'sel-toolbar pdf-sel-bar', role: 'toolbar', 'aria-label': 'Selection actions' },
-      h('div', { class: 'row' },
-        ...(bookId ? [...COLORS.map((c) => h('button', { class: 'swatch', dataset: { c }, 'aria-label': `Highlight ${tr(c)}`, onclick: () => { saveBookNote(draft(c)); done(); toast('Highlighted'); } })),
-          h('span', { class: 'sel-divider', 'aria-hidden': 'true' }),
-          bubbleBtn('Note', ICONS.notes, () => { const d = draft('yellow'); done(); noteEditor(d, { isNew: true }); })] : []),
-        bubbleBtn('Copy', ICONS.copy, async () => { try { await navigator.clipboard.writeText(quote); toast('Copied'); } catch { toast("Couldn't copy"); } done(); }),
-        dictBtn));
+    const quote = quoteOf(words, a, b).slice(0, 4000), tokens = words.slice(a, b + 1).map((wd) => wd.text);
+    const draft = bookId ? (color) => ({ id: newId(), lib: bookId, chapter: sel.n - 1, start: { verse: a, word: 0 }, end: { verse: b, word: 0 }, color, quote, body: '' }) : null;
+    const bar = bookBubble({ draft, quote: () => quote, done: clearSel, noteFirstDone: true, tokens, place: placeBar, className: 'pdf-sel-bar' });
     selBar = bar;
     document.body.append(bar);
     placeBar();
-    if (dict) toggleDictionary(bar, dictBtn, { tokens: words.slice(a, b + 1).map((wd) => wd.text), place: placeBar });
+    if (dict) bar.querySelector('.dict-btn').click();
   };
   // Just above the selected words (below them if there's no room), centred on them, kept on screen — as in an EPUB.
   const placeBar = () => {
@@ -4289,15 +4304,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     const offscreen = z.bottom < area.top || a.top > area.bottom || z.right < area.left || a.left > area.right;
     bar.style.visibility = offscreen ? 'hidden' : '';
     if (offscreen) return;
-    const knob = 26, gap = 10, w = bar.offsetWidth, hgt = bar.offsetHeight, vw = document.documentElement.clientWidth;
-    let top = a.top - knob - gap - hgt, below = false;
-    if (top < area.top + 4) { top = z.bottom + knob + gap; below = true; }
-    top = Math.max(area.top + 4, Math.min(top, area.bottom - hgt - 4));
-    const anchorX = Math.abs(a.top - z.top) < 4 ? (a.left + z.right) / 2 : a.left + Math.min(60, a.width / 2);
-    const left = Math.max(8, Math.min(anchorX - w / 2, vw - w - 8));
-    Object.assign(bar.style, { top: `${top}px`, left: `${left}px`, bottom: 'auto', transform: 'none' });
-    bar.classList.toggle('below', below);
-    bar.style.setProperty('--arrow-x', `${Math.max(20, Math.min(anchorX - left, w - 20))}px`);
+    placeBubble(bar, a, z, area);
   };
   let dragging = null;
   const dragTo = async (cx, cy) => {
@@ -4361,9 +4368,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   let settle = null;
   pages.addEventListener('scroll', () => { clearTimeout(settle); settle = setTimeout(show, 80); }, { passive: true });
   const turn = (dir) => {
-    const n = at + dir;
-    if (n < 1 || n > doc.numPages) { toast(dir > 0 ? 'This is the end of the book.' : 'This is the beginning of the book.'); return; }
-    pages.scrollTo({ left: (n - 1) * pages.clientWidth, behavior: 'smooth' });
+    turnBook(at - 1 + dir, doc.numPages, dir, (i) => pages.scrollTo({ left: i * pages.clientWidth, behavior: 'smooth' }));
   };
   // Double-tap (or the Enlarge button) to zoom — no pinching; a single tap near a side turns the page (it waits a moment, for a double tap).
   let pinch = null, lastTap = 0, lastTapAt = [0, 0], tapTimer = null, down = null;
@@ -4417,16 +4422,21 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     // A tap on a highlight opens its note; near an edge it moves; anywhere else it shows or hides the bars and buttons
     // (after a moment, for a double tap).
     const x = t.clientX, y = t.clientY;
-    clearTimeout(tapTimer);
-    tapTimer = setTimeout(async () => { const n = await noteAt(x, y); if (n) noteEditor(n); else (tapAction(x, y) || toggleChrome)(); }, 280);
+    tapLater(x, y, 280);
   });
+  // A single tap or click, once it's clear no second one is coming: on a highlight, its note; near an edge, a move;
+  // anywhere else, the bars and buttons shown or hidden.
+  function tapLater(x, y, wait) {
+    clearTimeout(tapTimer);
+    tapTimer = setTimeout(async () => { const n = await noteAt(x, y); if (n) noteEditor(n); else (tapAction(x, y) || toggleChrome)(); }, wait);
+  }
   // A mouse: click a side to turn; double-click zooms. Keys: ← → turn the page.
   pages.addEventListener('click', (e) => {
     if (!(e.pointerType === 'mouse' || e.detail && !('ontouchstart' in window)) || e.detail !== 1) return;
     if (mouseSelected) { mouseSelected = false; return; } // (the end of a drag that selected words)
     if (sel) { clearSel(); return; }
     const x = e.clientX, y = e.clientY;
-    clearTimeout(tapTimer); tapTimer = setTimeout(async () => { const n = await noteAt(x, y); if (n) noteEditor(n); else (tapAction(x, y) || toggleChrome)(); }, 250);
+    tapLater(x, y, 250);
   });
   pages.addEventListener('dblclick', (e) => { if (!('ontouchstart' in window)) { clearTimeout(tapTimer); zoomAt(e.clientX, e.clientY); } });
   // With a mouse: press and drag across words to select them.
@@ -4471,39 +4481,18 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     pages: doc.numPages,
   };
 }
-// A word's meaning, from any page (e.g. a PDF): its English definitions and its Chinese translation.
-function lookUpWord(word) {
-  const defs = h('div', { class: 'dict-entry' }, h('p', { class: 'dict-muted' }, 'Looking up…'));
-  const zh = h('p', { class: 'trans-zh', lang: 'zh-Hans' }, '');
-  openSheet(() => [h('h2', { class: 'dict-word' }, word), zh, defs], { label: 'Look up' });
-  api('POST', '/api/translate', { text: word }).then((r) => { zh.textContent = r.text; }).catch(() => {});
-  const key = word.toLowerCase().replace(/[’]/g, "'");
-  if (!/^[a-z][a-z'-]{0,39}$/.test(key)) { defs.replaceChildren(); return; }
-  api('GET', `/api/define/${encodeURIComponent(key)}`).then((r) => {
-    if (!r.en?.length) { defs.replaceChildren(h('p', { class: 'dict-muted' }, 'No definition found.')); return; }
-    defs.replaceChildren(...r.en.map((g) => h('div', { class: 'dict-sense' }, h('div', { class: 'dict-pos' }, g.p),
-      h('ol', {}, ...g.defs.map((d) => h('li', { class: 'dict-en' }, d.d, d.ex ? h('div', { class: 'dict-ex' }, d.ex) : null))))));
-  }).catch((e) => defs.replaceChildren(h('p', { class: 'dict-muted' }, e instanceof OfflineError ? 'The dictionary needs a connection.' : e.message)));
-}
 // A PDF's pages as printed, full screen, from a given page. menu: a button for the top bar; onClose: when it's closed.
 function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, onClose = null, view = {}, onReady = null } = {}) {
   const cleanups = onClose ? [onClose] : [];
   const body = h('div', { class: 'fp-body' }, h('p', { class: 'empty-inline' }, 'Opening…'));
-  const close = () => { cleanups.forEach((c) => { try { c(); } catch { /* gone */ } }); box.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.scrim, .more-menu, .toc-page')) close(); }; // (a sheet or menu on top closes first)
-  const box = h('div', { class: 'file-preview', role: 'dialog', 'aria-label': title },
-    h('div', { class: 'fp-top' }, h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close', title: 'Close', onclick: close }, svg(ICONS.back)),
-      h('div', { class: 'fp-heading' }, h('div', { class: 'fp-title lib-title' }, title)), menu), body);
-  document.addEventListener('keydown', onKey);
-  document.body.append(box);
+  fullScreenView({ title, titleClass: 'lib-title', menu, body, cleanups });
   previewPdf(doc, body, cleanups, start, onPage, view).then((ctl) => onReady?.(ctl)).catch(() => body.replaceChildren(h('p', { class: 'error' }, "This PDF couldn't be shown.")));
 }
 // A picture, full screen; a tap closes it.
 function viewImage(src, alt) {
-  const close = () => { box.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const close = () => { box.remove(); stopEscape(); };
   const box = h('div', { class: 'img-viewer', role: 'dialog', 'aria-label': 'Photo', onclick: close }, h('img', { src, alt: alt || '' }));
-  document.addEventListener('keydown', onKey);
+  const stopEscape = escapeCloses(close);
   document.body.append(box);
 }
 // One voice message plays at a time.
@@ -4906,11 +4895,9 @@ async function renderChatPage() {
   function messageMenu(bubble, m, at = null) {
     closeMenu();
     const items = [
-      m.file && !m.file.expired && isBibleFile(m.file) ? { label: 'Add as Bible', icon: ICONS.versions, run: () => addChatBible(m.file) } : null,
-      m.file && !m.file.expired && isBookFile(m.file) ? { label: 'Add to shelf', icon: ICONS.addBook, run: () => addChatFileToShelf(m.file) } : null,
-      m.file && !m.file.expired && m.file.kind !== 'audio' ? { label: 'Save', icon: ICONS.arrowDown, run: () => saveChatFile(m.file) } : null,
+      ...(m.file ? chatFileActions(m.file, { save: m.file.kind !== 'audio' }) : []),
       m.file && !m.ref && !splitQuote(m.body).rest.trim() ? null : { label: 'Copy', icon: ICONS.copy, run: async () => {
-        try { await navigator.clipboard.writeText(plainText(m)); toast('Copied'); } catch { toast("Couldn't copy"); }
+        await copyText(plainText(m));
       } },
       m.file?.expired && !m.ref && !splitQuote(m.body).rest.trim() ? null : { label: 'Forward', icon: ICONS.forward, run: () => forward(m) },
       { label: 'Quote', icon: ICONS.quote, run: () => startQuote(m) },
@@ -4920,21 +4907,15 @@ async function renderChatPage() {
     const pop = h('div', { class: 'msg-pop', role: 'menu', 'aria-label': tr('Message') },
       ...items.map((it) => h('button', { class: 'msg-pop-item', type: 'button', role: 'menuitem', onclick: () => { close(); it.run(); } },
         svg(it.icon), h('span', {}, it.label))));
-    const close = () => { pop.remove(); bubble.classList.remove('held'); document.removeEventListener('keydown', onKey); if (closeMenu === close) closeMenu = () => {}; };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const close = () => { pop.remove(); bubble.classList.remove('held'); stopEscape(); if (closeMenu === close) closeMenu = () => {}; };
     closeMenu = close;
-    document.addEventListener('keydown', onKey);
+    const stopEscape = escapeCloses(close);
     bubble.classList.add('held');
     document.body.append(pop);
-    const b = bubble.getBoundingClientRect(), w = pop.offsetWidth, ph = pop.offsetHeight;
+    const b = bubble.getBoundingClientRect();
     const px = at ? at.x : b.left + b.width / 2, py = at ? at.y : b.top;
-    const gap = at ? 16 : 10; // clear of the fingertip
-    const above = py - ph - gap >= Math.max(list.getBoundingClientRect().top, 8);
-    const x = Math.min(Math.max(px - w / 2, 8), innerWidth - w - 8);
-    pop.style.left = `${x}px`;
-    pop.style.top = `${above ? py - ph - gap : Math.min((at ? py : b.bottom) + gap, innerHeight - ph - 8)}px`;
-    pop.classList.toggle('below', !above);
-    pop.style.setProperty('--arrow-x', `${Math.min(Math.max(px - x, 16), w - 16)}px`);
+    placePopup(pop, { x: px, top: py, bottom: at ? py : b.bottom, gap: at ? 16 : 10, // (clear of the fingertip)
+      area: { top: Math.max(list.getBoundingClientRect().top, 8) - 4, bottom: innerHeight - 4 } });
     pop.querySelector('button')?.focus({ preventScroll: true });
   }
   // A long press anywhere on a message opens its menu, links and cards included (a tap does what it always did);
@@ -5617,9 +5598,8 @@ async function coverPicker(b, { setCover, fromPhone, onOpen }) {
   }
   let book;
   try {
-    book = lib.opened.get(b.id);
-    if (!book) { book = await openEpub(await (await authFetch(`/api/library/${b.id}/file`)).arrayBuffer()); lib.opened.set(b.id, book); }
-  } catch (e) { pics.replaceChildren(h('p', { class: 'error' }, e.message)); return; }
+    book = await openShelfBook(b);
+  } catch (e) { pics.replaceChildren(h('p', { class: 'error' }, shelfOpenError(e))); return; }
   const tile = (label, url, make) => h('button', { class: 'cover-tile', type: 'button', 'aria-label': label, title: label, onclick: async (e) => {
     e.currentTarget.classList.add('loading'); await setCover(await make()); } }, url ? h('img', { src: url, alt: '' }) : null, h('span', {}, label));
   // Pictures: skip tiny ones (icons, ornaments).
@@ -5639,7 +5619,7 @@ async function coverPicker(b, { setCover, fromPhone, onOpen }) {
     if (!img && text.length < 2) continue;
     const blob = img ? null : await pageCover(book.chapterTitle(i) || b.title, text, b.title);
     const url = img ? img.src : URL.createObjectURL(blob);
-    const label = book.chapterTitle(i) || `${tr('Page')} ${i + 1}`;
+    const label = book.chapterTitle(i) || pageLabel(i + 1);
     tiles.push(tile(label, url, async () => (img ? makeCover(await (await fetch(img.src)).arrayBuffer()) : blob)));
   }
   pages.replaceChildren(...(tiles.length ? tiles : [h('p', { class: 'empty-inline' }, 'No pages to use.')]));
@@ -5740,6 +5720,65 @@ async function bibleVersionsOf(b) {
 }
 
 // asEbook: open an imported Bible as the ebook anyway (from the book's options).
+/* ----- Shared by every reader (shelf books, PDFs, books opened from a chat) ----- */
+// A full page over the reader (a book's contents, its notes): a back button, its heading and the book's title beside it.
+// Back or Escape closes it. content(close) gives what's on it.
+function readerPage(heading, sub, content, onOpen = null) {
+  document.querySelector('.toc-page')?.remove();
+  const close = () => { page.remove(); stopEscape(); };
+  const page = h('div', { class: 'toc-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': heading },
+    h('header', { class: 'toc-head' },
+      h('button', { class: 'icon-btn toc-close', type: 'button', 'aria-label': 'Back to the book', title: 'Back to the book', onclick: close }, svg(ICONS.back)),
+      h('h2', {}, heading), h('span', { class: 'toc-title' }, sub)),
+    content(close));
+  document.body.append(page);
+  const stopEscape = escapeCloses(close);
+  requestAnimationFrame(() => { onOpen?.(page); page.querySelector('.toc-close').focus(); });
+}
+// A book's contents (an EPUB's or a text's), the part being read marked and in view; go(entry) opens one.
+function bookContentsPage(book, title, chapter, go) {
+  const entries = (book.toc.length ? book.toc : book.chapters.map((_, i) => ({ label: book.chapterTitle(i) || chapterLabel(i), chapter: i, depth: 0 })))
+    .filter((t) => t.chapter >= 0);
+  const here = entries.reduce((best, t, i) => (t.chapter <= chapter ? i : best), 0); // the last entry at or before it
+  readerPage('Contents', title, (close) => h('div', { class: 'toc-list' }, ...entries.map((t, i) => h('button', {
+    class: 'toc-item' + (i === here ? ' current' : ''), 'aria-current': i === here ? 'true' : null,
+    style: `padding-left:${16 + Math.min(t.depth || 0, 4) * 18}px`, onclick: () => { close(); go(t); } }, t.label))),
+  (page) => page.querySelector('.current')?.scrollIntoView({ block: 'center' }));
+}
+// A shelf book's highlights and notes, in reading order. place(note): where it is (a chapter, a page); go(note): open it there.
+function bookNotesPage(b, place, go) {
+  const notes = (lib.notes.get(b.id) || []).slice()
+    .sort((x, y) => x.chapter - y.chapter || x.start.verse - y.start.verse || x.start.word - y.start.word);
+  readerPage('Notes', notes.length ? (LANG === 'zh' ? `${b.title} · ${notes.length} 条` : `${notes.length} in ${b.title}`) : b.title,
+    (close) => h('div', { class: 'toc-list b-notes-list' }, ...(notes.length
+      ? notes.map((n) => { const card = noteCard(n, { title: place(n), onClick: () => { close(); go(n); },
+        onEdit: () => { close(); noteEditor(n); }, onDelete: () => confirmDeleteNote(n, () => card.remove()) }); return card; })
+      : [h('p', { class: 'empty-inline' }, 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.')])));
+}
+// Go to a page or a chapter by its number (1–max), from a small sheet.
+function askNumber(what, max, value, go) {
+  const page = what === 'page';
+  const input = h('input', { type: 'number', min: 1, max, inputmode: 'numeric', value: String(value) });
+  const submit = (close) => { const n = parseInt(input.value, 10); if (n >= 1) { close(); go(Math.min(n, max)); } };
+  openSheet((close) => [h('h2', {}, page ? 'Go to page' : 'Go to chapter'),
+    h('label', { class: 'field' }, h('span', {}, `${tr(page ? 'Page' : 'Chapter')} (1–${max})`), input),
+    h('div', { class: 'sheet-actions' }, h('span', { class: 'spacer' }), h('button', { class: 'text-btn', type: 'button', onclick: close }, 'Cancel'),
+      h('button', { class: 'filled-btn', type: 'button', onclick: () => submit(close) }, 'Go'))], { label: page ? 'Go to page' : 'Go to chapter' });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.querySelector('.sheet .filled-btn')?.click(); });
+  setTimeout(() => { input.focus(); input.select(); }, 50);
+}
+
+// A shelf EPUB or text, opened once and kept while the app is open; and what to say if it can't be.
+async function openShelfBook(b) {
+  let book = lib.opened.get(b.id);
+  if (!book) {
+    const buf = await (await authFetch(`/api/library/${b.id}/file`)).arrayBuffer();
+    book = b.format === 'epub' ? await openEpub(buf) : openText(buf, b.title);
+    lib.opened.set(b.id, book);
+  }
+  return book;
+}
+const shelfOpenError = (e) => (e instanceof OfflineError ? tr("You're offline. Books on your shelf need a connection to open.") : `${tr("This book couldn't be opened.").replace(/[.。]$/, '')} (${e.message})`);
 async function openLibraryBook(b, { asEbook = false } = {}) {
   // A Bible already imported into the Bible reader opens there, with all its translations side by side.
   const bible = asEbook ? [] : await bibleVersionsOf(b);
@@ -5755,7 +5794,7 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
   // A PDF is read as it is: its pages as printed, from the page where you left off (kept as you read).
   if (b.format === 'pdf') {
     let doc;
-    try { doc = await openShelfPdf(b); } catch (e) { toast(e instanceof OfflineError ? "You're offline. Books on your shelf need a connection to open." : `This book couldn't be opened (${e.message}).`); return; }
+    try { doc = await openShelfPdf(b); } catch (e) { toast(shelfOpenError(e)); return; }
     let timer = null;
     const save = (n) => {
       b.position = { chapter: n - 1, frac: 0, progress: n / doc.numPages };
@@ -5765,40 +5804,10 @@ async function openLibraryBook(b, { asEbook = false } = {}) {
     let ctl = null;
     const menu = moreMenu([
       { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
-      { id: 'pdf-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => showPdfNotes() },
-      { id: 'pdf-goto', label: 'Go to page…', icon: ICONS.contents, action: () => goToPage() },
+      { id: 'pdf-notes', label: 'Notes in this book', icon: ICONS.notes, action: () => bookNotesPage(b, (n) => pageLabel(n.chapter + 1), (n) => ctl?.goTo(n.chapter + 1)) },
+      { id: 'pdf-goto', label: 'Go to page…', icon: ICONS.contents, action: () => ctl && askNumber('page', ctl.pages, b.position ? b.position.chapter + 1 : 1, (n) => ctl.goTo(n)) },
     ], { lang: false });
     try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
-    const showPdfNotes = () => {
-      document.querySelector('.toc-page')?.remove();
-      const notes = (lib.notes.get(b.id) || []).slice()
-        .sort((x, y) => x.chapter - y.chapter || x.start.verse - y.start.verse);
-      const close = () => { page.remove(); document.removeEventListener('keydown', onKey); };
-      const onKey = (e) => { if (e.key === 'Escape') close(); };
-      const list = h('div', { class: 'toc-list b-notes-list' }, ...(notes.length
-        ? notes.map((n) => { const card = noteCard(n, { title: `${tr('Page')} ${n.chapter + 1}`, onClick: () => { close(); ctl?.goTo(n.chapter + 1); },
-          onEdit: () => { close(); noteEditor(n); }, onDelete: () => confirmDeleteNote(n, () => card.remove()) }); return card; })
-        : [h('p', { class: 'empty-inline' }, 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.')]));
-      const page = h('div', { class: 'toc-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Notes' },
-        h('header', { class: 'toc-head' },
-          h('button', { class: 'icon-btn toc-close', type: 'button', 'aria-label': 'Back to the book', title: 'Back to the book', onclick: close }, svg(ICONS.back)),
-          h('h2', {}, 'Notes'), h('span', { class: 'toc-title' }, notes.length ? (LANG === 'zh' ? `${b.title} · ${notes.length} 条` : `${notes.length} in ${b.title}`) : b.title)),
-        list);
-      document.body.append(page);
-      document.addEventListener('keydown', onKey);
-      page.querySelector('.toc-close').focus();
-    };
-    const goToPage = () => {
-      if (!ctl) return;
-      const input = h('input', { type: 'number', min: 1, max: ctl.pages, inputmode: 'numeric', value: String(b.position ? b.position.chapter + 1 : 1) });
-      const go = (close) => { const n = parseInt(input.value, 10); if (n >= 1) { close(); ctl.goTo(n); } };
-      openSheet((close) => [h('h2', {}, 'Go to page'),
-        h('label', { class: 'field' }, h('span', {}, `${tr('Page')} (1–${ctl.pages})`), input),
-        h('div', { class: 'sheet-actions' }, h('span', { class: 'spacer' }), h('button', { class: 'text-btn', type: 'button', onclick: close }, 'Cancel'),
-          h('button', { class: 'filled-btn', type: 'button', onclick: () => go(close) }, 'Go'))], { label: 'Go to page' });
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.querySelector('.sheet .filled-btn')?.click(); });
-      setTimeout(() => { input.focus(); input.select(); }, 50);
-    };
     openPdfPages(b.title, doc, (b.position?.chapter ?? 0) + 1, { onPage: save, menu,
       view: { bookId: b.id, flows: store.get(`pdfFlow.${b.id}`, {}), onFlow: (n, v) => store.set(`pdfFlow.${b.id}`, { ...store.get(`pdfFlow.${b.id}`, {}), [n]: v }), trim: store.get(`pdfTrim.${b.id}`, false), onTrim: (on) => store.set(`pdfTrim.${b.id}`, on) }, onReady: (c) => { ctl = c; },
       onClose: () => { clearTimeout(timer); if (b.position) api('PUT', `/api/library/${b.id}`, { position: b.position }).catch(() => {}); doc.destroy(); if (state.tab === 'books') renderLibrary(); } });
@@ -5845,14 +5854,9 @@ async function renderBookReader() {
 
   let book;
   try {
-    book = lib.opened.get(b.id);
-    if (!book) {
-      const buf = await (await authFetch(`/api/library/${b.id}/file`)).arrayBuffer();
-      book = b.format === 'epub' ? await openEpub(buf) : openText(buf, b.title);
-      lib.opened.set(b.id, book);
-    }
+    book = await openShelfBook(b);
   } catch (e) {
-    body.replaceChildren(h('p', { class: 'error' }, e instanceof OfflineError ? "You're offline. Books on your shelf need a connection to open." : `This book couldn't be opened (${e.message}).`));
+    body.replaceChildren(h('p', { class: 'error' }, shelfOpenError(e)));
     return;
   }
   if (!b.hasCover && book.coverPath) saveCover(b, book); // a book added without its cover gets it now
@@ -5888,7 +5892,7 @@ async function renderBookReader() {
     runEl.textContent = ct && ct !== b.title ? `${b.title} · ${ct}` : b.title;
     whereEl.textContent = book.kind === 'pdf' ? (LANG === 'zh' ? `第 ${chapter + 1} 页，共 ${book.chapters.length} 页` : `Page ${chapter + 1} of ${book.chapters.length}`)
       : tr(`Chapter ${chapter + 1} of ${book.chapters.length}`);
-    if (slide) { body.classList.remove('slide-from-right', 'slide-from-left'); void body.offsetWidth; body.classList.add(slide > 0 ? 'slide-from-right' : 'slide-from-left'); }
+    if (slide) slideIn(body, slide);
     requestAnimationFrame(() => {
       const target = (anchor && body.querySelector(`#${CSS.escape(ANCHOR_PREFIX + anchor)}`)) || (block && lib.blocks[block - 1]);
       if (block && target) { target.classList.remove('flash'); void target.offsetWidth; target.classList.add('flash'); }
@@ -5898,93 +5902,28 @@ async function renderBookReader() {
     });
   };
   lib.show = show;
+  // Contents, notes and Go to chapter: the same pages and sheet as every reader's.
+  const showContents = () => bookContentsPage(book, b.title, chapter, (t) => show(t.chapter, { anchor: t.anchor }));
+  const showBookNotes = () => bookNotesPage(b, (n) => book.chapterTitle(n.chapter) || chapterLabel(n.chapter), (n) => show(n.chapter, { block: n.start.verse }));
+  const goToChapter = () => askNumber('chapter', book.chapters.length, chapter + 1, (n) => show(n - 1));
   lib.where = () => {
     const max = Math.max(1, scroller.scrollHeight - scroller.clientHeight);
     const frac = Math.min(1, Math.max(0, scroller.scrollTop / max));
     return { chapter, frac, progress: Math.min(1, (chapter + frac) / book.chapters.length) };
   };
-  // This book's highlights and notes as a full page, in reading order; a tap goes to the place.
-  // Go to a chapter (a part of the book) by its number.
-  const goToChapter = () => {
-    const input = h('input', { type: 'number', min: 1, max: book.chapters.length, inputmode: 'numeric', value: String(chapter + 1) });
-    const go = (close) => { const n = parseInt(input.value, 10); if (n >= 1) { close(); show(Math.min(n, book.chapters.length) - 1); } };
-    openSheet((close) => [h('h2', {}, 'Go to chapter'),
-      h('label', { class: 'field' }, h('span', {}, `${tr('Chapter')} (1–${book.chapters.length})`), input),
-      h('div', { class: 'sheet-actions' }, h('span', { class: 'spacer' }), h('button', { class: 'text-btn', type: 'button', onclick: close }, 'Cancel'),
-        h('button', { class: 'filled-btn', type: 'button', onclick: () => go(close) }, 'Go'))], { label: 'Go to chapter' });
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.querySelector('.sheet .filled-btn')?.click(); });
-    setTimeout(() => { input.focus(); input.select(); }, 50);
-  };
-  const showBookNotes = () => {
-    document.querySelector('.toc-page')?.remove();
-    const notes = (lib.notes.get(b.id) || []).slice()
-      .sort((x, y) => x.chapter - y.chapter || x.start.verse - y.start.verse || x.start.word - y.start.word);
-    const close = () => { page.remove(); document.removeEventListener('keydown', onKey); };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
-    const go = (n) => { close(); show(n.chapter, { block: n.start.verse }); };
-    const list = h('div', { class: 'toc-list b-notes-list' }, ...(notes.length
-      ? notes.map((n) => { const card = noteCard(n, { title: book.chapterTitle(n.chapter) || `Chapter ${n.chapter + 1}`, onClick: () => go(n),
-        onEdit: () => { close(); noteEditor(n); }, onDelete: () => confirmDeleteNote(n, () => card.remove()) }); return card; })
-      : [h('p', { class: 'empty-inline' }, 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.')]));
-    const page = h('div', { class: 'toc-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Notes' },
-      h('header', { class: 'toc-head' },
-        h('button', { class: 'icon-btn toc-close', type: 'button', 'aria-label': 'Back to the book', title: 'Back to the book', onclick: close }, svg(ICONS.back)),
-        h('h2', {}, 'Notes'), h('span', { class: 'toc-title' }, notes.length ? (LANG === 'zh' ? `${b.title} · ${notes.length} 条` : `${notes.length} in ${b.title}`) : b.title)),
-      list);
-    document.body.append(page);
-    document.addEventListener('keydown', onKey);
-    page.querySelector('.toc-close').focus();
-  };
-  // The contents as a full page over the book; the current chapter is marked and scrolled into view.
-  const showContents = () => {
-    document.querySelector('.toc-page')?.remove();
-    const entries = book.toc.length ? book.toc : book.chapters.map((_, i) => ({ label: book.chapterTitle(i) || `Section ${i + 1}`, chapter: i, depth: 0 }));
-    // The entry for where the reader is: the last one at or before the current chapter.
-    const here = entries.reduce((best, t, i) => (t.chapter <= chapter ? i : best), 0);
-    const close = () => { page.remove(); document.removeEventListener('keydown', onKey); };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
-    const list = h('div', { class: 'toc-list' }, ...entries.map((t, i) => h('button', {
-      class: 'toc-item' + (i === here ? ' current' : ''), 'aria-current': i === here ? 'true' : null,
-      style: `padding-left:${16 + Math.min(t.depth, 4) * 18}px`, onclick: () => { close(); show(t.chapter, { anchor: t.anchor }); } }, t.label)));
-    const page = h('div', { class: 'toc-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Contents' },
-      h('header', { class: 'toc-head' },
-        h('button', { class: 'icon-btn toc-close', type: 'button', 'aria-label': 'Back to the book', title: 'Back to the book', onclick: close }, svg(ICONS.back)),
-        h('h2', {}, 'Contents'), h('span', { class: 'toc-title' }, b.title)),
-      list);
-    document.body.append(page);
-    document.addEventListener('keydown', onKey);
-    requestAnimationFrame(() => { list.querySelector('.current')?.scrollIntoView({ block: 'center' }); page.querySelector('.toc-close').focus(); });
-  };
 
-  // Links inside the book go to their chapter (and place on the page).
-  body.addEventListener('click', (e) => {
-    const link = e.target.closest('.bk-link');
-    if (!link || state.selection) return;
-    const i = book.chapters.findIndex((c) => c.href === link.dataset.file);
-    if (i >= 0) show(i, { anchor: link.dataset.anchor });
-  });
+  followBookLinks(body, book, (i, anchor) => show(i, { anchor }));
   // Bars slide away while reading; a tap brings them back.
-  let lastTop = 0, touched = false;
-  for (const ev of ['pointerdown', 'wheel', 'keydown']) scroller.addEventListener(ev, () => { touched = true; }, { passive: true });
-  scroller.addEventListener('scroll', () => {
-    const top = scroller.scrollTop;
-    if (state.selection) { positionHandles(); positionToolbar(); }
-    if (touched && Date.now() > settlingUntil && top > lastTop + 6 && top > 60 && !state.selection) { setBars(false); sizePanel.hidden = true; sizeBtn.setAttribute('aria-expanded', 'false'); }
-    lastTop = top;
-    saveBookPosition();
-  }, { passive: true });
+  hideBarsWhileReading(scroller, { reading: () => Date.now() > settlingUntil, onScroll: () => saveBookPosition(),
+    onHide: () => { sizePanel.hidden = true; sizeBtn.setAttribute('aria-expanded', 'false'); } });
   scroller.addEventListener('click', (e) => {
     if (body.contains(e.target) || e.target.closest('button, a, .bk-link')) return; // taps on the text are handled with the selection
     if (sideOfTap(scroller, e.clientX)) return; // a tap near a side turns the page instead
     const show = document.body.classList.contains('bars-hidden');
-    setBars(show);
+    toggleBars();
     if (!show) { sizePanel.hidden = true; sizeBtn.setAttribute('aria-expanded', 'false'); }
   });
-  enableChapterSwipe(scroller, body, (dir) => {
-    const to = chapter + dir;
-    if (to < 0 || to >= book.chapters.length) { toast(dir > 0 ? 'This is the end of the book.' : 'This is the beginning of the book.'); return; }
-    show(to, { slide: dir });
-  });
+  enableChapterSwipe(scroller, body, (dir) => turnBook(chapter + dir, book.chapters.length, dir, (to) => show(to, { slide: dir })));
   show(chapter, { frac: b.position?.frac || 0 });
 }
 /* ----- Selecting text in a book ----- */
@@ -6031,21 +5970,37 @@ function deleteBookNote(id) {
   onBookNotesChanged?.();
   api('DELETE', `/api/library-notes/${id}`).catch(() => toast("Couldn't delete the note. Try again when you're connected."));
 }
+// The selection bubble, the same over any text (the Bible, a commentary, a book, a PDF): highlight colours and a note
+// (when there's somewhere to keep them), Copy, any buttons of its own, and Dictionary, which opens inside it.
+// swatch(colour): highlight; note(): write a note; copy(): the text to copy; done(): clear the selection;
+// tokens and place: for the dictionary (the words, when not the reader's, and putting the bubble back by them).
+function selectionBubble({ swatch = null, swatchLabel = (c) => `Highlight ${tr(c)}`, note = null, noteLabel = 'Note', noteIcon = ICONS.notes,
+  copy, extra = [], dictionary = true, done, tokens = null, place = positionToolbar, className = '' }) {
+  const dictBtn = dictionary ? bubbleBtn('Dictionary', ICONS.dictionary, () => toggleDictionary(bar, dictBtn, { tokens, place }), 'dict-btn') : null;
+  const bar = h('div', { class: `sel-toolbar ${className}`.trim(), role: 'toolbar', 'aria-label': 'Selection actions' },
+    h('div', { class: 'row' },
+      ...(swatch ? [...COLORS.map((c) => h('button', { class: 'swatch', dataset: { c }, 'aria-label': swatchLabel(c), onclick: () => swatch(c) })),
+        h('span', { class: 'sel-divider', 'aria-hidden': 'true' })] : []),
+      note ? bubbleBtn(noteLabel, noteIcon, note) : null,
+      bubbleBtn('Copy', ICONS.copy, async () => { await copyText(copy()); done(); }),
+      ...extra, dictBtn));
+  return bar;
+}
+// Copy text, saying whether it worked.
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast('Copied'); return true; } catch { toast("Couldn't copy"); return false; }
+}
+// A book's (an EPUB's or a PDF's) bubble: highlighting and notes are kept with the book (draft(colour) gives the note).
+function bookBubble({ draft = null, quote, done, noteFirstDone = false, ...rest }) {
+  return selectionBubble({ ...rest, copy: quote, done,
+    swatch: draft && ((c) => { saveBookNote(draft(c)); done(); toast('Highlighted'); }),
+    note: draft && (() => { const d = draft('yellow'); if (noteFirstDone) done(); noteEditor(d, { isNew: true }); }) });
+}
 function showBookToolbar() {
   const { start, end } = state.selection;
   const draft = (color) => ({ id: newId(), lib: lib.current.id, chapter: lib.chapter, start: { verse: start.v, word: start.w }, end: { verse: end.v, word: end.w },
     color, quote: selectedQuote().slice(0, 4000), body: '' });
-  const bar = h('div', { class: 'sel-toolbar', role: 'toolbar', 'aria-label': 'Selection actions' },
-    h('div', { class: 'row' }, ...COLORS.map((c) => h('button', { class: 'swatch', dataset: { c }, 'aria-label': `Highlight ${tr(c)}`, onclick: () => {
-      saveBookNote(draft(c)); clearSelection(); toast('Highlighted');
-    } })),
-    h('span', { class: 'sel-divider', 'aria-hidden': 'true' }),
-    bubbleBtn('Note', ICONS.notes, () => noteEditor(draft('yellow'), { isNew: true })),
-    bubbleBtn('Copy', ICONS.copy, async () => {
-      try { await navigator.clipboard.writeText(selectedQuote()); toast('Copied'); } catch { toast("Couldn't copy"); }
-      clearSelection();
-    }),
-    bubbleBtn('Dictionary', ICONS.dictionary, (e) => toggleDictionary(bar, e.currentTarget), 'dict-btn')));
+  const bar = bookBubble({ draft, quote: () => selectedQuote(), done: () => clearSelection() });
   reader.toolbar = bar;
   document.body.append(bar);
   positionToolbar();
