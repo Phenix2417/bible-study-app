@@ -6031,27 +6031,55 @@ async function shelfBookmarksPage(only = null) {
   bookmarksPage(only ? only.title : tr('Shelf'), which, (x) => openShelfBookAt(x.book, { chapter: x.chapter, frac: x.frac || 0 }), {
     describe: (x) => {
       const b = byId.get(x.book);
-      const place = x.kind === 'pdf' ? { main: x.label } : b ? shelfPlace(b, opened.get(b.id), x.chapter) : { main: x.label };
+      const place = b ? shelfPlace(b, opened.get(b.id), x.chapter, null, x.kind === 'pdf' ? x.label : null) : { main: x.label };
       return { over: only ? null : b?.title || x.title, ...place };
     } });
 }
-// The ebooks among these (once each), opened for their contents: book id -> book.
+// These books' contents (once each): book id -> { toc: [{ label, chapter, depth }] } — an ebook opened; a PDF's outline
+// (its chapter = a page index), read once and kept on the phone.
 async function openedShelfBooks(list) {
   const opened = new Map();
-  await Promise.all([...new Set(list)].filter((b) => b.format !== 'pdf').map(async (b) => { try { opened.set(b.id, await openShelfBook(b)); } catch { /* "Chapter n" then */ } }));
+  await Promise.all([...new Set(list)].map(async (b) => {
+    try { opened.set(b.id, b.format === 'pdf' ? { toc: await pdfOutlineOf(b) } : await openShelfBook(b)); } catch { /* by number then */ }
+  }));
   return opened;
 }
-// Where in a shelf book: a PDF's page as printed; an ebook's chapter by its name in the book's contents (no number),
-// and under it the parts it's in: subtitle, lesson, section … (each level of the contents down to the place).
-function shelfPlace(b, book, chapter, printed = null) {
-  if (b.format === 'pdf') return { main: pageLabel(printed || chapter + 1) };
+async function pdfOutlineOf(b) {
+  const key = `pdfOutline.${b.id}`, kept = store.get(key, null);
+  if (kept) return kept;
+  const doc = await openShelfPdf(b);
+  const out = [];
+  try {
+    const walk = async (items, depth) => {
+      for (const it of items || []) {
+        let page = -1;
+        try {
+          const dest = typeof it.dest === 'string' ? await doc.getDestination(it.dest) : it.dest;
+          if (Array.isArray(dest)) page = typeof dest[0] === 'number' ? dest[0] : await doc.getPageIndex(dest[0]);
+        } catch { /* no page for it */ }
+        const label = String(it.title || '').replace(/\s+/g, ' ').trim();
+        if (label && page >= 0) out.push({ label, chapter: page, depth });
+        await walk(it.items, depth + 1);
+      }
+    };
+    await walk(await doc.getOutline(), 0);
+  } finally { doc.destroy(); }
+  store.set(key, out);
+  return out;
+}
+// Where in a shelf book, by name from its contents (an ebook's, or a PDF's outline), no numbers: the chapter, and under
+// it the parts it's in (subtitle › lesson › section …); a PDF adds its page as printed. Without contents: the page,
+// or "Chapter n".
+function shelfPlace(b, book, chapter, printed = null, pageText = null) {
+  const pdf = b.format === 'pdf', page = pdf ? pageText || pageLabel(printed || chapter + 1) : null;
   const toc = book?.toc || [];
   let at = -1;
   toc.forEach((t, k) => { if (t.chapter <= chapter) at = k; });
-  if (at < 0) return { main: book?.chapterTitle?.(chapter) || chapterLabel(chapter) };
+  if (at < 0) return pdf ? { main: page } : { main: book?.chapterTitle?.(chapter) || chapterLabel(chapter) };
   const path = [toc[at]];
   for (let k = at - 1; k >= 0 && path[0].depth > 0; k--) if (toc[k].depth < path[0].depth) path.unshift(toc[k]);
-  return { main: path[0].label, sub: path.length > 1 ? path.slice(1).map((t) => t.label).join(' › ') : null };
+  const sub = [path.slice(1).map((t) => t.label).join(' › '), page].filter(Boolean).join(' · ');
+  return { main: path[0].label, sub: sub || null };
 }
 // An EPUB on the shelf, in the Bible reader: its translations side by side, if it's been added as a Bible. If not, it's
 // offered to be added (the app reads its books, chapters and verses and shows what it found first), and once added
