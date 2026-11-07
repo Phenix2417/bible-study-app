@@ -4081,23 +4081,18 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // left or top): across then down — or, for a page in small columns, down each side first; past the last part it goes
   // to the next page (its top left), and back from the first, to the page before (its bottom right).
   // An enlarged page's parts: where the view stands across (xs) and down (ys), and all of them in reading order.
-  // Across, a page in small columns has one stop per column, each column in the middle of the view; others, its two sides.
+  // Across: as many views side by side as the times it's enlarged, rounded up — two at 2×, three at 2.5× — evenly
+  // spread from the left edge to the right (so on a page of 3 columns at 2.5×, each column about in the middle).
   const partsOf = (sheet) => {
     const maxX = Math.max(0, sheet.scrollWidth - sheet.clientWidth), maxY = Math.max(0, sheet.scrollHeight - sheet.clientHeight);
     const band = Math.max(1, sheet.clientHeight * (1 - OVERLAP));
-    let xs = maxX > 4 ? [0, maxX] : [0];
-    const cols = downOf(sheet), colx = sheet.dataset.colx ? JSON.parse(sheet.dataset.colx) : null;
-    if (colx && maxX > 4) {
-      const pg = sheet.firstChild, pr = pg.getBoundingClientRect(), sr = sheet.getBoundingClientRect(), [cl, , cr] = cropOf(sheet);
-      const left = pr.left - sr.left - sheet.clientLeft + sheet.scrollLeft;
-      xs = [];
-      for (const [a, b] of colx) {
-        const mid = left + pr.width * (((a + b) / 2 - cl) / (cr - cl));
-        const x = Math.round(Math.max(0, Math.min(maxX, mid - sheet.clientWidth / 2)));
-        if (!xs.length || x - xs[xs.length - 1] > 4) xs.push(x);
-      }
-    }
-    const ys = []; for (let y = 0; y < maxY - 4; y += band) ys.push(Math.round(y)); ys.push(maxY);
+    const cols = downOf(sheet);
+    const k = maxX > 4 ? Math.max(2, Math.ceil(enlargeTimes(sheet) - 0.01)) : 1;
+    const xs = [];
+    for (let i = 0; i < k; i++) { const x = k === 1 ? 0 : Math.round((maxX * i) / (k - 1)); if (!xs.length || x - xs[xs.length - 1] > 4) xs.push(x); }
+    // Down: bands about a screen tall (overlapping a little), evenly spread so none is just a sliver.
+    const nb = maxY > 4 ? Math.ceil(maxY / band - 0.01) : 0, ys = [];
+    for (let i = 0; i <= nb; i++) ys.push(nb ? Math.round((maxY * i) / nb) : 0);
     // The page's own reading order: down each column first for a page in small columns, else across, then down.
     const parts = cols ? xs.flatMap((x) => ys.map((y) => [x, y])) : ys.flatMap((y) => xs.map((x) => [x, y]));
     return { xs, ys, parts };
