@@ -4059,7 +4059,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     }
     const row = ys.reduce((best, y, i) => (Math.abs(y - sheet.scrollTop) < Math.abs(ys[best] - sheet.scrollTop) ? i : best), 0);
     const to = row + dir;
-    if (to < 0 || to >= ys.length) { arriveAt = dir > 0 ? 'start' : 'end'; turn(dir); return; }
+    // At the bottom (or top) already: on to the next (or previous) part in reading order — the page only changes from
+    // its last part (bottom right) or first (top left).
+    if (to < 0 || to >= ys.length) { step(dir); return; }
     markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], [sheet.scrollLeft, ys[to]]);
     sheet.scrollTo({ left: sheet.scrollLeft, top: ys[to], behavior: 'smooth' });
   };
