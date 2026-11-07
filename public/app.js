@@ -4536,7 +4536,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   const tapAction = (x, y) => {
     const side = sideOfTap(pages, x), v = endOfTap(pages, y);
     if (zoom <= 1) return side ? () => turn(side) : null; // full view: left and right turn the page; top and bottom do nothing
-    // Enlarged, a corner goes to the part that way diagonally (if there is one; else nothing).
+    // Enlarged, a corner goes to the part that way diagonally (if there's none, as a tap on that side does).
     if (side && v) return () => diagonal(side, v);
     // The right goes on through the page's parts in reading order (and on to the next page); the left goes back the same
     // way. The top and bottom only move up or down.
@@ -4549,7 +4549,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (!sheet) return;
     const { xs, ys } = partsOf(sheet);
     const c = nearest(xs, sheet.scrollLeft) + dx, r = nearest(ys, sheet.scrollTop) + dy;
-    if (c < 0 || c >= xs.length || r < 0 || r >= ys.length) return;
+    if (c < 0 || c >= xs.length || r < 0 || r >= ys.length) { step(dx); return; } // (none that way: as a side tap — the next part, or page)
     hideBarsToMove();
     markSeen(sheet, [sheet.scrollLeft, sheet.scrollTop], [xs[c], ys[r]]);
     sheet.scrollTo({ left: xs[c], top: ys[r], behavior: 'smooth' });
@@ -5967,7 +5967,7 @@ const GESTURES = {
   pdf: [
     ['Tap at the left or right edge', 'Next or previous page (enlarged: the next or previous part)'],
     ['Tap at the top or bottom edge (enlarged)', 'Up or down'],
-    ['Tap a corner (enlarged)', 'The part that way, diagonally'],
+    ['Tap a corner (enlarged)', 'The part that way, diagonally (else as a side tap)'],
     ['Double tap at an edge', 'Straight to the next or previous page'],
     ['Double tap elsewhere', 'Zoom: whole page, 2×, 2.5×'],
     ['Tap in the middle', 'Show or hide the bars and buttons'],
