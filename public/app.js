@@ -1059,14 +1059,16 @@ function enableChapterSwipe(el, content, onSwipe0, { blocked = () => false, side
   el.addEventListener('pointerdown', (e) => {
     clearTimeout(pendingTurn); pendingTurn = null;
     if ((e.pointerType === 'mouse' && e.button !== 0) || blocked() || state.selection || e.target.closest('button, a, input, .handle')) return;
-    g = { x: e.clientX, y: e.clientY, id: e.pointerId, dx: 0, horiz: null, t: Date.now() };
+    // (A slide from the very edges is for going back, or to the next tab; a tap there still turns the page.)
+    const edge = e.pointerType !== 'mouse' && (e.clientX <= EDGE || e.clientX >= window.innerWidth - EDGE);
+    g = { x: e.clientX, y: e.clientY, id: e.pointerId, dx: 0, horiz: null, t: Date.now(), edge };
   });
   el.addEventListener('pointermove', (e) => {
     if (!g || e.pointerId !== g.id) return;
     if (state.selection) { g = null; settle(); return; } // a long-press started a selection
     const dx = e.clientX - g.x, dy = e.clientY - g.y;
     if (g.horiz === null && Math.hypot(dx, dy) > 10) g.horiz = Math.abs(dx) > Math.abs(dy) * 1.3;
-    if (!g.horiz) return;
+    if (!g.horiz || g.edge) return;
     g.dx = dx;
     const c = moving();
     c.style.transition = 'none';
@@ -1075,10 +1077,10 @@ function enableChapterSwipe(el, content, onSwipe0, { blocked = () => false, side
   });
   const end = (e) => {
     if (!g) return;
-    const { dx, horiz, x, y, t } = g;
+    const { dx, horiz, x, y, t, edge } = g;
     g = null;
     settle();
-    if (horiz && Math.abs(dx) > 75) { onSwipe(dx < 0 ? 1 : -1); return; }
+    if (horiz && Math.abs(dx) > 75) { if (!edge) onSwipe(dx < 0 ? 1 : -1); return; }
     // A tap (short, hardly moved) near a side, not on a link, picture or button.
     if (!sideTaps || e.type !== 'pointerup' || horiz || Date.now() - t > 350 || Math.hypot(e.clientX - x, e.clientY - y) > 10 || state.selection) return;
     if (e.target.closest('a, button, input, textarea, img, .bk-link, .handle')) return;
@@ -6471,26 +6473,34 @@ function goUp() {
   window.addEventListener('popstate', () => { if (goUp()) guard(); else history.back(); });
 }
 function slideBack() { history.back(); } // (the same as the phone's back: up a step, or out of the app)
-// A slide to the right from the very left edge goes back (to the screen before; from the first, out of the app) — anywhere but on the pages read by turning (the Bible, a book, a PDF, the commentary,
-// where it turns the page), over a sheet or menu, or on something that itself scrolls sideways.
+// Slides in from the very edges (24px), everywhere but over a PDF or a file being looked at (which have their own):
+// from the left, back (as the phone's back: up a step, or out of the app); from the right, on to the tab on the right
+// (Bible → Notes → Shelf → Chat) — only from a tab's own screen, and nothing past the last. (The page-turning slides
+// leave the edges to these.)
+const EDGE = 24;
+function nextTab() {
+  const i = TAB_ORDER.indexOf(state.tab);
+  if (i < 0 || i === TAB_ORDER.length - 1 || document.querySelector('.scrim, .more-menu, .msg-pop, .toc-page, .file-preview')) return;
+  clearSelection();
+  state.tab = TAB_ORDER[i + 1];
+  render();
+}
 {
   let start = null;
-  const scrollsSideways = (el) => { for (let n = el; n && n !== document.body; n = n.parentElement) { if (n.scrollWidth > n.clientWidth + 2 && /(auto|scroll)/.test(getComputedStyle(n).overflowX)) return true; } return false; };
   document.addEventListener('touchstart', (e) => {
     start = null;
-    if (e.touches.length !== 1 || !state.auth || ['read', 'book', 'commentary'].includes(state.tab)) return;
-    if (document.querySelector('.file-preview, .scrim, .more-menu, .msg-pop, .toc-page, .sel-toolbar') || state.selection) return;
-    if (e.target.closest?.('input, textarea, [contenteditable], .handle') || scrollsSideways(e.target)) return;
-    const t = e.touches[0];
-    if (t.clientX > 24) return; // (only from the very left edge, as the phone's own back — a slide across the screen does its own thing)
-    start = { x: t.clientX, y: t.clientY, time: Date.now() };
+    if (e.touches.length !== 1 || !state.auth || document.querySelector('.file-preview')) return;
+    const t = e.touches[0], side = t.clientX <= EDGE ? 'left' : t.clientX >= window.innerWidth - EDGE ? 'right' : null;
+    if (side) start = { side, x: t.clientX, y: t.clientY, time: Date.now() };
   }, { passive: true });
   document.addEventListener('touchend', (e) => {
     if (!start) return;
-    const t = e.changedTouches[0], dx = t.clientX - start.x, dy = t.clientY - start.y;
-    const ok = dx > 80 && Math.abs(dy) < dx * 0.5 && Date.now() - start.time < 700;
+    const t = e.changedTouches[0], dx = t.clientX - start.x, dy = t.clientY - start.y, { side } = start;
+    const ok = Math.abs(dx) > 80 && Math.abs(dy) < Math.abs(dx) * 0.5 && Date.now() - start.time < 700;
     start = null;
-    if (ok) slideBack();
+    if (!ok) return;
+    if (side === 'left' && dx > 0) slideBack();
+    if (side === 'right' && dx < 0) nextTab();
   }, { passive: true });
 }
 async function render() {
