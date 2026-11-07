@@ -938,6 +938,41 @@ function paint() {
 function setAttr(el, name, val) { if (val) el.setAttribute(name, val); else el.removeAttribute(name); }
 
 // Which side of the page a tap is on: -1 near the left edge, 1 near the right, 0 elsewhere (the outer fifth, at most 100px).
+// A long press on something (half a second: it darkens and the phone buzzes) opens its menu when the finger lifts —
+// fn(x, y) — and the tap that follows is swallowed (so it neither opens the thing nor closes the menu at once).
+// A right-click with a mouse does the same. The same everywhere: messages, books on the shelf.
+function onLongPress(el, fn) {
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (!e.pointerType || e.pointerType === 'mouse') fn(e.clientX, e.clientY); // (a touch is handled below)
+  });
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    const x = e.clientX, y = e.clientY;
+    let held = false;
+    const timer = setTimeout(() => { held = true; el.classList.add('held'); navigator.vibrate?.(10); }, 500);
+    const done = () => {
+      clearTimeout(timer); el.removeEventListener('pointermove', moved);
+      el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', done);
+      if (!held) el.classList.remove('held');
+    };
+    const moved = (ev) => { if (Math.hypot(ev.clientX - x, ev.clientY - y) > 10) { held = false; el.classList.remove('held'); done(); } };
+    const up = () => {
+      const wasHeld = held; done();
+      el.classList.remove('held');
+      if (!wasHeld) return;
+      // The tap the lift makes lands wherever it lands — on what was held, or on the backdrop of the sheet just opened
+      // (which would close it at once): swallowed, wherever.
+      const swallow = (ev) => { ev.preventDefault(); ev.stopPropagation(); document.removeEventListener('click', swallow, true); };
+      document.addEventListener('click', swallow, true);
+      setTimeout(() => document.removeEventListener('click', swallow, true), 600);
+      fn(x, y);
+    };
+    el.addEventListener('pointermove', moved);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', done);
+  });
+}
 // Every tap that turns a page or moves to another part, in every reader, is in the same narrow strip along the edges
 // (12% of the width, at least 42px) — so the rest of the page is free for everything else (zooming, selecting…).
 const edgeStrip = (r) => Math.max(42, r.width * 0.12);
@@ -5147,41 +5182,8 @@ async function renderChatPage() {
       area: { top: Math.max(list.getBoundingClientRect().top, 8) - 4, bottom: innerHeight - 4 } });
     pop.querySelector('button')?.focus({ preventScroll: true });
   }
-  // A long press anywhere on a message opens its menu, links and cards included (a tap does what it always did);
-  // right-click does the same with a mouse.
-  function messageActions(bubble, m) {
-    let suppressClick = false;
-    bubble.addEventListener('click', (e) => {
-      if (suppressClick) { suppressClick = false; e.preventDefault(); e.stopPropagation(); }
-    }, true);
-    bubble.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      if (!e.pointerType || e.pointerType === 'mouse') messageMenu(bubble, m, { x: e.clientX, y: e.clientY }); // a touch is handled below
-    });
-    // After half a second the bubble darkens (and the phone buzzes); the menu opens when the finger lifts, and the
-    // click that follows is swallowed, so it neither follows a link nor closes the menu at once.
-    bubble.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse') return;
-      const x = e.clientX, y = e.clientY;
-      let held = false;
-      const timer = setTimeout(() => { held = true; bubble.classList.add('held'); navigator.vibrate?.(10); }, 500);
-      const done = () => {
-        clearTimeout(timer); bubble.removeEventListener('pointermove', moved);
-        bubble.removeEventListener('pointerup', up); bubble.removeEventListener('pointercancel', done);
-        if (!held) bubble.classList.remove('held');
-      };
-      const moved = (ev) => { if (Math.hypot(ev.clientX - x, ev.clientY - y) > 10) { held = false; bubble.classList.remove('held'); done(); } };
-      const up = () => {
-        const wasHeld = held; done();
-        if (!wasHeld) return;
-        suppressClick = true; setTimeout(() => { suppressClick = false; }, 600);
-        messageMenu(bubble, m, { x, y });
-      };
-      bubble.addEventListener('pointermove', moved);
-      bubble.addEventListener('pointerup', up);
-      bubble.addEventListener('pointercancel', done);
-    });
-  }
+  // A long press anywhere on a message opens its menu, links and cards included (a tap does what it always did).
+  function messageActions(bubble, m) { onLongPress(bubble, (x, y) => messageMenu(bubble, m, { x, y })); }
   const send = async () => {
     const text = input.value.trim();
     if (editing) {
@@ -5651,12 +5653,15 @@ async function renderLibrary() {
         h('button', { class: 'filled-btn', onclick: pick }, 'Add a book')));
       return;
     }
-    grid.replaceChildren(...books.map((b) => h('div', { class: 'lib-card' },
-      h('button', { class: 'lib-open', type: 'button', 'aria-label': `Open ${b.title}`, onclick: () => openLibraryBook(b) },
+    grid.replaceChildren(...books.map((b) => {
+      const open = h('button', { class: 'lib-open', type: 'button', 'aria-label': `Open ${b.title}`, onclick: () => openLibraryBook(b) },
         coverImg(b),
         h('span', { class: 'lib-title' }, b.title),
-        h('span', { class: 'lib-meta' }, [b.author, bookProgress(b) != null ? `${bookProgress(b)}%` : null].filter(Boolean).join(' · '))),
-      h('button', { class: 'icon-btn lib-more', type: 'button', 'aria-label': `Book options: ${b.title}`, title: 'Book options', onclick: () => bookOptions(b) }, svg(ICONS.more)))));
+        h('span', { class: 'lib-meta' }, [b.author, bookProgress(b) != null ? `${bookProgress(b)}%` : null].filter(Boolean).join(' · ')));
+      onLongPress(open, () => bookOptions(b)); // (a long press: the book's options, as its ⋯)
+      return h('div', { class: 'lib-card' }, open,
+        h('button', { class: 'icon-btn lib-more', type: 'button', 'aria-label': `Book options: ${b.title}`, title: 'Book options', onclick: () => bookOptions(b) }, svg(ICONS.more)));
+    }));
   };
   draw(lib.books || store.get(`library.${uid()}`, null));
   try { draw(await loadLibrary()); } catch { if (state.tab === 'books') draw(lib.books || store.get(`library.${uid()}`, null), true); }

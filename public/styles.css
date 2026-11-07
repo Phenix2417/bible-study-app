@@ -840,6 +840,8 @@ span.verse-card-text { display: block; }
 .option-row.danger-row, .option-row.danger-row .line-icon { color: var(--error); }
 .edit-bar .chat-attach-main { border-left-color: var(--primary); }
 .chat-bubble.held { filter: brightness(.9); transition: filter .15s; }
+.lib-open.held { filter: brightness(.9); transition: filter .15s; } /* (held: its options open when the finger lifts) */
+.lib-open, .lib-open img { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 
 /* ---------- files in chat ---------- */
 .chat-plus .line-icon { transition: transform .15s; }
