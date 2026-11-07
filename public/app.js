@@ -4541,12 +4541,12 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (e.touches.length === 2) { clearTimeout(tapTimer); clearTimeout(longTimer); down = null; pinch = { d: dist(e.touches), z: zoom, mid: mid(e.touches) }; e.preventDefault(); return; }
     if (e.target.closest?.('.pdf-note-mark')) { down = null; return; } // (a note's pencil: its own tap)
     const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now(), hadSel: !!sel };
-    // Enlarged, one finger moves the page, all of it within a short reach: a stretch ¾ of the screen wide, and as tall
+    // Enlarged, one finger moves the page, all of it within a short reach: a stretch half the screen wide, and as tall
     // as the page's shape makes it (a page 3 wide and 4 tall: 4/3 of that), stands for the whole page — so the page moves
     // the same for the finger's every step either way, and stops at its edges. Each new touch starts from where it is.
     const sheet = sheets[at - 1];
     if (zoom > 1 && sheet) {
-      const pg = sheet.firstChild, scale = pg.offsetWidth / (window.innerWidth * 0.75);
+      const pg = sheet.firstChild, scale = pg.offsetWidth / (window.innerWidth / 2);
       down.pan = { sheet, scale, left: sheet.scrollLeft, top: sheet.scrollTop };
     }
     // A double tap (at the same spot): near a side, straight to the next (or previous) page; elsewhere, it zooms.
