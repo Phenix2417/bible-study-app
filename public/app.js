@@ -4955,10 +4955,14 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
       if (!str.trim()) continue;
       const m = Util.transform(vp.transform, it.transform), size = Math.hypot(m[2], m[3]) || 10;
       if (Math.abs(m[1]) > Math.abs(m[0])) continue; // (turned text)
-      const w = it.width, re = /[぀-ヿ㐀-鿿豈-﫿]|[\p{L}\p{N}'’-]+/gu;
-      // Where each word sits along its run of text: measured in the run's own kind of type, scaled to the run's width.
+      // Words: letters and numbers (a Chinese or Japanese character each); text in characters that aren't letters — a
+      // PDF that keeps its text in codes of its own — by what's between its spaces, so it can still be selected.
+      const re = /[\p{L}\p{M}\p{N}]/u.test(str) ? /[぀-ヿ㐀-鿿豈-﫿]|[\p{L}\p{M}\p{N}'’-]+/gu : /\S+/gu;
+      // Where each word sits along its run of text: measured in the run's own kind of type, scaled to the run's width
+      // (a run whose width the PDF doesn't give: as wide as that type at its size).
       measureCtx.font = `100px ${tc.styles[it.fontName]?.fontFamily || 'serif'}`;
       const total = measureCtx.measureText(str).width || str.length;
+      const w = it.width > 0 ? it.width : (total * size) / 100;
       const along = (i) => (w * (measureCtx.measureText(str.slice(0, i)).width || i)) / total;
       let mm;
       while ((mm = re.exec(str))) {
@@ -5007,13 +5011,16 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     if (!pg) return -1;
     const words = await wordsOf(at), pr = pg.getBoundingClientRect(), [cl, ct, cr, cb] = cropOf(sheet);
     const fx = cl + ((cx - pr.left) / pr.width) * (cr - cl), fy = ct + ((cy - pr.top) / pr.height) * (cb - ct);
+    // (Measured on the screen: a word within a fingertip of the point — 24px — counts, the closest first; a line
+    // away counts more than letters away.)
+    const pxX = pr.width / (cr - cl), pxY = pr.height / (cb - ct);
     let best = -1, bestD = Infinity;
     words.forEach((wd, i) => {
       const dx = fx < wd.x ? wd.x - fx : fx > wd.x + wd.w ? fx - wd.x - wd.w : 0, dy = fy < wd.y ? wd.y - fy : fy > wd.y + wd.h ? fy - wd.y - wd.h : 0;
-      const d = Math.hypot(dx * 3, dy); // (lines count more than letters)
+      const d = Math.hypot(dx * pxX, dy * pxY * 1.5);
       if (d < bestD) { bestD = d; best = i; }
     });
-    return best >= 0 && (nearest || bestD < 0.008) ? best : -1;
+    return best >= 0 && (nearest || bestD < 24) ? best : -1;
   };
   // Highlights and notes saved on this page (a shelf book's): drawn on it; a tap on one opens its note.
   const bookId = opts.bookId || null;
