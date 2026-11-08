@@ -2552,10 +2552,12 @@ function addCommentarySheet() {
   const close = openSheet(() => [h('h2', {}, 'Add a commentary'), body, file], { label: 'Add a commentary' });
   const pickFrom = (books) => body.replaceChildren(
     h('p', { class: 'confirm-text' }, 'Choose a commentary from your shelf (EPUB or MOBI). The app reads its Bible books, chapters and verses and shows you what it found first.'),
+    ...(books.length ? [] : [h('p', { class: 'empty-inline' }, 'No books on your shelf mention 圣经 or Bible in their details.')]),
     ...books.map((b) => h('button', { class: 'option-row', type: 'button', onclick: () => readIt(shelfBookBytes(b), b.title, b) },
       svg(ICONS.books), h('span', { class: 'sort-name' }, b.title), h('span', { class: 'sort-dir' }, b.format.toUpperCase()))),
     h('button', { class: 'option-row', type: 'button', onclick: () => file.click() }, svg(ICONS.plus), h('span', {}, 'Choose a file…')));
-  loadLibrary().then((all) => pickFrom(all.filter(isEbook))).catch(() => pickFrom((lib.books || []).filter(isEbook)));
+  // (Only books that say they're about the Bible: an EPUB or MOBI with 圣经 / Bible in its details.)
+  loadLibrary().then((all) => pickFrom(all.filter((b) => bibleOnShelf(b)))).catch(() => pickFrom((lib.books || []).filter((b) => bibleOnShelf(b))));
   // (shelfBook: the shelf book it's read from; or file: one chosen here, put on the shelf when it's added.)
   async function readIt(bufPromise, title, shelfBook, chosen = null) {
     body.replaceChildren(h('p', { class: 'confirm-text' }, 'Reading the commentary…'));
@@ -6541,7 +6543,7 @@ async function openAsBible(b) {
     clearSelection(); state.tab = 'read'; render();
   });
 }
-// Open as Bible is offered only for an EPUB or MOBI whose details say it's a Bible (圣经 / 聖經 / Bible in its title, authors,
+// Open as Bible, and the books to add a commentary from, are offered only for an EPUB or MOBI whose details say it's a Bible (圣经 / 聖經 / Bible in its title, authors,
 // publisher, subjects or description): from the shelf's title and author, and all of the book's own details once it's been opened.
 const BIBLE_WORD = /圣经|聖經|bible/i;
 function bibleOnShelf(b, info = lib.opened.get(b.id) && epubInfo(lib.opened.get(b.id))) {
