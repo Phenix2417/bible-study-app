@@ -444,10 +444,12 @@ function enableSwipeToClose(sheet, scrim, close) {
   const scrolledInside = (el) => { for (; el && el !== sheet; el = el.parentElement) if (el.scrollTop > 0) return true; return sheet.scrollTop > 0; };
   const start = (y, target) => {
     const onBar = y - sheet.getBoundingClientRect().top < 40;
-    g = { y, t: performance.now(), dy: 0, onBar, ok: onBar || !scrolledInside(target), dragging: false };
+    // (Not from a row that's dragged to reorder: that moves the row, not the sheet.)
+    g = { y, t: performance.now(), dy: 0, onBar, ok: onBar || (!scrolledInside(target) && !target?.closest?.('.draggable')), dragging: false };
   };
   const move = (y) => {
     if (!g || !g.ok) return false;
+    if (sheet.querySelector('.dragging')) { g.ok = false; sheet.style.transform = ''; scrim.style.backgroundColor = ''; return false; }
     g.dy = y - g.y;
     if (!g.dragging) { if (g.dy < 8) return false; g.dragging = true; sheet.style.transition = 'none'; }
     const d = Math.max(0, g.dy);
@@ -2180,17 +2182,18 @@ function wikiSection(found, lang) {
         }) : null), text,
       h('div', { class: 'wiki-actions' }, more, h('a', { class: 'wiki-link', href: x.url, target: '_blank', rel: 'noopener noreferrer' }, zh ? '在维基百科阅读' : 'Read on Wikipedia'))));
 }
-// The dictionary bubble's sources, in the person's order (the ✎ after the buttons edits it), and which of them open by
-// themselves: every one switched on that has the word (English: its definition — off, it waits behind its button).
-// If none of those has it, the first in the order that does opens. Theology and Doctrine are one item.
+// The dictionary bubble's sources, in the person's order (the ✎ after the buttons edits it), and which may open by
+// themselves (up to DICT_AUTO_MAX): of those switched on, the first that has the word opens — just that one (English:
+// its definition is shown; otherwise it waits behind its button). Theology and Doctrine are one item.
 const DICT_SOURCES = ['english', 'theology', 'easton', 'isbe', 'topical', 'greek', 'hebrew', 'wiki'];
-const DICT_AUTO = ['english'];
+const DICT_AUTO = ['english', 'theology', 'easton', 'isbe'];
+const DICT_AUTO_MAX = 4;
 function dictPrefs() {
   const p = store.get('dictSources', null) || {};
   const known = (list) => list.filter((k, i) => DICT_SOURCES.includes(k) && list.indexOf(k) === i);
   const order = known(Array.isArray(p.order) ? p.order : []);
   for (const k of DICT_SOURCES) if (!order.includes(k)) order.push(k);
-  return { order, auto: new Set(Array.isArray(p.auto) ? known(p.auto) : DICT_AUTO) };
+  return { order, auto: new Set((Array.isArray(p.auto) ? known(p.auto) : DICT_AUTO).slice(0, DICT_AUTO_MAX)) };
 }
 const dictSourceLabel = (k) => ({ english: 'English definition', theology: 'Theology & Doctrine', easton: 'Easton', isbe: 'ISBE',
   topical: LANG === 'zh' ? '主题查经' : 'Topical Bible', greek: LANG === 'zh' ? '希腊文' : 'Greek', hebrew: LANG === 'zh' ? '希伯来文' : 'Hebrew',
@@ -2207,7 +2210,7 @@ function editDictSources(onChange) {
     const rowFor = (k) => {
       const name = dictSourceLabel(k);
       const sw = h('input', { type: 'checkbox', class: 'switch', checked: p.auto.has(k), 'aria-label': `${tr('Opens by itself')}: ${tr(name)}`,
-        onchange: () => { if (sw.checked) p.auto.add(k); else p.auto.delete(k); save(); } });
+        onchange: () => { if (sw.checked) p.auto.add(k); else p.auto.delete(k); full(); save(); } });
       const row = h('div', { class: 'manage-row draggable', role: 'listitem', tabindex: 0, dataset: { id: k },
         onkeydown: (e) => { // (the arrow keys move it too)
           const sib = { ArrowUp: row.previousElementSibling, ArrowDown: row.nextElementSibling }[e.key];
@@ -2223,9 +2226,12 @@ function editDictSources(onChange) {
       return row;
     };
     list = h('div', { class: 'mine-list', role: 'list', 'aria-label': 'Dictionary sources, in order' }, ...p.order.map(rowFor));
+    // (Four on: the others can't be switched on till one is switched off.)
+    const full = () => list.querySelectorAll('.switch').forEach((x) => { x.disabled = !x.checked && p.auto.size >= DICT_AUTO_MAX; });
+    full();
     return [
       h('div', { class: 'manage-head' }, h('h2', {}, 'Dictionary buttons'), h('button', { class: 'filled-btn', type: 'button', onclick: close }, 'Done')),
-      h('p', { class: 'hint' }, 'Press and hold one, then drag it to change the order. Switched on: it opens by itself when the word has it.'),
+      h('p', { class: 'hint' }, 'Press and hold one, then drag it to change the order. Switch on up to 4: the first of them the word has opens by itself.'),
       list,
       h('div', { class: 'sheet-actions' }, h('button', { class: 'text-btn', type: 'button', onclick: () => {
         store.del('dictSources'); onChange?.(); close(); editDictSources(onChange);
@@ -2528,11 +2534,11 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     // themselves — or, if none of them has the word, the first in the order that has it.
     const settle = {};
     const ready = Object.fromEntries(DICT_SOURCES.map((k) => [k, new Promise((r) => { settle[k] = (b) => r(b?.length ? b : null); })]));
-    // English: its definition — shown straight away if it's switched on (no button then), else behind a button like the
-    // others, in its place in the order.
-    const auto = dictPrefs().auto;
+    // English: its definition — shown straight away when it's the first switched on; else it waits behind a button like
+    // the others, in its place in the order (unless it turns out to be the first switched on the word has).
+    const { order, auto } = dictPrefs();
     if (enEl) {
-      enEl.hidden = !auto.has('english');
+      enEl.hidden = order.find((k) => auto.has(k)) !== 'english';
       const enBtn = h('button', { class: 'bd-jump src-english', type: 'button', dataset: { key: 'english' }, 'aria-label': 'Show the English definition',
         onclick: () => { enEl.hidden = false; reveal(enEl); } }, 'English');
       (enRes ? enRes.catch(() => null).then(() => enEl.isConnected) : Promise.resolve(true)).then((has) => {
@@ -2540,19 +2546,16 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
         settle.english(has ? [enBtn] : null);
       });
     } else settle.english(null);
-    const openQuietly = (btns) => { quiet = true; try { btns.forEach((b) => b.click()); } finally { quiet = false; } };
     if (!openSrc) (async () => {
-      const { order } = dictPrefs();
-      const opened = await Promise.all([...auto].map(async (k) => {
-        const b = await ready[k];
-        if (b && bibleSlot.isConnected && !(k === 'english' && !enEl.hidden)) openQuietly(b);
-        return !!b;
-      }));
-      if (opened.includes(true)) return;
       for (const k of order) {
+        if (!auto.has(k)) continue;
         const b = await ready[k];
         if (!bibleSlot.isConnected) return;
-        if (b) { openQuietly(b); return; }
+        if (!b) continue;
+        if (k === 'english') { enEl.hidden = false; b[0].remove(); arrange(); return; } // (shown: no button)
+        quiet = true;
+        try { b.forEach((x) => x.click()); } finally { quiet = false; }
+        return;
       }
     })();
     // A word English took straight from a language of the Bible's world: say which, under the pronunciations.
