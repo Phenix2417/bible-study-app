@@ -638,7 +638,7 @@ async function openQuotedCommentary(q) {
   try { list = await loadCommentaryList(); await loadBooks(); } catch { toast("Couldn't load commentaries. Check your connection."); return; }
   const c = list.find((x) => x.name === q.name), book = state.books?.find((b) => (b.enName || b.name) === q.bookName || b.name === q.bookName);
   if (!c || !book) { toast("Couldn't find where this was quoted."); return; }
-  for (const close of [...openSheets.values()]) close();
+  closeReaderPages(); // (the Notes page or the note it's in: the commentary shows instead)
   clearSelection();
   state.pos = { book: book.id, chapter: q.chapter }; store.set('pos', state.pos);
   cm.quote = { id: c.id, from: q.from, text: q.text };
@@ -2258,6 +2258,7 @@ function withVerseLinks(text) {
 // Remember where we came from (chapter, scroll, selection, open panel) so a Back button can return there.
 const backStack = [];
 function openReference(book, chapter, v1, v2) {
+  if (document.querySelector('.toc-page')) closeReaderPages(); // (from the Notes page or a note: the Bible shows instead)
   const panel = reader.toolbar?.querySelector('.dict-btn[aria-expanded="true"]') ? 'dict' : null;
   backStack.push({ pos: { ...state.pos }, scrollTop: reader.scroller?.scrollTop || 0, selection: state.selection ? { ...state.selection } : null, panel,
     target: { book, chapter },
@@ -7169,9 +7170,15 @@ function readerPage(heading, sub, content, onOpen = null) {
   const page = h('div', { class: 'toc-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': heading },
     titleBar({ back: close, backLabel: 'Back to the book', title: heading, sub: h('div', { class: 'fp-sub' }, sub), className: 'toc-head' }),
     content(close));
+  page.close = close; // (a link that goes elsewhere closes it: closeReaderPages)
   document.body.append(page);
   const stopEscape = escapeCloses(close);
   requestAnimationFrame(() => { onOpen?.(page); page.querySelector('.tb-back').focus(); });
+}
+// Close the full pages over the screen (Notes, Bookmarks, a book's contents) and any sheets: a link is going elsewhere.
+function closeReaderPages() {
+  for (const close of [...openSheets.values()]) close();
+  for (const p of document.querySelectorAll('.toc-page')) (p.close || (() => p.remove()))();
 }
 // A book's contents (an EPUB's or a text's), the part being read marked and in view; go(entry) opens one.
 function bookContentsPage(book, title, chapter, go) {
