@@ -328,24 +328,34 @@ test('a book sent in chat expires from the chat after a month, its cover deleted
   srv.close(); fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('own commentaries: added book by book, private, listed, read by chapter, kept in prefs and deleted', async () => {
+test('own commentaries: an index into a shelf book, private, listed, read by chapter, kept in prefs, and gone with the book', async () => {
   const cy = await register('cyrus'), dee = await register('dorian');
-  let res = await json('POST', '/api/my-commentaries', cy, { name: '  My Notes on Matthew ', lang: 'zh-Hans' });
+  const epub = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(30), Buffer.from('mimetypeapplication/epub+zip'), Buffer.alloc(2000, 32)]);
+  let res = await upload('/api/library?format=epub&title=Notes%20Book', cy, epub);
+  assert.equal(res.status, 201);
+  const lib = (await res.json()).book.id;
+  assert.equal((await json('POST', '/api/my-commentaries', cy, { name: 'No book' })).status, 400);
+  assert.equal((await json('POST', '/api/my-commentaries', dee, { name: 'Not hers', lib })).status, 400);
+  res = await json('POST', '/api/my-commentaries', cy, { name: '  My Notes on Matthew ', lang: 'zh-Hans', lib });
   assert.equal(res.status, 201);
   const { id } = res.data.commentary;
   assert.match(id, /^u-[0-9a-f]{12}$/);
   assert.equal(res.data.commentary.name, 'My Notes on Matthew');
   assert.equal(res.data.commentary.own, true);
+  assert.deepEqual(res.data.commentary.lib, { id: lib, title: 'Notes Book', format: 'epub' });
   const put = (token, book, body) => fetch(`${base}/api/my-commentaries/${id}/${book}`, { method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body });
-  assert.equal((await put(cy, 'matthew', JSON.stringify({ 1: [[0, 'Intro placeholder.'], [1, 'On verse one.'], [3, 'On verse three.'], [1, 'More on one.']] }))).status, 200);
-  assert.equal((await put(cy, 'matthew', JSON.stringify({ 99: [[1, 'x']] }))).status, 400); // no chapter 99
+  assert.equal((await put(cy, 'matthew', JSON.stringify({ 1: [[0, [[3, 0, 1]]], [1, [[3, 2, 4]]], [3, [[3, 5, 5], [4, 0, 2]]], [1, [[3, 9, 9]]]] }))).status, 200);
+  assert.equal((await put(cy, 'matthew', JSON.stringify({ 99: [[1, [[0, 0, 0]]]] }))).status, 400); // no chapter 99
+  assert.equal((await put(cy, 'matthew', JSON.stringify({ 1: [[1, [[0, 5, 2]]]] }))).status, 400); // backwards
+  assert.equal((await put(cy, 'matthew', JSON.stringify({ 1: [[1, 'text']] }))).status, 400);
   assert.equal((await put(cy, 'matthew', 'not json')).status, 400);
   assert.equal((await put(cy, 'nobook', '{}')).status, 404);
   assert.equal((await put(dee, 'matthew', '{}')).status, 404);
 
   const ch = (await json('GET', `/api/commentaries/${id}/matthew/1`, cy)).data;
-  assert.equal(ch.introduction, 'Intro placeholder.');
-  assert.deepEqual(ch.entries, [{ verse: 1, text: 'On verse one.\n\nMore on one.' }, { verse: 3, text: 'On verse three.' }]);
+  assert.deepEqual(ch.introductionAt, [[3, 0, 1]]);
+  assert.equal(ch.lib.id, lib);
+  assert.deepEqual(ch.entries, [{ verse: 1, at: [[3, 2, 4], [3, 9, 9]] }, { verse: 3, at: [[3, 5, 5], [4, 0, 2]] }]);
   assert.deepEqual((await json('GET', `/api/commentaries/${id}/matthew/2`, cy)).data.entries, []);
   assert.equal((await json('GET', `/api/commentaries/${id}/matthew/1`, dee)).status, 404);
 
@@ -357,4 +367,10 @@ test('own commentaries: added book by book, private, listed, read by chapter, ke
   assert.equal((await json('DELETE', `/api/my-commentaries/${id}`, dee)).status, 404);
   assert.equal((await json('DELETE', `/api/my-commentaries/${id}`, cy)).status, 200);
   assert.equal((await json('GET', `/api/commentaries/${id}/matthew/1`, cy)).status, 404);
+
+  // One read from a book goes when the book leaves the shelf.
+  const other = (await json('POST', '/api/my-commentaries', cy, { name: 'Second', lib })).data.commentary.id;
+  assert.equal((await json('DELETE', `/api/library/${lib}`, cy)).status, 200);
+  assert.ok(!(await json('GET', '/api/commentaries', cy)).data.commentaries.some((c) => c.id === other));
+  assert.equal((await json('GET', `/api/commentaries/${other}/matthew/1`, cy)).status, 404);
 });

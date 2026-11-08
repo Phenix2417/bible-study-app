@@ -192,8 +192,9 @@ export function openDb(file) {
     if (!cols.includes('open_count')) db.exec('ALTER TABLE library_books ADD COLUMN open_count INTEGER NOT NULL DEFAULT 0');
     // Folders on the shelf: a book is in one folder, or none.
     if (!cols.includes('folder_id')) db.exec('ALTER TABLE library_books ADD COLUMN folder_id TEXT'); }
-  // Commentaries a person adds from their own books (private to them): one row each, and its text book by book —
-  // { chapter: [[verse, text], …] }, verse 0 being the chapter's introduction.
+  // Commentaries a person adds from their own books (private to them): one row each (lib_id: the shelf book it's read
+  // from), and its index book by book — { chapter: [[verse, [[ebook chapter, first paragraph, last], …]], …] }, verse 0
+  // being the chapter's introduction. (Added before indexes: [[verse, text], …].)
   db.exec(`CREATE TABLE IF NOT EXISTS user_commentaries (
       id TEXT PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -209,6 +210,7 @@ export function openDb(file) {
       data TEXT NOT NULL,
       PRIMARY KEY (commentary_id, book)
     );`);
+  if (!db.prepare('PRAGMA table_info(user_commentaries)').all().some((c) => c.name === 'lib_id')) db.exec('ALTER TABLE user_commentaries ADD COLUMN lib_id TEXT');
   db.exec(`CREATE TABLE IF NOT EXISTS library_folders (
       id TEXT PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

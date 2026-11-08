@@ -84,7 +84,7 @@ function openMobi(u8) {
       const t = toc.find((x) => x.chapter === i) || [...toc].reverse().find((x) => x.chapter < i);
       return t?.label || '';
     },
-    async render(i) { return renderEpubPage(zip, chapters[i].href, this); } };
+    async render(i, opts) { return renderEpubPage(zip, chapters[i].href, this, opts); } };
 }
 
 /* ----- EPUB ----- */
@@ -171,7 +171,7 @@ export async function openEpub(buf) {
       const t = tocInBook.find((x) => x.chapter === i) || [...tocInBook].reverse().find((x) => x.chapter < i);
       return t?.label || '';
     },
-    async render(i) { return renderEpubPage(zip, chapters[i].href, this); } };
+    async render(i, opts) { return renderEpubPage(zip, chapters[i].href, this, opts); } };
 }
 
 // Build a safe copy of one book page. Ids are prefixed so they can't clash with the app's own.
@@ -182,7 +182,9 @@ const DROP = new Set(['script', 'style', 'head', 'title', 'meta', 'link', 'ifram
   'textarea', 'noscript', 'template', 'audio', 'video', 'canvas', 'math']);
 export const ANCHOR_PREFIX = 'bk-';
 
-async function renderEpubPage(zip, file, book) {
+// (images: false: without loading the pictures, for reading a book through. Footnotes, asides and contents lists are
+// marked data-skip, for what reads a book's main text.)
+async function renderEpubPage(zip, file, book, { images: withImages = true } = {}) {
   const doc = parseXml(await zip.text(file) || '', 'application/xhtml+xml');
   const body = byTag(doc, 'body')[0] || doc.documentElement;
   const images = [];
@@ -208,8 +210,10 @@ async function renderEpubPage(zip, file, book) {
       if (/^https?:\/\//i.test(href)) { el = document.createElement('a'); el.href = href; el.target = '_blank'; el.rel = 'noopener noreferrer'; }
       else if (href && !/^[a-z]+:/i.test(href)) { el = document.createElement('span'); el.className = 'bk-link'; el.dataset.file = resolvePath(file, href); el.dataset.anchor = fragmentOf(href); el.tabIndex = 0; el.setAttribute('role', 'link'); }
       else el = document.createElement('span');
-    } else el = KEEP.has(tag) ? document.createElement(tag === 'center' ? 'div' : tag) : document.createDocumentFragment();
+    } else el = KEEP.has(tag) || tag === 'nav' ? document.createElement(tag === 'center' || tag === 'nav' ? 'div' : tag) : document.createDocumentFragment();
     if (el.nodeType === 1) {
+      if (tag === 'nav' || tag === 'aside' || /foot|endnote/i.test(node.getAttribute('class') || '')
+        || /note/.test(node.getAttribute('epub:type') || node.getAttributeNS('http://www.idpf.org/2007/ops', 'type') || '')) el.dataset.skip = '1';
       const id = node.getAttribute('id');
       if (id) el.id = ANCHOR_PREFIX + id;
       const lang = node.getAttribute('lang') || node.getAttribute('xml:lang');
@@ -225,6 +229,7 @@ async function renderEpubPage(zip, file, book) {
   };
   const frag = document.createDocumentFragment();
   for (const c of body.childNodes) { const k = conv(c); if (k) frag.append(k); }
+  if (!withImages) return frag;
   await Promise.all(images.map(async ([img, path]) => {
     const bytes = await zip.read(path).catch(() => null);
     if (bytes) img.src = book.blobUrl(path, bytes);
@@ -500,6 +505,15 @@ const REF_START = /^\s*[（(【\[]?\s*(\d{1,3})\s*[:：]\s*(\d{1,3})(?:\s*[-–�
 const VERSE_START = /^\s*(?:第\s*(\d{1,3})\s*(?:[-–—~～至]\s*\d{1,3}\s*)?节|(\d{1,3})\s*(?:[-–—~～至]\s*\d{1,3}\s*)?节|v{1,2}\.\s*(\d{1,3})(?:\s*[-–—]\s*\d{1,3})?)\s*[.,，。、:：]?\s*/i;
 // "一1", "二十二3", "一1～31", "三2-四5" at a paragraph's start: the chapter in Chinese numerals, then its verse in digits.
 const CN_REF_START = /^\s*([一二三四五六七八九十百]{1,6})\s*(\d{1,3})(?:\s*[-–—~～至]\s*[一二三四五六七八九十百]{0,6}\s*\d{1,3})?\s*[.,，。、:：]?\s*/;
+// A rendered ebook page's paragraphs, as a commentary counts them: the innermost text blocks, leaving out footnotes,
+// asides and contents lists. (The same count when the index is made and when the commentary is shown.)
+const LEAF = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, dt, dd, div, pre, td, th, figcaption';
+export function commentaryLeaves(frag) {
+  const box = document.createElement('div');
+  box.className = 'leaf-box'; // (kept, for finding a paragraph's place on its page)
+  box.append(frag);
+  return [...box.querySelectorAll(LEAF)].filter((el) => !el.querySelector(LEAF) && !el.closest('[data-skip]'));
+}
 export async function parseCommentaryBook(buf, books) {
   const ep = await openEbook(buf);
   const byKey = new Map(books.map((b) => [bookKey(b.name), b]));
@@ -513,18 +527,25 @@ export async function parseCommentaryBook(buf, books) {
     const b = byKey.get(bookKey(m[1])) || byKey.get(bookKey(m[1].replace(/^(the\s+)?(book|gospel|epistle|letter)\s+(of|to)\s+(the\s+)?/i, '')));
     return b ? { book: b, rest: m[2] || '' } : null;
   };
+  // Each comment: its verse, its text (for showing what was found) and where it is in the book — runs of paragraphs,
+  // [ebook chapter, first, last] (paragraphs as commentaryLeaves counts them), so it can be shown from the book itself.
   const data = {};
-  let book = null, chapter = 0, entry = null, comments = 0;
+  let book = null, chapter = 0, entry = null, comments = 0, at = null;
   // After a passage's own heading ("一1～31", "5:3"): its first verse, and its titles held for the first comment on it.
   let held = null, from = 0, bookIntro = null;
+  const extend = (e, [i, k]) => {
+    const last = e.at[e.at.length - 1];
+    if (last && last[0] === i && last[2] === k - 1) last[2] = k; else if (!last || last[0] !== i || last[2] !== k) e.at.push([i, k, k]);
+  };
+  const put = (e, piece) => { e.text += (e.text ? '\n' : '') + piece.text; extend(e, piece.at); };
   const startEntry = (c, v) => {
     if (!book || !(c >= 1 && c <= book.chapters)) return false;
-    if (bookIntro) { ((data[book.id] ||= {})[1] ||= []).unshift([0, bookIntro.join('\n')]); bookIntro = null; }
+    if (bookIntro) { const e = { v: 0, text: '', at: [] }; bookIntro.forEach((x) => put(e, x)); ((data[book.id] ||= {})[1] ||= []).unshift(e); bookIntro = null; }
     chapter = c;
-    const list = ((data[book.id] ||= {})[chapter] ||= []);
-    entry = [v, held?.length ? held.join('\n') : ''];
+    entry = { v, text: '', at: [] };
+    (held || []).forEach((x) => put(entry, x));
     held = null;
-    list.push(entry);
+    ((data[book.id] ||= {})[chapter] ||= []).push(entry);
     if (v > 0) comments++;
     return true;
   };
@@ -532,10 +553,10 @@ export async function parseCommentaryBook(buf, books) {
     if (!text) return;
     // (Before the first chapter: the book's own introduction, kept once its comments begin — so a contents page's last
     // book name doesn't collect the front matter after it.)
-    if (book && !chapter) { (bookIntro ||= []).push(text); return; }
+    if (book && !chapter) { (bookIntro ||= []).push({ text, at }); return; }
     // (The passage's comment; or before a chapter's first comment, its introduction.)
     if (!entry && book) startEntry(chapter, held ? from : 0);
-    if (entry) entry[1] += (entry[1] ? '\n' : '') + text;
+    if (entry) put(entry, { text, at });
   };
   // A paragraph that's only a passage ("一1～31", "5:1-12"): where comments on it start, not a comment itself.
   const passage = (c, v, rest) => {
@@ -543,16 +564,13 @@ export async function parseCommentaryBook(buf, books) {
     chapter = c; entry = null; held = []; from = v;
     return true;
   };
-  for (const { href } of ep.chapters) {
-    const html = await ep.zip.text(href);
-    if (!html) continue;
-    let doc = new DOMParser().parseFromString(html, 'application/xhtml+xml');
-    if (doc.getElementsByTagName('parsererror').length) doc = new DOMParser().parseFromString(html, 'text/html');
-    const blocks = [...doc.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote, dt, dd, div')]
-      .filter((el) => !el.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, dt, dd, div') && !el.closest('nav, aside, [class*="foot"], [epub\\:type="footnote"]'));
-    for (const el of blocks) {
+  for (let i = 0; i < ep.chapters.length; i++) {
+    let leaves;
+    try { leaves = commentaryLeaves(await ep.render(i, { images: false })); } catch { continue; }
+    for (const [k, el] of leaves.entries()) {
       const text = el.textContent.replace(/\s+/g, ' ').trim();
       if (!text) continue;
+      at = [i, k];
       const heading = /^h[1-6]$/i.test(el.localName) || (text.length <= 40 && !/[。.!?！？；;]$/.test(text));
       if (heading) {
         const named = bookIn(text);
@@ -571,20 +589,23 @@ export async function parseCommentaryBook(buf, books) {
       m = CN_REF_START.exec(text);
       if (m && passage(numberOf(m[1]), Number(m[2]), text.slice(m[0].length))) continue;
       if (m && book && startEntry(numberOf(m[1]), Number(m[2]))) { add(text.slice(m[0].length) || text); continue; }
-      if (held && heading && text.length <= 40) { held.push(text); continue; } // (a title of the passage)
+      if (held && heading && text.length <= 40) { held.push({ text, at }); continue; } // (a title of the passage)
       m = VERSE_START.exec(text);
       if (m && book && chapter && startEntry(chapter, Number(m[1] || m[2] || m[3]))) { add(text.slice(m[0].length) || text); continue; }
       add(text);
     }
   }
-  // Drop chapters with only an introduction that's really the book's front matter (a few words), and empty entries.
+  // Drop empty comments, and chapters with only an introduction (really the book's front matter).
+  const index = {};
   for (const [b, chs] of Object.entries(data)) {
     for (const [c, list] of Object.entries(chs)) {
-      chs[c] = list.filter(([, t]) => t.trim()).map(([v, t]) => [v, t.slice(0, 60000)]);
-      if (!chs[c].some(([v]) => v > 0)) delete chs[c];
+      chs[c] = list.filter((e) => e.text.trim() && e.at.length);
+      if (!chs[c].some((e) => e.v > 0)) { delete chs[c]; continue; }
+      ((index[b] ||= {})[c] = chs[c].map((e) => [e.v, e.at]));
+      chs[c] = chs[c].map((e) => [e.v, e.text]);
     }
     if (!Object.keys(chs).length) delete data[b];
   }
   const chapters = Object.values(data).reduce((n, chs) => n + Object.keys(chs).length, 0);
-  return { title: ep.title, lang: ep.lang, data, report: { books: Object.keys(data).length, chapters, comments } };
+  return { title: ep.title, lang: ep.lang, data, index, report: { books: Object.keys(data).length, chapters, comments } };
 }

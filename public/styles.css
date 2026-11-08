@@ -207,6 +207,13 @@ background: var(--on-bg); color: var(--bg); padding: 12px 18px; border-radius: 1
 .entry.current { background: var(--surface); }
 
 .commentary-text { white-space: pre-line; font: 17px/1.6 "Noto Serif", Georgia, serif; overflow-wrap: anywhere; }
+.commentary-text.from-book { white-space: normal; } /* (a comment as the book prints it: its own paragraphs) */
+.commentary-text.from-book > * { margin: 0 0 .7em; }
+.commentary-text.from-book > :last-child { margin-bottom: 0; }
+.commentary-text.from-book :is(h1, h2, h3, h4, h5, h6) { font-size: 1.05em; font-weight: 600; }
+.commentary-text.from-book img { max-width: 100%; height: auto; }
+.commentary-text.from-book li { margin-left: 1.2em; }
+.c-open-book { display: block; margin: 10px 0 0 auto; font-size: 14px; }
 .intro { margin-bottom: 10px; padding: 10px 14px; border: 1px solid var(--divider); border-radius: 14px; }
 .intro summary { cursor: pointer; font-weight: 500; }
 .intro .commentary-text { margin-top: 10px; }

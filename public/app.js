@@ -1,5 +1,5 @@
 // Bible Study — single-page app. No build step, no dependencies.
-import { openEbook, openText, parseBibleEpub, parseCommentaryBook, ANCHOR_PREFIX } from './epub.js';
+import { openEbook, openText, parseBibleEpub, parseCommentaryBook, commentaryLeaves, ANCHOR_PREFIX } from './epub.js';
 import { cleanBookName, cleanBookTitle, isBookName } from './booknames.js';
 import { videoOf, embedUrl, LINK_RE as VIDEO_LINK_RE, CARD_SITES, siteOf } from './video.js';
 import { t as tr, LANG, setLang, CONTENT_CLASS, ZH_BOOKS } from './i18n.js';
@@ -2547,16 +2547,17 @@ const commentaryCache = new Map(); // "id/book/chapter" -> response
 // their verses (see parseCommentaryBook), shown first with what was found, then kept as one of their commentaries.
 function addCommentarySheet() {
   const file = h('input', { type: 'file', accept: '.epub,.mobi,.azw3,application/epub+zip,application/x-mobipocket-ebook', hidden: true,
-    onchange: () => { const f = file.files[0]; if (f) readIt(f.arrayBuffer(), f.name.replace(/\.[^.]+$/, '')); } });
+    onchange: () => { const f = file.files[0]; if (f) readIt(f.arrayBuffer(), f.name.replace(/\.[^.]+$/, ''), null, f); } });
   const body = h('div', {}, h('p', { class: 'empty-inline' }, 'Loading…'));
   const close = openSheet(() => [h('h2', {}, 'Add a commentary'), body, file], { label: 'Add a commentary' });
   const pickFrom = (books) => body.replaceChildren(
     h('p', { class: 'confirm-text' }, 'Choose a commentary from your shelf (EPUB or MOBI). The app reads its Bible books, chapters and verses and shows you what it found first.'),
-    ...books.map((b) => h('button', { class: 'option-row', type: 'button', onclick: () => readIt(authFetch(`/api/library/${b.id}/file`).then((r) => r.arrayBuffer()), b.title) },
+    ...books.map((b) => h('button', { class: 'option-row', type: 'button', onclick: () => readIt(shelfBookBytes(b), b.title, b) },
       svg(ICONS.books), h('span', { class: 'sort-name' }, b.title), h('span', { class: 'sort-dir' }, b.format.toUpperCase()))),
     h('button', { class: 'option-row', type: 'button', onclick: () => file.click() }, svg(ICONS.plus), h('span', {}, 'Choose a file…')));
   loadLibrary().then((all) => pickFrom(all.filter(isEbook))).catch(() => pickFrom((lib.books || []).filter(isEbook)));
-  async function readIt(bufPromise, title) {
+  // (shelfBook: the shelf book it's read from; or file: one chosen here, put on the shelf when it's added.)
+  async function readIt(bufPromise, title, shelfBook, chosen = null) {
     body.replaceChildren(h('p', { class: 'confirm-text' }, 'Reading the commentary…'));
     const stop = loading();
     let parsed, buf;
@@ -2591,11 +2592,20 @@ function addCommentarySheet() {
       addBtn.disabled = true;
       let made;
       try {
-        made = (await api('POST', '/api/my-commentaries', { name, lang: zh ? 'zh-Hans' : 'en', source: await fingerprint(buf) })).commentary;
-        const ids = Object.keys(parsed.data);
+        // It's read from the book on the shelf (a file chosen here goes on the shelf first), kept on this phone too.
+        if (!shelfBook) {
+          addBtn.textContent = tr('Adding to your shelf…');
+          shelfBook = await addOneBook(chosen, { cancelled: false, setProgress: () => {} });
+          if (!shelfBook) throw new Error(tr("It couldn't be added to your shelf."));
+          lib.books = null;
+        }
+        made = (await api('POST', '/api/my-commentaries', { name, lang: zh ? 'zh-Hans' : 'en', source: await fingerprint(buf), lib: shelfBook.id })).commentary;
+        if (!shelfBook.local) keepBook(shelfBook.id, buf);
+        // Only where each comment is in the book is saved: { chapter: [[verse, [[ebook chapter, first paragraph, last], …]], …] }.
+        const ids = Object.keys(parsed.index);
         for (const [k, bid] of ids.entries()) {
           addBtn.textContent = LANG === 'zh' ? `保存中 ${k + 1} / ${ids.length}…` : `Saving ${k + 1} / ${ids.length}…`;
-          await authFetch(`/api/my-commentaries/${made.id}/${bid}`, { method: 'PUT', body: JSON.stringify(parsed.data[bid]) });
+          await authFetch(`/api/my-commentaries/${made.id}/${bid}`, { method: 'PUT', body: JSON.stringify(parsed.index[bid]) });
         }
       } catch (e) {
         if (made) api('DELETE', `/api/my-commentaries/${made.id}`).catch(() => {});
@@ -2979,6 +2989,16 @@ async function loadCommentaryPage() {
     }
     if (stale()) return;
   }
+  // One added from a book on the shelf: its comments shown from the book itself, as printed.
+  let fromBook = null;
+  if (data.lib) {
+    const stop = loading();
+    try { fromBook = await commentaryFromBook(data); } catch (e) {
+      if (!stale()) setStatus(h('p', { class: 'error' }, e instanceof OfflineError ? shelfOpenError(e) : "The book this commentary is read from couldn't be opened."));
+      return;
+    } finally { stop(); }
+    if (stale()) return;
+  }
   let verses = [];
   try { verses = await loadChapter(book, chapter); } catch { /* show commentary without the verse text */ }
   if (stale()) return;
@@ -2988,13 +3008,16 @@ async function loadCommentaryPage() {
     h('div', { class: 'c-meta' }, credit, swipeHint()));
 
   const sections = [];
-  if (data.introduction) sections.push(commentarySection(meta, `Introduction to ${bookName(book)} ${chapter}`, data.introduction, null, 0, 0));
+  // (Its headings in the commentary's own language, whatever the interface's.)
+  const zh = /^zh/.test(meta.lang || ''), name = commentaryBookName(meta, book);
+  const intro = fromBook ? fromBook.intro : data.introduction;
+  if (intro) sections.push(commentarySection(meta, zh ? `${name} ${chapter} 导论` : `Introduction to ${name} ${chapter}`, intro, null, 0, 0, fromBook?.open(data.introductionAt)));
   data.entries.forEach((e, i) => {
     const last = Math.min(i + 1 < data.entries.length ? data.entries[i + 1].verse - 1 : verseCount, verseCount || e.verse);
     const to = Math.max(last, e.verse);
-    const label = to > e.verse ? `Verses ${e.verse}–${to}` : `Verse ${e.verse}`;
+    const label = zh ? `第 ${e.verse}${to > e.verse ? `–${to}` : ''} 节` : to > e.verse ? `Verses ${e.verse}–${to}` : `Verse ${e.verse}`;
     const text = verses.slice(e.verse - 1, to).map(([t], k) => `${e.verse + k} ${t}`).join(' ');
-    sections.push(commentarySection(meta, label, e.text, text, e.verse, to));
+    sections.push(commentarySection(meta, label, fromBook ? fromBook.texts[i] : e.text, text, e.verse, to, fromBook?.open(e.at)));
   });
   cm.listEl.replaceChildren(...sections);
   if (cm.slideFrom) {
@@ -3048,14 +3071,51 @@ function enableCommentarySwipe(el) {
   });
 }
 
-function commentarySection(meta, label, text, verseText, from, to) {
+// An own commentary's chapter, from the shelf book it was added from (kept on this phone after the first time): each
+// comment's paragraphs copied from the book's pages as printed, and where each is, to open the book there.
+async function commentaryFromBook(data) {
+  const b = { id: data.lib.id, title: data.lib.title, format: data.lib.format, local: isLocalBookId(data.lib.id) };
+  const book = await openShelfBook(b, { keep: true });
+  book.leaves ||= new Map(); // ebook chapter -> its paragraphs, as the index counts them
+  const leavesOf = (i) => {
+    if (!book.leaves.has(i)) book.leaves.set(i, book.render(i).then((frag) => commentaryLeaves(frag)).catch(() => []));
+    return book.leaves.get(i);
+  };
+  const piece = async (at) => {
+    const frag = document.createDocumentFragment();
+    for (const [i, a, z] of at || []) { const leaves = await leavesOf(i); for (let k = a; k <= z && k < leaves.length; k++) frag.append(leaves[k].cloneNode(true)); }
+    return frag.childNodes.length ? frag : null;
+  };
+  const [intro, ...texts] = await Promise.all([piece(data.introductionAt), ...data.entries.map((e) => piece(e.at))]);
+  // Open the book at the comment's first paragraph (the reader's own count of the page's blocks).
+  const open = (at) => at?.length && (async () => {
+    const [i, a] = at[0];
+    const leaves = await leavesOf(i);
+    const box = leaves[a]?.closest('.leaf-box');
+    const blocks = box ? [...box.querySelectorAll(BOOK_BLOCKS)].filter((el) => !el.querySelector(BOOK_BLOCKS)) : [];
+    const n = blocks.findIndex((el) => el === leaves[a] || leaves[a].contains(el) || (leaves[a].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+    if (!(lib.books || []).some((x) => x.id === b.id)) await loadLibrary().catch(() => {});
+    openShelfBookAt(b.id, { chapter: i, block: n + 1 });
+  });
+  return { intro, texts: texts.map((t) => t || ''), open };
+}
+// A commentary's name for a Bible book: in its own language (Chinese or English), not the interface's.
+function commentaryBookName(meta, id) {
+  const i = state.books?.findIndex((x) => x.id === id) ?? -1;
+  return /^zh/.test(meta.lang || '') && ZH_BOOKS[i] ? ZH_BOOKS[i] : enBookName(id);
+}
+// (label: already in the commentary's language — given as text nodes, so it isn't translated to the interface's.)
+// (text: a string, or the comment's own paragraphs from a book; openBook: opens that book where the comment is.)
+function commentarySection(meta, label, text, verseText, from, to, openBook = null) {
   const { book, chapter } = state.pos;
+  const said = (t) => document.createTextNode(t);
   return h('section', { class: 'c-entry', lang: meta.lang, dataset: { from, to } },
     from
-      ? h('button', { class: 'c-label', title: 'Read these verses', onclick: () => goTo({ book, chapter }, from) }, `${bookName(book)} ${chapter} · ${tr(label)} ›`)
-      : h('div', { class: 'c-label' }, label),
+      ? h('button', { class: 'c-label', title: 'Read these verses', onclick: () => goTo({ book, chapter }, from) }, said(`${commentaryBookName(meta, book)} ${chapter} · ${label} ›`))
+      : h('div', { class: 'c-label' }, said(label)),
     verseText ? h('p', { class: 'c-verses', lang: 'en' }, verseText) : null,
-    h('div', { class: 'commentary-text' }, text));
+    h('div', { class: typeof text === 'string' ? 'commentary-text' : 'commentary-text from-book' }, text),
+    openBook ? h('button', { class: 'text-btn c-open-book', type: 'button', onclick: openBook }, 'Open in the book') : null);
 }
 
 // Mark the quoted words in their passage and scroll to them. False if the quote can't be found.
@@ -3104,12 +3164,18 @@ function wrapCommentaryWords(textEl) {
   textEl.dataset.wrapped = '1';
   const v = [...cm.listEl.children].indexOf(textEl.closest('.c-entry')) + 1;
   let w = -1;
-  const frag = document.createDocumentFragment();
-  for (const [tok] of textEl.textContent.matchAll(COMMENTARY_TOKENS)) {
-    if (/^\s/.test(tok)) frag.append(w < 0 ? document.createTextNode(tok) : h('span', { class: 'g', dataset: { v, w } }, tok));
-    else frag.append(h('span', { class: 'w', dataset: { v, w: ++w } }, tok));
+  // (Word by word inside its own text, keeping a book's formatting: its paragraphs, italics, pictures…)
+  const walker = document.createTreeWalker(textEl, NodeFilter.SHOW_TEXT);
+  const texts = [];
+  while (walker.nextNode()) texts.push(walker.currentNode);
+  for (const t of texts) {
+    const frag = document.createDocumentFragment();
+    for (const [tok] of t.nodeValue.matchAll(COMMENTARY_TOKENS)) {
+      if (/^\s/.test(tok)) frag.append(w < 0 ? document.createTextNode(tok) : h('span', { class: 'g', dataset: { v, w } }, document.createTextNode(tok)));
+      else frag.append(h('span', { class: 'w', dataset: { v, w: ++w } }, document.createTextNode(tok)));
+    }
+    t.replaceWith(frag);
   }
-  textEl.replaceChildren(frag);
   reader.words = []; reader.gaps = [];
   for (const el of cm.listEl.querySelectorAll('.commentary-text[data-wrapped] .w, .commentary-text[data-wrapped] .g')) {
     (el.classList.contains('w') ? reader.words : reader.gaps).push({ v: +el.dataset.v, w: +el.dataset.w, el });
@@ -6092,6 +6158,7 @@ async function addBooks(files, { onProgress } = {}) {
   }
   if (state.tab === 'books') renderLibrary();
 }
+// (Gives back the book on the shelf: the one added, or the same one already there.)
 async function addOneBook(file, j, onProgress) {
   {
     if (j.cancelled) return;
@@ -6115,10 +6182,11 @@ async function addOneBook(file, j, onProgress) {
       try {
         const sha = await fingerprint(bytes);
         const same = (await localBooks()).find((x) => sha && x.sha256 === sha);
-        if (same) { toast(`“${same.title}” is already on your shelf`); return; }
-        await addLocalBook({ title, author, format, size: bytes.byteLength, sha256: sha, data: bytes, cover, year });
+        if (same) { toast(`“${same.title}” is already on your shelf`); return same; }
+        const added = await addLocalBook({ title, author, format, size: bytes.byteLength, sha256: sha, data: bytes, cover, year });
         notifyTop({ title, body: `${LANG === 'zh' ? '已加入书架' : 'Added to your shelf'} · ${tr('over 100 MB, so it stays on this phone only')}`, icon: ICONS.phone,
           onTap: () => { if (state.tab !== 'books') { state.tab = 'books'; render(); } } });
+        return added;
       } catch (e) { toast(`${title}: ${tr("couldn't be kept on this phone")} (${e.message})`); }
       return;
     }
@@ -6126,7 +6194,7 @@ async function addOneBook(file, j, onProgress) {
     try {
       const sha = await fingerprint(bytes);
       const { book: same } = sha ? await api('GET', `/api/library/find?sha=${sha}&size=${bytes.byteLength}`) : { book: null };
-      if (same) { toast(`“${same.title}” is already on your shelf`); return; }
+      if (same) { toast(`“${same.title}” is already on your shelf`); return same; }
       // Sent in chat before: the same file goes on the shelf without being uploaded again.
       if (sha) {
         const r = await api('POST', '/api/library/same', { sha256: sha, size: bytes.byteLength, format, title, author }).catch(() => null);
@@ -6135,7 +6203,7 @@ async function addOneBook(file, j, onProgress) {
           if (year && !r.duplicate) api('PUT', `/api/library/${r.book.id}`, { year }).catch(() => {});
           j.setProgress(1);
           notifyTop({ title: r.book.title, body: LANG === 'zh' ? '已加入书架' : 'Added to your shelf', icon: ICONS.books, onTap: () => { if (state.tab !== 'books') { state.tab = 'books'; render(); } } });
-          return;
+          return r.book;
         }
       }
     } catch { /* couldn't check: the server still spots a duplicate on upload */ }
@@ -6145,11 +6213,12 @@ async function addOneBook(file, j, onProgress) {
       j.abort = job.abort;
       if (j.cancelled) { job.abort(); return; }
       const { book, duplicate } = await job.promise;
-      if (duplicate) { toast(`“${book.title}” is already on your shelf`); return; } // same file, whatever its name
+      if (duplicate) { toast(`“${book.title}” is already on your shelf`); return book; } // same file, whatever its name
       if (cover) await authFetch(`/api/library/${book.id}/cover`, { method: 'PUT', body: cover }).catch((e) => console.warn('cover not saved', e));
       if (year) await api('PUT', `/api/library/${book.id}`, { year }).catch(() => {});
       notifyTop({ title: book.title, body: LANG === 'zh' ? '已加入书架' : 'Added to your shelf', icon: ICONS.books,
         onTap: () => { if (state.tab !== 'books') { state.tab = 'books'; render(); } } });
+      return book;
     } catch (e) { if (!e.cancelled) toast(e instanceof OfflineError ? "You're offline. Try again when you're connected." : `${title}: ${e.message}`); }
   }
 }
@@ -6521,8 +6590,18 @@ function bookOptions(b, { onSaved = renderLibrary, onDeleted = renderLibrary } =
         coverInput),
       h('div', { class: 'sheet-actions' },
         h('button', { class: 'text-btn danger', type: 'button', onclick: async () => {
-          if (!await confirmSheet({ title: 'Delete this book?', message: `“${b.title}” and its highlights and notes will be removed from your shelf.` })) return;
-          try { await api('DELETE', `/api/library/${b.id}`); close(); toast('Book deleted'); onDeleted(); } catch (e) { toast(e.message); }
+          const fromIt = (state.commentaries || store.get('commentaries', null) || []).filter((c) => c.own && c.lib?.id === b.id);
+          const message = `${tr(`“${b.title}” and its highlights and notes will be removed from your shelf.`)}${fromIt.length ? ` ${tr(`The commentary read from it goes too: ${fromIt.map((c) => c.name).join(', ')}.`)}` : ''}`;
+          if (!await confirmSheet({ title: 'Delete this book?', message })) return;
+          try {
+            await api('DELETE', `/api/library/${b.id}`); close(); toast('Book deleted'); onDeleted();
+            forgetKeptBook(b.id); lib.opened.delete(b.id);
+            if (fromIt.length) {
+              const saved = state.auth?.user.commentaries;
+              if (Array.isArray(saved)) saveMyCommentaryIds(saved.filter((id) => !fromIt.some((c) => c.id === id)));
+              state.commentaries = null; store.del('commentaries');
+            }
+          } catch (e) { toast(e.message); }
         } }, 'Delete'),
         h('span', { class: 'spacer' }),
         h('button', { class: 'text-btn', type: 'button', onclick: close }, 'Cancel'),
@@ -6816,15 +6895,29 @@ function askNumber(what, max, value, go, { free = false, range = [1, max] } = {}
 }
 
 // A shelf EPUB or text, opened once and kept while the app is open; and what to say if it can't be.
-async function openShelfBook(b) {
+// (keep: kept on this phone after the first time — a book a commentary is read from.)
+async function openShelfBook(b, { keep = false } = {}) {
   let book = lib.opened.get(b.id);
   if (!book) {
-    const buf = await (await authFetch(`/api/library/${b.id}/file`)).arrayBuffer();
+    const kept = keep && !isLocalBookId(b.id) ? await keptBook(b.id) : null;
+    const buf = kept ? await kept.arrayBuffer() : await (await authFetch(`/api/library/${b.id}/file`)).arrayBuffer();
+    if (keep && !kept && !isLocalBookId(b.id)) keepBook(b.id, buf);
     book = isEbook(b) ? await openEbook(buf) : openText(buf, b.title);
     lib.opened.set(b.id, book);
   }
   return book;
 }
+// A shelf book's bytes: kept on this phone, or from the server.
+async function shelfBookBytes(b) {
+  const kept = !isLocalBookId(b.id) && await keptBook(b.id);
+  return kept ? kept.arrayBuffer() : (await authFetch(`/api/library/${b.id}/file`)).arrayBuffer();
+}
+// Books commentaries are read from, kept on this phone: their comments show at once, and offline.
+async function keptBook(id) { try { return await idb((await localStore('files')).get(`keep:${id}`)) || null; } catch { return null; } }
+async function keepBook(id, data) {
+  try { navigator.storage?.persist?.().catch(() => {}); await idb((await localStore('files', 'readwrite')).put(new Blob([data]), `keep:${id}`)); } catch { /* not kept then */ }
+}
+async function forgetKeptBook(id) { try { await idb((await localStore('files', 'readwrite')).delete(`keep:${id}`)); } catch { /* none */ } }
 const shelfOpenError = (e) => (e instanceof OfflineError ? tr("You're offline. Books on your shelf need a connection to open.") : `${tr("This book couldn't be opened.").replace(/[.。]$/, '')} (${e.message})`);
 // A shelf book, in its reader: an EPUB always as an ebook (even one added as a Bible: Open as Bible opens that).
 async function openLibraryBook(b) {
