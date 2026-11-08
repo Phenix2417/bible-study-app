@@ -4743,6 +4743,13 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   };
   const fitAll = () => sheets.forEach(fit);
   const drawn = new Map();
+  let showingText = false;
+  const outlineText = async (sheet) => {
+    const pg = sheet.firstChild;
+    pg.querySelectorAll('.pdf-word-box').forEach((el) => el.remove());
+    if (!showingText) return;
+    for (const wd of await wordsOf(Number(sheet.dataset.n))) pg.append(h('div', { class: 'pdf-word-box', style: boxStyle(sheet, wd) }));
+  };
   const draw = async (sheet) => {
     const n = Number(sheet.dataset.n), pg = sheet.firstChild;
     const p = await doc.getPage(n), vp1 = p.getViewport({ scale: 1 });
@@ -4757,6 +4764,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     pg.prepend(canvas);
     if (!sheet.dataset.crop) { sheet.dataset.crop = JSON.stringify(findCrop(canvas)); if (trim) fit(sheet); }
     paintMarks(sheet).catch(() => {});
+    if (showingText) outlineText(sheet).catch(() => {});
     placeCrop(sheet);
   };
   const io = new IntersectionObserver((list) => { for (const e of list) if (e.isIntersecting) draw(e.target).catch(() => {}); }, { root: pages, rootMargin: '0px 100%' });
@@ -5394,6 +5402,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
       requestAnimationFrame(() => { pages.scrollLeft = (at - 1) * pages.clientWidth; });
     },
     goTo(n) { const k = Math.max(1, Math.min(doc.numPages, n)); pages.scrollTo({ left: (k - 1) * pages.clientWidth }); },
+    // Outline every word the app can select, on the pages drawn (to see what of a page is text and what isn't).
+    get showText() { return showingText; },
+    setShowText(on) { showingText = !!on; sheets.forEach((sh) => { if (drawn.has(Number(sh.dataset.n))) outlineText(sh); }); },
     // Go to a page by the number printed on it.
     goToLabel(text) { const n = indexOfLabel(text); if (n >= 1 && n <= doc.numPages) this.goTo(n); else toast('There is no such page.'); },
     get label() { return printedOf(at) ?? ''; },
@@ -7365,6 +7376,7 @@ async function openLibraryBookNow(b) {
         () => shelfBookmarksPage(b, { go: (x) => ctl?.goTo(x.chapter + 1) })),
       { id: 'pdf-notes', label: 'Notes', icon: ICONS.notes, action: () => shelfNotesPage(b, { go: (n) => ctl?.goTo(n.chapter + 1) }) },
       { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
+      { id: 'pdf-show-text', label: 'Show where the text is', icon: ICONS.serifAa, toggle: { get: () => !!ctl?.showText, set: (on) => ctl?.setShowText(on) } },
       { id: 'pdf-info', label: 'Book info', icon: ICONS.info, action: async () => bookInfoSheet(await pdfInfo(doc), b) },
       gesturesItem('pdf'),
     ], { lang: false });
