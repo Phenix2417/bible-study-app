@@ -57,6 +57,14 @@ export const CARD_SITES = {
   'wsj.com': 'The Wall Street Journal', 'on.wsj.com': 'The Wall Street Journal', 'tuckercarlson.com': 'Tucker Carlson Network', 'huffpost.com': 'HuffPost',
   'dailywire.com': 'The Daily Wire', 'breitbart.com': 'Breitbart', 'axios.com': 'Axios', 'univision.com': 'Univision', 'telemundo.com': 'Telemundo',
   'thehill.com': 'The Hill', 'nypost.com': 'New York Post',
+  // Bible sites and apps
+  'bible.com': 'YouVersion', 'biblegateway.com': 'Bible Gateway', 'blueletterbible.org': 'Blue Letter Bible', 'biblehub.com': 'Bible Hub', 'esv.org': 'ESV',
+  'bible.is': 'Bible.is', 'olivetree.com': 'Olive Tree', 'logos.com': 'Logos', 'faithlife.com': 'Faithlife', 'biblia.com': 'Biblia', 'ref.ly': 'Logos',
+  'biblestudytools.com': 'Bible Study Tools', 'bible.org': 'Bible.org', 'netbible.org': 'NET Bible', 'biblesearch.americanbible.org': 'BibleSearch',
+  'americanbible.org': 'American Bible Society', 'kingjamesbibleonline.org': 'King James Bible', 'kingjamesbible.com': 'King James Bible', 'stepbible.org': 'STEP Bible',
+  'biblia.work': 'Biblia', 'accordancebible.com': 'Accordance', 'biblearc.com': 'Biblearc', 'dwellbible.com': 'Dwell', 'thebibleproject.com': 'BibleProject',
+  'bibleproject.com': 'BibleProject', 'openbible.info': 'OpenBible', 'biblesociety.org.uk': 'Bible Society', 'gotquestions.org': 'Got Questions',
+  'fhl.net': '信望爱', 'bible.fhl.net': '信望爱', 'cnbible.com': '中文圣经', 'godcom.net': '中华福音网', 'ccim.org': 'CCiM', 'chinesebibleinternational.org': '环球圣经公会',
 };
 // The site a host belongs to (www.amazon.com, smile.amazon.com → amazon.com; item.taobao.com → taobao.com).
 export function siteOf(hostname) {
