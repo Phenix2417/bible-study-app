@@ -6303,9 +6303,20 @@ function bookmarkItems(place, list) {
 function bookmarksPage(sub, which, go, { describe = null } = {}) {
   const marks = (bookmarks.list || []).filter(which).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0)); // newest first
   readerPage('Bookmarks', sub, (close) => h('div', { class: 'toc-list' }, ...(marks.length ? marks.map((b) => {
-    const trash = h('button', { class: 'row-trash', type: 'button', 'aria-label': 'Remove bookmark', title: 'Remove bookmark', onclick: () => {
-      bookmarks.list = bookmarks.list.filter((x) => x !== b); saveBookmarks(); row.remove();
-    } }, svg(ICONS.trash));
+    const remove = () => { if (!row.isConnected) return; bookmarks.list = bookmarks.list.filter((x) => x !== b); saveBookmarks(); row.remove(); };
+    // (On the finger lifting, not the click: a phone holds back the click of a tap just after the slide.)
+    let down = null;
+    const trash = h('button', { class: 'row-trash', type: 'button', 'aria-label': 'Remove bookmark', title: 'Remove bookmark', onclick: remove,
+      onpointerdown: (e) => { down = { x: e.clientX, y: e.clientY, id: e.pointerId }; },
+      onpointerup: (e) => {
+        if (down && e.pointerId === down.id && e.pointerType !== 'mouse' && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 12) {
+          remove();
+          // (The tap's own click, if it comes, would land on the row moving up into its place: it's swallowed.)
+          const swallow = (c) => { c.preventDefault(); c.stopPropagation(); document.removeEventListener('click', swallow, true); };
+          document.addEventListener('click', swallow, true); setTimeout(() => document.removeEventListener('click', swallow, true), 600);
+        }
+        down = null;
+      } }, svg(ICONS.trash));
     const front = h('button', { class: 'bookmark-go', type: 'button', onclick: () => { if (row.classList.contains('open')) { row.classList.remove('open'); return; } close(); go(b); } },
       svg(ICONS.bookmark), (() => {
         const d = describe ? describe(b) : { main: b.label };
