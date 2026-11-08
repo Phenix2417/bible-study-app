@@ -786,7 +786,7 @@ async function renderReader() {
   refreshChapterFriendNotes().then(() => { if (reader.body === body) paint(); });
 }
 
-// Mark the words that are in the Bible dictionaries (圣经辞典/Bible Dictionary, Easton, ISBE, Bible wiki) with a small
+// Mark the words that are in the Bible dictionaries (主题查经/Topical Bible, Easton, ISBE, Bible wiki) with a small
 // number: how many have them. English text only; the Read ⋯ menu turns it off.
 const wordMarks = { dict: new Map(), wiki: new Map(), lang: LANG }; // dict: word -> ['bd', 'easton', 'isbe']; wiki: name -> true/false
 async function markBibleWords() {
@@ -2177,7 +2177,7 @@ const shorten = (full, limit) => `${full.slice(0, limit).replace(/\s+\S*$/, '').
 function bibleSection(found, { english = false } = {}) {
   const LIMIT = english ? 360 : 260;
   return h('section', { class: 'bd src-bd' + (english ? ' bd-english' : ''), lang: english ? 'en' : 'zh-Hans' },
-    h('div', { class: 'bd-head' }, english ? 'Bible Dictionary' : '圣经辞典', h('span', { class: 'bd-src' }, ` · ${found.source}`)),
+    h('div', { class: 'bd-head' }, english ? 'Topical Bible' : '主题查经', h('span', { class: 'bd-src' }, ` · ${found.source}`)),
     ...found.entries.map((entry) => {
       const full = entry.text;
       const long = full.length > LIMIT;
@@ -2371,7 +2371,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
       place();
     });
     place();
-    // Bible dictionary buttons (圣经辞典, Bible Dictionary, Easton, ISBE), only for the sources that have the word
+    // Bible dictionary buttons (主题查经, Topical Bible, Easton, ISBE), only for the sources that have the word
     // (or its base form). The text is fetched on tap.
     let bdWord = w;
     let info = await bibleTopicsFor(w);
@@ -2425,7 +2425,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
             : encyclopediaSection(await encyclopediaFor(lang, bdWord), lang, (key) => show(key, lang));
         } catch (err) {
           btn.classList.remove('loading');
-          toast(err instanceof OfflineError ? 'The Bible dictionary needs a connection.' : err.message);
+          toast(err instanceof OfflineError ? 'The topical Bible needs a connection.' : err.message);
           return;
         }
         btn.classList.remove('loading');
@@ -2443,10 +2443,10 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     };
     const btn = (lang, label, aria) => h('button', { class: `bd-jump src-${lang === 'zh' || lang === 'en' ? 'bd' : lang}`, type: 'button', lang: lang === 'zh' ? 'zh-Hans' : 'en', dataset: { src: lang }, 'aria-label': aria, onclick: toggle(lang) }, label);
     const buttons = [
-      // A source in both languages (圣经辞典 / Bible Dictionary) shows only the interface language's version;
+      // A source in both languages (主题查经 / Topical Bible) shows only the interface language's version;
       // one in a single language (Easton, ISBE: English) shows whatever it has.
-      topics.length && LANG === 'zh' ? btn('zh', '圣经辞典', 'Show the Chinese Bible dictionary entry') : null,
-      topics.length && LANG !== 'zh' ? btn('en', 'Bible Dictionary', 'Show the English Bible dictionary entry') : null,
+      topics.length && LANG === 'zh' ? btn('zh', '主题查经', 'Show the Chinese topical Bible entry') : null,
+      topics.length && LANG !== 'zh' ? btn('en', 'Topical Bible', 'Show the English topical Bible entry') : null,
       info.easton ? btn('easton', 'Easton', "Show the Easton's Bible Dictionary entry") : null,
       info.isbe ? btn('isbe', 'ISBE', 'Show the International Standard Bible Encyclopedia entry') : null,
     ].filter(Boolean);
@@ -2459,7 +2459,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     place();
   };
   const dictBox = h('div', { class: 'dict' }, trans, body,
-    h('p', { class: 'dict-credit' }, multi ? 'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 圣经辞典: 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA)' : 'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 圣经辞典: 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA)'));
+    h('p', { class: 'dict-credit' }, multi ? 'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA)' : 'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA)'));
   // An ↑ button appears once the panel is scrolled down, and takes it back to the top.
   const toTop = h('button', { class: 'to-top', type: 'button', hidden: true, 'aria-label': 'Back to top', title: 'Back to top',
     onclick: () => dictBox.scrollTo({ top: 0, behavior: 'smooth' }) }, svg(ICONS.arrowUp));

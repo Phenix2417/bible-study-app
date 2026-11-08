@@ -64,7 +64,7 @@ export function createBibleDictionary({
   async function call(params) {
     let res;
     try { res = await fetchImpl(`${upstream}?${new URLSearchParams({ ...params, gb: '1' })}`, { signal: AbortSignal.timeout(15000) }); } catch {
-      throw new BibleDictError(503, "Couldn't reach the Bible dictionary.");
+      throw new BibleDictError(503, "Couldn't reach the topical Bible.");
     }
     if (!res.ok) throw new BibleDictError(503, "The Bible dictionary isn't responding right now.");
     try { return parseFhlJson(await res.text()); } catch { throw new BibleDictError(502, 'The Bible dictionary sent something unexpected'); }

@@ -25,7 +25,7 @@ const ZH = {
   Dialog: '对话框', 'Sign out': '退出登录', 'Sign in': '登录', 'Create account': '注册账户', Name: '名称', 'Short name': '简称', Title: '书名',
   Grammar: '语法', 'Add more': '添加更多', 'Add version': '添加译本', 'The end': '完', '‹ Previous': '‹ 上一章', 'Next ›': '下一章 ›',
   English: '英文', 'Bible Study': '圣经学习', UK: '英', US: '美', "Friends'": '朋友的',
-  'Show the Chinese Bible dictionary entry': '显示圣经辞典条目', 'Show the Chinese Bible wiki article': '显示圣经wiki条目', yellow: '黄色', green: '绿色', blue: '蓝色', pink: '粉色', purple: '紫色', British: '英式', American: '美式', Someone: '某人',
+  'Show the Chinese topical Bible entry': '显示主题查经条目', 'Show the Chinese Bible wiki article': '显示圣经wiki条目', yellow: '黄色', green: '绿色', blue: '蓝色', pink: '粉色', purple: '紫色', British: '英式', American: '美式', Someone: '某人',
   // Notes
   'Delete this note?': '删除这条笔记？', 'Delete this highlight?': '删除这个标记？', 'Note deleted': '笔记已删除', 'Highlight deleted': '标记已删除',
   'Write a note (optional)': '写笔记（可选）', 'Your note': '我的笔记', 'Quoted from commentary': '引自注释', 'Notes here': '这里的笔记',
@@ -74,14 +74,14 @@ const ZH = {
   'Translation needs a connection.': '翻译需要网络连接。', "Couldn't load the dictionary. Check your connection.": '无法载入词典，请检查网络连接。',
   'Not in the English dictionary.': '英文词典中没有这个词。', 'Pronunciation needs a connection.': '发音需要网络连接。',
   'Tap any word above for its definition, or Grammar to analyse the passage.': '点上面任意一个词查看释义，或点“语法”分析这段经文。',
-  'The Bible dictionary needs a connection.': '圣经辞典需要网络连接。', '‹ Back to commentary': '‹ 返回注释',
+  'The topical Bible needs a connection.': '主题查经需要网络连接。', 'Show the English topical Bible entry': '显示英文主题查经条目', 'Topical Bible': '主题查经', '‹ Back to commentary': '‹ 返回注释',
   "Couldn't load the grammar tool. Check your connection and try again.": '无法载入语法工具，请检查网络连接后再试。',
   'Tap a part to see what it does. Automatic analysis (compromise) · may be wrong for unusual word order': '点一个部分查看它的作用。自动分析（compromise）· 语序特殊时可能不准',
   "couldn't check right now": '暂时无法检查', 'ECDICT (offline dictionary)': 'ECDICT（离线词典）', Youdao: '有道',
-  'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 圣经辞典: 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA)':
-    '翻译：有道 · 中文：ECDICT、Wiktionary（CC BY-SA）· 英文：ECDICT、Free Dictionary（Wiktionary）、WordNet · 音标和发音：有道、Free Dictionary API · 圣经辞典：信望爱 · 圣经wiki：维基百科（CC BY-SA）',
-  'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 圣经辞典: 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA)':
-    '中文：ECDICT、Wiktionary（CC BY-SA）· 英文：ECDICT、Free Dictionary（Wiktionary）、WordNet · 音标和发音：有道、Free Dictionary API · 圣经辞典：信望爱 · 圣经wiki：维基百科（CC BY-SA）',
+  'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA)':
+    '翻译：有道 · 中文：ECDICT、Wiktionary（CC BY-SA）· 英文：ECDICT、Free Dictionary（Wiktionary）、WordNet · 音标和发音：有道、Free Dictionary API · 主题查经（Nave’s、Torrey’s）：信望爱 · 圣经wiki：维基百科（CC BY-SA）',
+  'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA)':
+    '中文：ECDICT、Wiktionary（CC BY-SA）· 英文：ECDICT、Free Dictionary（Wiktionary）、WordNet · 音标和发音：有道、Free Dictionary API · 主题查经（Nave’s、Torrey’s）：信望爱 · 圣经wiki：维基百科（CC BY-SA）',
   // Commentary
   'Commentary text': '注释正文', 'Edit commentary list': '编辑注释列表', 'Your commentaries, in order': '我的注释（按顺序）', 'Edit your list': '编辑列表',
   'The first one opens by default. Press and hold a commentary, then drag it to change the order.': '默认打开第一本。按住一本注释拖动可以调整顺序。',
@@ -123,7 +123,7 @@ const ZH = {
   // Server messages
   'Book not found': '找不到这本书', 'Invalid book data': '书卷数据无效', 'Note is too long': '笔记太长', 'Note not found': '找不到这条笔记',
   'No one has that username': '没有这个用户名', 'No request to accept': '没有可接受的请求', 'No wiki article for this word': '这个词没有维基条目',
-  'Not found': '找不到', 'Not in the Bible dictionary': '圣经辞典中没有这个词', 'Only EPUB, PDF and text files can be added.': '只能添加 EPUB、PDF 和文本文件。',
+  'Not found': '找不到', 'Not in the topical Bible': '主题查经中没有这个词', 'Only EPUB, PDF and text files can be added.': '只能添加 EPUB、PDF 和文本文件。',
   'Password must be at least 8 characters': '密码至少 8 个字符', 'Please enter a title': '请输入书名', 'Please give the version a name and a short name.': '请给译本一个名称和简称。',
   'That book is too large.': '这本书太大了。', 'That file is too large.': '这个文件太大了。', 'That username is taken': '这个用户名已被使用', "That's you!": '这是你自己！',
   'The cover must be a JPEG or PNG image.': '封面必须是 JPEG 或 PNG 图片。', 'The upload was interrupted.': '上传中断了。',
@@ -132,7 +132,7 @@ const ZH = {
   'Username must be 3–20 letters, numbers or _': '用户名必须是 3–20 个字母、数字或 _', 'Version not found': '找不到这个译本', 'Wrong username or password': '用户名或密码错误',
   'You are not friends with this person': '你们还不是朋友', 'You can add up to 5 Bibles of your own.': '最多可以添加 5 本自己的圣经。',
   'Your library is full. Delete a book to make room.': '书架已满，请删除一本书腾出空间。', "Couldn't reach Wikipedia. Try again in a moment.": '无法连接维基百科，请稍后再试。',
-  "Couldn't reach the Bible dictionary.": '无法连接圣经辞典。', "Couldn't reach the Bible text service.": '无法连接经文服务。',
+  "Couldn't reach the topical Bible.": '无法连接主题查经。', "Couldn't reach the Bible text service.": '无法连接经文服务。',
   "Couldn't reach the commentary service. Try again in a moment.": '无法连接注释服务，请稍后再试。', "Couldn't reach the dictionary service.": '无法连接词典服务。',
   "Couldn't reach the translation service. Try again in a moment.": '无法连接翻译服务，请稍后再试。', 'No translation for this selection.': '这段文字没有翻译结果。',
   'That selection is too long to translate. Try a shorter part.': '选中的文字太长，无法翻译，请选短一些。', 'Request too large': '请求太大',

@@ -796,7 +796,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
         if (e instanceof BibleDictError) throw new HttpError(e.status, e.message);
         throw e;
       }
-      if (!found) throw new HttpError(404, 'Not in the Bible dictionary');
+      if (!found) throw new HttpError(404, 'Not in the topical Bible');
       return found;
     }, true],
     // For colouring the Bible text: which words have Bible dictionary entries (no network).
