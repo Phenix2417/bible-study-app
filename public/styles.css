@@ -18,7 +18,7 @@
   --hl-purple: #5a4287;
   --scrim: rgba(0, 0, 0, 0.55);
   --verse-size: 22px;
-  --mark-bd: #8fdcc4; --mark-easton: #f2b45a; --mark-isbe: #9cc3ff; --mark-wiki: #c9b4ff;
+  --mark-bd: #8fdcc4; --mark-easton: #f2b45a; --mark-isbe: #9cc3ff; --mark-strongs: #f19bbf; --mark-wiki: #c9b4ff;
 color-scheme: dark;
 }
 
@@ -29,7 +29,7 @@ color-scheme: dark;
     --error: #ba1a1a; --on-error: #fff; --divider: #d4dedb; --handle: #e08a10; --sel: color-mix(in srgb, #f2a63b 28%, var(--bg)); --sel-over: rgba(242, 166, 59, 0.28);
     --hl-yellow: #f6e08e; --hl-green: #b9e4c6; --hl-blue: #bdd6f5; --hl-pink: #f3c3d9; --hl-purple: #dacbf5;
     --scrim: rgba(0, 0, 0, 0.35);
-    --mark-bd: #006b58; --mark-easton: #9a5600; --mark-isbe: #1d5fbf; --mark-wiki: #6a3fc1;
+    --mark-bd: #006b58; --mark-easton: #9a5600; --mark-isbe: #1d5fbf; --mark-strongs: #a8325e; --mark-wiki: #6a3fc1;
 color-scheme: light;
   }
 }
@@ -224,6 +224,8 @@ background: var(--on-bg); color: var(--bg); padding: 12px 18px; border-radius: 1
 .commentary-text.from-book { white-space: normal; }
 .strongs { color: var(--primary); cursor: pointer; unicode-bidi: isolate; font-family: "Noto Serif", "Gentium Plus", "SBL Greek", "Times New Roman", serif; } /* (a Strong's number, shown as its Greek or Hebrew word) */
 .strongs:lang(he), .strongs-word:lang(he) { font-family: "Noto Serif Hebrew", "SBL Hebrew", "Times New Roman", serif; }
+.strongs-lemma { font-size: 21px; font-family: "Noto Serif", "Gentium Plus", "SBL Greek", "Times New Roman", serif; unicode-bidi: isolate; }
+.strongs-lemma:lang(he) { font-family: "Noto Serif Hebrew", "SBL Hebrew", "Times New Roman", serif; }
 .strongs-word { font-size: 30px; margin-bottom: 2px; font-family: "Noto Serif", "Gentium Plus", "SBL Greek", "Times New Roman", serif; }
 .strongs-def { font-size: 16px; line-height: 1.55; margin: 12px 0 6px; }
 .strongs-kjv { font-size: 15px; line-height: 1.5; margin: 0 0 12px; }
@@ -705,6 +707,7 @@ background: var(--muted); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='ht
 .bd-jump.src-easton, .bd-jump.src-easton:active, .src-easton > .bd-head { color: var(--mark-easton); border-color: var(--mark-easton); }
 .bd-jump.src-isbe, .bd-jump.src-isbe:active, .src-isbe > .bd-head { color: var(--mark-isbe); border-color: var(--mark-isbe); }
 .bd-jump.src-wiki, .bd-jump.src-wiki:active, .src-wiki > .bd-head { color: var(--mark-wiki); border-color: var(--mark-wiki); }
+.bd-jump.src-strongs, .bd-jump.src-strongs:active, .src-strongs > .bd-head { color: var(--mark-strongs); border-color: var(--mark-strongs); }
 .dict-credit { -webkit-user-select: none; user-select: none; }
 /* 翻译 / Translate, beside an entry's title when the entry isn't in the interface language */
 .bd-term-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }

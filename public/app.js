@@ -2492,6 +2492,23 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
         place();
       }).catch(() => { /* no article, or Wikipedia unreachable: no buttons */ });
     }
+    // The Greek or Hebrew behind the word (Strong's words the KJV renders with it: Hebrew when the Old Testament is being
+    // read, Greek for the New; both elsewhere), as a button like the others — only if there are any.
+    originalWordsFor(w).then(({ which, words }) => {
+      if (!words.length || !bibleSlot.isConnected) return;
+      const label = which === 'H' ? (LANG === 'zh' ? '希伯来文' : 'Hebrew') : which === 'G' ? (LANG === 'zh' ? '希腊文' : 'Greek') : (LANG === 'zh' ? '原文' : 'Greek & Hebrew');
+      let section = null;
+      const b = h('button', { class: 'bd-jump src-strongs', type: 'button', 'aria-label': `${label}: Strong's`, onclick: () => {
+        section ||= bibleSlot.appendChild(strongsSection(words, label));
+        place();
+        const box = body.closest('.dict');
+        if (box) box.scrollBy({ top: section.getBoundingClientRect().top - box.getBoundingClientRect().top - 6, behavior: 'smooth' });
+        flashEl(section);
+      } }, label);
+      const head = body.querySelector('.dict-head'), wikiBtn = head?.querySelector('.bd-wiki');
+      if (wikiBtn) wikiBtn.before(b); else head?.append(b);
+      place();
+    }).catch(() => { /* offline: no button */ });
     if (!hasAny(info)) { place(); return; }
     const sections = {};
     // Show (fetching the first time) and scroll to the entry; tapping again just scrolls back to it.
@@ -2541,7 +2558,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     place();
   };
   const dictBox = h('div', { class: 'dict' }, trans, body,
-    h('p', { class: 'dict-credit' }, multi ? 'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA)' : 'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA)'));
+    h('p', { class: 'dict-credit' }, multi ? 'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA)' : 'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA)'));
   // An ↑ button appears once the panel is scrolled down, and takes it back to the top.
   const toTop = h('button', { class: 'to-top', type: 'button', hidden: true, 'aria-label': 'Back to top', title: 'Back to top',
     onclick: () => dictBox.scrollTo({ top: 0, behavior: 'smooth' }) }, svg(ICONS.arrowUp));
@@ -3602,6 +3619,31 @@ async function showStrongs(root) {
     frag.append(text.slice(at));
     t.replaceWith(frag);
   }
+}
+// The Greek or Hebrew words the KJV renders with an English word (see the dictionary bubble), kept for the session.
+const originalWords = new Map();
+function originalWordsFor(word) {
+  const i = reader.mode === 'bible' || reader.mode === 'commentary' ? (state.books || []).findIndex((b) => b.id === state.pos.book) : -1;
+  const which = i < 0 ? null : i < 39 ? 'H' : 'G'; // (the Old Testament: Hebrew; the New: Greek)
+  const key = `${word}|${which || ''}`;
+  if (!originalWords.has(key)) {
+    originalWords.set(key, api('GET', `/api/strongs/search?word=${encodeURIComponent(word)}${which ? `&in=${which}` : ''}`)
+      .then(({ words }) => { for (const x of words) strongsWords.set(x.id, x); return { which, words }; })
+      .catch((e) => { originalWords.delete(key); throw e; }));
+  }
+  return originalWords.get(key);
+}
+function strongsSection(words, label) {
+  return h('section', { class: 'bd src-strongs bd-english', lang: 'en' },
+    h('div', { class: 'bd-head' }, document.createTextNode(label), h('span', { class: 'bd-src' }, document.createTextNode(" · Strong's (1890, 1894) · Open Scriptures, CC BY-SA"))),
+    ...words.map((x) => {
+      const greek = x.id[0] === 'G';
+      return h('div', { class: 'bd-entry' },
+        h('div', { class: 'bd-term-row' }, h('span', { class: 'strongs-lemma', lang: greek ? 'grc' : 'he', dir: greek ? 'ltr' : 'rtl' }, document.createTextNode(x.lemma)),
+          h('span', { class: 'bd-en' }, document.createTextNode(` ${x.translit} · ${x.id}`))),
+        x.def ? h('p', { class: 'bd-text' }, document.createTextNode(x.def)) : null,
+        x.kjv ? h('p', { class: 'bd-text strongs-kjv' }, h('span', { class: 'handle-sub' }, 'KJV: '), document.createTextNode(x.kjv)) : null);
+    }));
 }
 function strongsSheet(id) {
   const w = strongsWords.get(id);

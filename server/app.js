@@ -710,6 +710,12 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     }, true],
 
     ['GET', /^\/api\/books$/, () => ({ books: BOOKS })],
+    // The Greek (?in=G) or Hebrew (?in=H) words the KJV renders with an English word: ?word=corner&in=G
+    ['GET', /^\/api\/strongs\/search$/, ({ query }) => {
+      const which = /^[GH]$/.test(query.get('in') || '') ? query.get('in') : null;
+      return { status: 200, body: { words: strongsWordsFor(query.get('word'), which) },
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=604800' } };
+    }],
     // Strong's numbers (G3704, H430): the Greek or Hebrew word, its transliteration, Strong's definition and its KJV
     // renderings. Up to 100 at a time: ?ids=G3588,G1137
     ['GET', /^\/api\/strongs$/, ({ query }) => {
@@ -1520,6 +1526,38 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
 // Strong's dictionaries (Open Scriptures' edition, CC BY-SA; server/data/LICENSE-strongs), read the first time asked for.
 let strongsCache = null;
 const strongsData = () => (strongsCache ||= JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('./data/strongs.json.gz', import.meta.url))).toString('utf8')));
+// Which Greek or Hebrew words the KJV renders with an English word: from each entry's list of KJV renderings
+// ("because, how, (so) that, to, when"). A word that is a whole rendering by itself counts most.
+let strongsIndex = null;
+const STRONGS_SKIP = new Set('a an and are as at be been but by did do for from had has have he her him his i if in into is it its me my no not of on or our out shall she so such than that the their them then there these they this those thou thee thy to up upon us was we were what when which who will with ye you your'.split(' '));
+function strongsWordsFor(word, which) {
+  if (!strongsIndex) {
+    strongsIndex = new Map();
+    for (const [id, [, , , kjv]] of Object.entries(strongsData())) {
+      for (const item of String(kjv).toLowerCase().replace(/\[[^\]]*\]/g, ' ').split(/[,;]/)) {
+        const words = item.match(/[a-z]+/g) || [];
+        for (const w of new Set(words)) {
+          const whole = words.length === 1 || item.replace(/\([^)]*\)/g, '').trim() === w;
+          const list = strongsIndex.get(w) || strongsIndex.set(w, []).get(w);
+          const prev = list.find((x) => x.id === id);
+          if (prev) prev.whole ||= whole; else list.push({ id, whole });
+        }
+      }
+    }
+  }
+  const w = String(word || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (w.length < 3 || STRONGS_SKIP.has(w)) return [];
+  // (The word, and its plain form: corners → corner, prayed → pray, praying → pray, cities → city.)
+  const forms = new Set([w, w.replace(/ies$/, 'y'), w.replace(/es$/, ''), w.replace(/s$/, ''), w.replace(/ed$/, ''), w.replace(/ed$/, 'e'), w.replace(/ing$/, ''), w.replace(/ing$/, 'e')].filter((x) => x.length >= 3));
+  const hits = new Map();
+  for (const f of forms) for (const x of strongsIndex.get(f) || []) {
+    if (which && x.id[0] !== which) continue;
+    hits.set(x.id, Math.max(hits.get(x.id) || 0, x.whole ? 2 : 1));
+  }
+  const data = strongsData();
+  return [...hits].sort((a, b) => b[1] - a[1] || data[a[0]][3].length - data[b[0]][3].length).slice(0, 10)
+    .map(([id]) => { const [lemma, translit, def, kjv] = data[id]; return { id, lemma, translit, def, kjv }; });
+}
 export function createServer(db, opts) {
   const app = createApp(db, opts);
   return Object.assign(http.createServer(app), { purgeChatFiles: app.purgeChatFiles, sweepOrphans: app.sweepOrphans });
