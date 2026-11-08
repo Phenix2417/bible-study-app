@@ -3355,13 +3355,15 @@ async function openPicker({ chapters = false } = {}) {
     const wrap = h('div');
     const showBooks = () => {
       wrap.replaceChildren(h('h2', {}, 'Choose a book'),
-        h('div', { class: 'section-label' }, 'Old Testament'),
+        h('div', { class: 'section-label' }, testament(0)),
         h('div', { class: 'books' }, books.slice(0, 39).map(btn)),
-        h('div', { class: 'section-label' }, 'New Testament'),
+        h('div', { class: 'section-label' }, testament(1)),
         h('div', { class: 'books' }, books.slice(39).map(btn)));
       wrap.querySelector('.current')?.scrollIntoView({ block: 'center' });
     };
     const btn = (b) => h('button', { class: b.id === state.pos.book ? 'current' : '', onclick: () => showChapters(b) }, textBookName(b.id));
+    // (The testaments too, in the translation's language: 旧约 / Old Testament.)
+    const testament = (n) => document.createTextNode(isChineseVersion() ? ['旧约', '新约'][n] : ['Old Testament', 'New Testament'][n]);
     const showChapters = (b) => {
       wrap.replaceChildren(
         h('div', { class: 'title-row' }, h('h2', {}, textBookName(b.id)), h('button', { class: 'text-btn', onclick: showBooks }, 'Books')),
