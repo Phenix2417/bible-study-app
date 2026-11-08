@@ -4854,11 +4854,10 @@ let playingVoice = null;
 // A file in a message: a picture or a video shown in place, a voice message to play, or a file to download.
 function chatFileView(f) {
   const url = chatFileUrl(f);
-  // Files are kept for a month after they're sent. A book's card keeps its cover and title, marked expired (and the book
-  // itself stays on any shelf it was put on).
-  if (f.expired && isEpubFile(f) && (f.book?.title || f.book?.cover)) {
-    return h('div', { class: 'chat-file chat-book expired' },
-      f.book.cover ? h('img', { class: 'chat-book-cover', src: chatFileUrl({ id: f.book.cover }), alt: '', loading: 'lazy' }) : h('span', { class: 'chat-book-cover blank' }, svg(ICONS.books)),
+  // Files are kept for a month after they're sent. A book's card keeps its title and author, marked expired (its cover is
+  // deleted with it; the book itself stays on any shelf it was put on).
+  if (f.expired && isEpubFile(f) && f.book?.title) {
+    return h('div', { class: 'chat-file chat-book expired' }, h('span', { class: 'chat-book-cover blank' }, svg(ICONS.books)),
       h('span', { class: 'chat-file-main' }, h('span', { class: 'file-name book-title' }, cleanBookTitle(f.book.title || '') || cleanBookName(f.name)),
         f.book.author ? h('span', { class: 'chat-book-author dname' }, f.book.author) : null,
         h('span', { class: 'chat-file-size' }, tr('Expired (files are kept for 30 days)'))));

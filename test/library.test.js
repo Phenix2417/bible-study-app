@@ -267,7 +267,7 @@ test('shelf folders: made, renamed, holding books, deleted with their books kept
   assert.equal((await json('GET', '/api/library-folders', dee)).data.folders.length, 0);
 });
 
-test('a book sent in chat expires from the chat after a month (its card keeps its cover); its one copy stays while on a shelf', async () => {
+test('a book sent in chat expires from the chat after a month, its cover deleted; its one copy stays while on a shelf', async () => {
   const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
   const { openDb } = await import('../server/db.js');
   const { createServer } = await import('../server/app.js');
@@ -307,11 +307,11 @@ test('a book sent in chat expires from the chat after a month (its card keeps it
   const msg = (await json('GET', `/api/messages/${a.user.id}`, b.token)).messages.find((m) => m.file?.id === book.id);
   assert.equal(msg.file.expired, true);
   assert.equal(msg.file.book.title, 'Kept Book'); // (its card keeps its title…)
-  assert.equal((await fetch(`${base}/api/chat-file/${cover.id}`)).status, 200); // (…and its cover)
+  assert.equal((await fetch(`${base}/api/chat-file/${cover.id}`)).status, 404); // (…its cover is deleted)
   assert.equal((await fetch(`${base}/api/chat-file/${book.id}`)).status, 404);
   // …while the shelf's book, the same single copy, is still there.
   assert.equal((await fetch(`${base}/api/library/${onShelf.id}/file`, { headers: { Authorization: `Bearer ${b.token}` } })).status, 200);
-  assert.equal(blobCount(), before - others.length); // (the other files: gone from the server)
+  assert.equal(blobCount(), before - others.length); // (the other files: gone; the cover's one copy stays as the shelf book's cover)
   for (const f of others) assert.equal((await fetch(`${base}/api/chat-file/${f.id}`)).status, 404);
   const chatDir = path.join(root, 'chat');
   for (const f of others) assert.equal(fs.existsSync(path.join(chatDir, f.id.slice(0, 2), f.id)), false);
@@ -319,6 +319,6 @@ test('a book sent in chat expires from the chat after a month (its card keeps it
   // Off the shelf too: the copy goes.
   await json('DELETE', `/api/library/${onShelf.id}`, b.token);
   await srv.sweepOrphans(); await blobs.sweep();
-  assert.equal(blobCount(), after - 1);
+  assert.equal(blobCount(), after - 2); // (the book and its cover)
   srv.close(); fs.rmSync(root, { recursive: true, force: true });
 });
