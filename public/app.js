@@ -121,7 +121,7 @@ const state = {
   parallel: store.get('parallel', null), // a second version shown under each verse (reading only), or null
   versions: store.get('versions', null),
   showFriends: store.get('showFriends', true),
-  markWords: store.get('markWords', true), // colour words with a Bible dictionary entry / Bible wiki article
+  markWords: store.get('markWords', true), // colour words with a Bible dictionary entry / Wikipedia article
   fontSize: store.get('fontSize', 22),
   notesTab: 'mine',
   mine: { notes: {}, queue: [] }, // my notes + pending sync ops
@@ -815,7 +815,7 @@ async function renderReader() {
   refreshChapterFriendNotes().then(() => { if (reader.body === body) paint(); });
 }
 
-// Mark the words that are in the Bible dictionaries (主题查经/Topical Bible, Easton, ISBE, Bible wiki) with a small
+// Mark the words that are in the Bible dictionaries (主题查经/Topical Bible, Easton, ISBE, Wikipedia) with a small
 // number: how many have them. English text only; the Read ⋯ menu turns it off.
 const wordMarks = { dict: new Map(), wiki: new Map(), lang: LANG }; // dict: word -> ['bd', 'easton', 'isbe']; wiki: name -> true/false
 async function markBibleWords() {
@@ -2068,8 +2068,8 @@ function wikiFor(word) {
   }
   return wikiCache.get(w);
 }
-// The Bible wiki entry: Chinese first (when Wikipedia has it), then English, each linking to the full article.
-// One language of the Bible wiki entry ('zh': 圣经wiki, 'en': Bible Wiki), linking to the full article.
+// The Wikipedia entry: Chinese first (when Wikipedia has it), then English, each linking to the full article.
+// One language of the Wikipedia entry ('zh': 维基百科, 'en': Wikipedia), linking to the full article.
 // Where a word comes from, when English took it straight from Hebrew, Aramaic, Greek… (public/origins.json, built from
 // Wiktionary by scripts/build-word-origins.mjs). Loaded the first time it's needed.
 const ORIGIN_LANGS = {
@@ -2173,7 +2173,7 @@ function wikiSection(found, lang) {
     positionToolbar();
   } }, 'More') : null;
   return h('section', { class: 'bd wiki src-wiki', lang: zh ? 'zh-Hans' : 'en' },
-    h('div', { class: 'bd-head' }, zh ? '圣经wiki' : 'Bible Wiki', h('span', { class: 'bd-src' }, ` · ${zh ? '维基百科' : found.source} (${found.license})`)),
+    h('div', { class: 'bd-head' }, zh ? '维基百科' : 'Wikipedia', h('span', { class: 'bd-src' }, ` · ${found.license}`)),
     h('div', { class: 'bd-entry' },
       h('div', { class: 'bd-term-row' }, h('div', { class: 'bd-term' + (zh ? '' : ' wiki-term-en') }, x.title),
         (zh ? 'zh' : 'en') !== LANG ? translateButton(() => x.text, text, more, () => {
@@ -2461,12 +2461,12 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     if (!hasAny(info) && e?.base) { bdWord = e.base.word; info = await bibleTopicsFor(bdWord); }
     const { topics } = info;
     if (!bibleSlot.isConnected) return; // another word was tapped meanwhile
-    // Bible Wiki (Wikipedia), after the Bible dictionaries: for words with Bible topics, and for names.
+    // Wikipedia, after the Bible dictionaries: for words with Bible topics, and for names.
     const token = all.find((t) => dictKey(t) === w) || w;
     const isName = /^[A-Z]/.test(token.replace(/^[^A-Za-z]+/, ''));
     if (hasAny(info) || isName) {
       const wikiBoxes = {};
-      // 圣经wiki (Chinese) and Bible Wiki (English): one lookup, Chinese shown above English whichever was opened first.
+      // 维基百科 (Chinese) and Wikipedia (English): one lookup, Chinese shown above English whichever was opened first.
       const wikiToggle = (lang) => () => {
         let section = wikiBoxes[lang];
         if (!section) {
@@ -2486,8 +2486,8 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
         if (!wikiSlot.isConnected) return;
         body.querySelector('.dict-head')?.append(...[
           // The wiki in the interface language; if Wikipedia has no article in it, the one it has.
-          found.zh && (LANG === 'zh' || !found.en) ? h('button', { class: 'bd-jump bd-wiki src-wiki', type: 'button', lang: 'zh-Hans', 'aria-label': 'Show the Chinese Bible wiki article', onclick: wikiToggle('zh') }, '圣经wiki') : null,
-          found.en && (LANG !== 'zh' || !found.zh) ? h('button', { class: 'bd-jump bd-wiki src-wiki', type: 'button', lang: 'en', 'aria-label': 'Show the English Bible wiki article', onclick: wikiToggle('en') }, 'Bible Wiki') : null,
+          found.zh && (LANG === 'zh' || !found.en) ? h('button', { class: 'bd-jump bd-wiki src-wiki', type: 'button', lang: 'zh-Hans', 'aria-label': 'Show the Chinese Wikipedia article', onclick: wikiToggle('zh') }, '维基百科') : null,
+          found.en && (LANG !== 'zh' || !found.zh) ? h('button', { class: 'bd-jump bd-wiki src-wiki', type: 'button', lang: 'en', 'aria-label': 'Show the English Wikipedia article', onclick: wikiToggle('en') }, 'Wikipedia') : null,
         ].filter(Boolean));
         place();
       }).catch(() => { /* no article, or Wikipedia unreachable: no buttons */ });
@@ -2558,7 +2558,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     place();
   };
   const dictBox = h('div', { class: 'dict' }, trans, body,
-    h('p', { class: 'dict-credit' }, multi ? 'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA)' : 'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA)'));
+    h('p', { class: 'dict-credit' }, multi ? 'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA)' : 'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA)'));
   // An ↑ button appears once the panel is scrolled down, and takes it back to the top.
   const toTop = h('button', { class: 'to-top', type: 'button', hidden: true, 'aria-label': 'Back to top', title: 'Back to top',
     onclick: () => dictBox.scrollTo({ top: 0, behavior: 'smooth' }) }, svg(ICONS.arrowUp));

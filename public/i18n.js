@@ -25,7 +25,7 @@ const ZH = {
   Dialog: '对话框', 'Sign out': '退出登录', 'Sign in': '登录', 'Create account': '注册账户', Name: '名称', 'Short name': '简称', Title: '书名',
   Grammar: '语法', 'Add more': '添加更多', 'Add version': '添加译本', 'The end': '完', '‹ Previous': '‹ 上一章', 'Next ›': '下一章 ›',
   English: '英文', 'Bible Study': '圣经学习', UK: '英', US: '美', "Friends'": '朋友的',
-  'Show the Chinese topical Bible entry': '显示主题查经条目', 'Show the Chinese Bible wiki article': '显示圣经wiki条目', yellow: '黄色', green: '绿色', blue: '蓝色', pink: '粉色', purple: '紫色', British: '英式', American: '美式', Someone: '某人',
+  'Show the Chinese topical Bible entry': '显示主题查经条目', 'Show the Chinese Wikipedia article': '显示维基百科条目', yellow: '黄色', green: '绿色', blue: '蓝色', pink: '粉色', purple: '紫色', British: '英式', American: '美式', Someone: '某人',
   // Notes
   'Delete this note?': '删除这条笔记？', 'Delete this highlight?': '删除这个标记？', 'Note deleted': '笔记已删除', 'Highlight deleted': '标记已删除',
   'Write a note (optional)': '写笔记（可选）', 'Your note': '我的笔记', 'Quoted from commentary': '引自注释', 'Notes here': '这里的笔记',
@@ -76,10 +76,10 @@ const ZH = {
   "Couldn't load the grammar tool. Check your connection and try again.": '无法载入语法工具，请检查网络连接后再试。',
   'Tap a part to see what it does. Automatic analysis (compromise) · may be wrong for unusual word order': '点一个部分查看它的作用。自动分析（compromise）· 语序特殊时可能不准',
   "couldn't check right now": '暂时无法检查', 'ECDICT (offline dictionary)': 'ECDICT（离线词典）', Youdao: '有道',
-  'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA)':
-    '翻译：有道 · 中文：ECDICT、Wiktionary（CC BY-SA）· 英文：ECDICT、Free Dictionary（Wiktionary）、WordNet · 音标和发音：有道、Free Dictionary API · 主题查经（Nave’s、Torrey’s）：信望爱 · 圣经wiki：维基百科（CC BY-SA）',
-  'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 圣经wiki / Bible Wiki: Wikipedia (CC BY-SA)':
-    '中文：ECDICT、Wiktionary（CC BY-SA）· 英文：ECDICT、Free Dictionary（Wiktionary）、WordNet · 音标和发音：有道、Free Dictionary API · 主题查经（Nave’s、Torrey’s）：信望爱 · 圣经wiki：维基百科（CC BY-SA）',
+  'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA)':
+    '翻译：有道 · 中文：ECDICT、Wiktionary（CC BY-SA）· 英文：ECDICT、Free Dictionary（Wiktionary）、WordNet · 音标和发音：有道、Free Dictionary API · 主题查经（Nave’s、Torrey’s）：信望爱 · Easton（1897）、ISBE（1915）：公有领域，来自 CrossWire · 维基百科（CC BY-SA）· 希腊文和希伯来文：Strong’s（1890、1894），Open Scriptures（CC BY-SA）',
+  'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA)':
+    '中文：ECDICT、Wiktionary（CC BY-SA）· 英文：ECDICT、Free Dictionary（Wiktionary）、WordNet · 音标和发音：有道、Free Dictionary API · 主题查经（Nave’s、Torrey’s）：信望爱 · Easton（1897）、ISBE（1915）：公有领域，来自 CrossWire · 维基百科（CC BY-SA）· 希腊文和希伯来文：Strong’s（1890、1894），Open Scriptures（CC BY-SA）',
   // Commentary
   'Commentary text': '注释正文', 'Edit commentary list': '编辑注释列表', 'Your commentaries, in order': '我的注释（按顺序）', 'Edit your list': '编辑列表',
   'The first one opens by default. Press and hold a commentary, then drag it to change the order.': '默认打开第一本。按住一本注释拖动可以调整顺序。',

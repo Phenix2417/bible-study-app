@@ -917,9 +917,9 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
       for (const w of words) { const list = [...(bd.has(w) ? ['bd'] : []), ...(enc[w] || [])]; if (list.length) marks[w] = list; }
       return { marks };
     }, true],
-    // …and which names have a Bible wiki article (one Wikipedia request per chapter at most, then kept).
+    // …and which names have a Wikipedia article (one Wikipedia request per chapter at most, then kept).
     ['POST', /^\/api\/wiki\/names$/, async ({ body }) => {
-      if (!wiki?.names) throw new HttpError(503, 'The Bible wiki is not set up on this server');
+      if (!wiki?.names) throw new HttpError(503, 'Wikipedia lookups are not set up on this server');
       const names = await wiki.names(Array.isArray(body?.names) ? body.names.slice(0, 200).map(String) : [], body?.lang === 'zh' ? 'zh' : 'en');
       return { names: [...names], unknown: names.unknown || [] };
     }, true],
@@ -930,9 +930,9 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
       if (!found) throw new HttpError(404, source === 'easton' ? "Not in Easton's Bible Dictionary" : 'Not in the ISBE');
       return found;
     }, true],
-    // Bible wiki: the Wikipedia article about a Bible word or name, English and Chinese.
+    // Wikipedia: the article about a Bible word or name, English and Chinese.
     ['GET', /^\/api\/wiki\/([a-z' %-]{1,60})$/, async ({ params: [word] }) => {
-      if (!wiki) throw new HttpError(503, 'The Bible wiki is not set up on this server');
+      if (!wiki) throw new HttpError(503, 'Wikipedia lookups are not set up on this server');
       let found;
       try { found = await wiki(decodeURIComponent(word)); } catch (e) {
         if (e instanceof WikiError) throw new HttpError(e.status, e.message);
