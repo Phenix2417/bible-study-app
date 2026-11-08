@@ -1447,7 +1447,7 @@ function attachReaderGestures(body) {
     }
     const single = () => {
       if (state.selection) { clearSelection(); return; }
-      if (target.closest('a, .bk-link')) return; // a link in a book: it does its own thing
+      if (target.closest('a, .bk-link, .c-ref')) return; // a link in a book, or a reference: it does its own thing
       if (reader.scroller && sideOfTap(reader.scroller, p.x)) return; // a tap near a side turns the page, and only that
       // A tap on a word with notes opens them; any other tap shows or hides the top and bottom bars.
       const here = p.word ? notesAt(p.word) : { mine: [], friends: [] };
@@ -3010,13 +3010,20 @@ function renderCommentaryPage() {
   Object.assign(reader, { mode: 'commentary', body: cm.listEl, scroller: cm.scroller, words: [], gaps: [], verseEls: [], handles: null, toolbar: null });
   cm.listEl.addEventListener('pointerdown', (e) => { const t = e.target.closest('.commentary-text'); if (t) wrapCommentaryWords(t); }, { capture: true });
   attachReaderGestures(cm.listEl);
-  // A reference in the text: the same commentary on that passage (its ‹ Back to … returns here).
-  cm.listEl.addEventListener('click', (e) => {
+  // A reference in the text: the same commentary on that passage (its ‹ Back to … returns here). Taken on the finger's
+  // lift, not the click: the text is split into words as it's first touched, and the click can be lost with it.
+  let refDown = null;
+  cm.listEl.addEventListener('pointerdown', (e) => {
     const r = e.target.closest('.c-ref');
-    if (!r || state.selection) return;
-    e.preventDefault();
-    openCommentaryRef(r.dataset.book, +r.dataset.ch, +r.dataset.v1 || null);
+    refDown = r && !state.selection && e.button === 0 ? { r, x: e.clientX, y: e.clientY, t: Date.now() } : null;
+  }, { capture: true });
+  cm.listEl.addEventListener('pointerup', (e) => {
+    const d = refDown; refDown = null;
+    if (!d || Date.now() - d.t > LONG_PRESS_MS - 50 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10 || state.selection) return;
+    openCommentaryRef(d.r.dataset.book, +d.r.dataset.ch, +d.r.dataset.v1 || null);
   });
+  cm.listEl.addEventListener('pointercancel', () => { refDown = null; });
+  cm.listEl.addEventListener('click', (e) => { if (e.target.closest('.c-ref')) e.preventDefault(); });
   // Same bars as the Read page: a slim title bar on top and the tabs below, both sliding away while reading.
   // Back to the Bible text, with the words selected when the commentary was opened still selected.
   const backToBible = () => backFromCommentary();
