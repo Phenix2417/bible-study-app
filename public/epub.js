@@ -182,8 +182,7 @@ const DROP = new Set(['script', 'style', 'head', 'title', 'meta', 'link', 'ifram
   'textarea', 'noscript', 'template', 'audio', 'video', 'canvas', 'math']);
 export const ANCHOR_PREFIX = 'bk-';
 
-// (images: false: without loading the pictures, for reading a book through. Footnotes, asides and contents lists are
-// marked data-skip, for what reads a book's main text.)
+// (images: false: without loading the pictures, for reading a book through. A contents list is marked data-skip.)
 async function renderEpubPage(zip, file, book, { images: withImages = true } = {}) {
   const doc = parseXml(await zip.text(file) || '', 'application/xhtml+xml');
   const body = byTag(doc, 'body')[0] || doc.documentElement;
@@ -212,8 +211,7 @@ async function renderEpubPage(zip, file, book, { images: withImages = true } = {
       else el = document.createElement('span');
     } else el = KEEP.has(tag) || tag === 'nav' ? document.createElement(tag === 'center' || tag === 'nav' ? 'div' : tag) : document.createDocumentFragment();
     if (el.nodeType === 1) {
-      if (tag === 'nav' || tag === 'aside' || /foot|endnote/i.test(node.getAttribute('class') || '')
-        || /note/.test(node.getAttribute('epub:type') || node.getAttributeNS('http://www.idpf.org/2007/ops', 'type') || '')) el.dataset.skip = '1';
+      if (tag === 'nav') el.dataset.skip = '1';
       const id = node.getAttribute('id');
       if (id) el.id = ANCHOR_PREFIX + id;
       const lang = node.getAttribute('lang') || node.getAttribute('xml:lang');
@@ -505,8 +503,7 @@ const REF_START = /^\s*[（(【\[]?\s*(\d{1,3})\s*[:：]\s*(\d{1,3})(?:\s*[-–�
 const VERSE_START = /^\s*(?:第\s*(\d{1,3})\s*(?:[-–—~～至]\s*\d{1,3}\s*)?节|(\d{1,3})\s*(?:[-–—~～至]\s*\d{1,3}\s*)?节|v{1,2}\.\s*(\d{1,3})(?:\s*[-–—]\s*\d{1,3})?)\s*[.,，。、:：]?\s*/i;
 // "一1", "二十二3", "一1～31", "三2-四5" at a paragraph's start: the chapter in Chinese numerals, then its verse in digits.
 const CN_REF_START = /^\s*([一二三四五六七八九十百]{1,6})\s*(\d{1,3})(?:\s*[-–—~～至]\s*[一二三四五六七八九十百]{0,6}\s*\d{1,3})?\s*[.,，。、:：]?\s*/;
-// A rendered ebook page's paragraphs, as a commentary counts them: the innermost text blocks, leaving out footnotes,
-// asides and contents lists. (The same count when the index is made and when the commentary is shown.)
+// A rendered ebook page's paragraphs, as a commentary counts them: the innermost text blocks (a contents list left out). (The same count when the index is made and when the commentary is shown.)
 const LEAF = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, dt, dd, div, pre, td, th, figcaption';
 export function commentaryLeaves(frag) {
   const box = document.createElement('div');
@@ -529,39 +526,48 @@ export async function parseCommentaryBook(buf, books) {
   };
   // Each comment: its verse, its text (for showing what was found) and where it is in the book — runs of paragraphs,
   // [ebook chapter, first, last] (paragraphs as commentaryLeaves counts them), so it can be shown from the book itself.
+  // Every paragraph from the first Bible book on goes somewhere, in the book's order: what comes before a book's chapters
+  // (front matter, the book's introduction) is its first chapter's introduction; headings go with what follows them.
   const data = {};
-  let book = null, chapter = 0, entry = null, comments = 0, at = null;
-  // After a passage's own heading ("一1～31", "5:3"): its first verse, and its titles held for the first comment on it.
-  let held = null, from = 0, bookIntro = null;
+  let book = null, chapter = 0, entry = null, lastEntry = null, comments = 0, from = 0, inPassage = false;
+  let pre = []; // read before the current book's chapters begin
+  let pending = []; // headings since the last comment (a chapter's, a passage's and its titles), for the next one
   const extend = (e, [i, k]) => {
     const last = e.at[e.at.length - 1];
     if (last && last[0] === i && last[2] === k - 1) last[2] = k; else if (!last || last[0] !== i || last[2] !== k) e.at.push([i, k, k]);
   };
-  const put = (e, piece) => { e.text += (e.text ? '\n' : '') + piece.text; extend(e, piece.at); };
+  const put = (e, piece) => { if (piece.text) e.text += (e.text ? '\n' : '') + piece.text; extend(e, piece.at); };
+  const open = (c, v) => {
+    const e = { v, text: '', at: [] };
+    ((data[book.id] ||= {})[c] ||= []).push(e);
+    if (v > 0) comments++;
+    return (lastEntry = e);
+  };
+  // Into chapter c (what was read before the book's chapters began: its introduction).
+  const setChapter = (c) => {
+    chapter = c; entry = null; inPassage = false;
+    if (pre.length) { entry = open(c, 0); pre.forEach((x) => put(entry, x)); pre = []; }
+  };
   const startEntry = (c, v) => {
     if (!book || !(c >= 1 && c <= book.chapters)) return false;
-    if (bookIntro) { const e = { v: 0, text: '', at: [] }; bookIntro.forEach((x) => put(e, x)); ((data[book.id] ||= {})[1] ||= []).unshift(e); bookIntro = null; }
-    chapter = c;
-    entry = { v, text: '', at: [] };
-    (held || []).forEach((x) => put(entry, x));
-    held = null;
-    ((data[book.id] ||= {})[chapter] ||= []).push(entry);
-    if (v > 0) comments++;
+    if (c !== chapter || pre.length) setChapter(c);
+    entry = open(c, v); inPassage = false;
+    pending.forEach((x) => put(entry, x)); pending = [];
     return true;
   };
-  const add = (text) => {
-    if (!text) return;
-    // (Before the first chapter: the book's own introduction, kept once its comments begin — so a contents page's last
-    // book name doesn't collect the front matter after it.)
-    if (book && !chapter) { (bookIntro ||= []).push({ text, at }); return; }
+  const add = (piece) => {
+    if (entry) { put(entry, piece); return; }
+    if (!book || !chapter) { pre.push(piece); return; }
     // (The passage's comment; or before a chapter's first comment, its introduction.)
-    if (!entry && book) startEntry(chapter, held ? from : 0);
-    if (entry) put(entry, { text, at });
+    entry = open(chapter, inPassage ? from : 0); inPassage = false;
+    pending.forEach((x) => put(entry, x)); pending = [];
+    put(entry, piece);
   };
-  // A paragraph that's only a passage ("一1～31", "5:1-12"): where comments on it start, not a comment itself.
-  const passage = (c, v, rest) => {
+  // A paragraph that's only a passage ("一1～31", "5:1-12"): where comments on it start (it heads the first one).
+  const passage = (c, v, rest, piece) => {
     if (rest || !book || !(c >= 1 && c <= book.chapters)) return false;
-    chapter = c; entry = null; held = []; from = v;
+    if (c !== chapter || pre.length) setChapter(c);
+    entry = null; from = v; inPassage = true; pending.push(piece);
     return true;
   };
   for (let i = 0; i < ep.chapters.length; i++) {
@@ -569,42 +575,53 @@ export async function parseCommentaryBook(buf, books) {
     try { leaves = commentaryLeaves(await ep.render(i, { images: false })); } catch { continue; }
     for (const [k, el] of leaves.entries()) {
       const text = el.textContent.replace(/\s+/g, ' ').trim();
-      if (!text) continue;
-      at = [i, k];
+      const piece = { text, at: [i, k] };
+      if (!text) { if (el.querySelector('img')) add(piece); continue; } // (a picture)
       const heading = /^h[1-6]$/i.test(el.localName) || (text.length <= 40 && !/[。.!?！？；;]$/.test(text));
       if (heading) {
         const named = bookIn(text);
-        if (named) {
-          book = named.book; chapter = 0; entry = null; held = null; bookIntro = null;
-          const c = CHAPTER_HEAD.exec(named.rest) || /^(\d{1,3})$/.exec(named.rest);
-          if (c) { chapter = numberOf(c[1] || c[2] || c[3] || c[0]); entry = null; }
+        const c = named && (CHAPTER_HEAD.exec(named.rest) || /^(\d{1,3})$/.exec(named.rest));
+        if (named && (named.book !== book || c)) { // a new book (or a chapter of it)
+          // (Headings left over: with the last comment; or, before any chapter, carried on with what was read.)
+          if (lastEntry && chapter) pending.forEach((x) => put(lastEntry, x)); else pre.push(...pending);
+          pending = [];
+          book = named.book; chapter = 0; entry = null; inPassage = false;
+          pre.push(piece);
+          if (c) setChapter(numberOf(c[1] || c[2] || c[3] || c[0]));
           continue;
         }
-        const c = book && CHAPTER_HEAD.exec(text);
-        if (c) { const n = numberOf(c[1] || c[2] || c[3]); if (n >= 1 && n <= book.chapters) { chapter = n; entry = null; held = null; continue; } }
+        const ch = book && CHAPTER_HEAD.exec(text);
+        const n = ch && numberOf(ch[1] || ch[2] || ch[3]);
+        if (n >= 1 && n <= book.chapters) {
+          if (n !== chapter || pre.length) setChapter(n); else { entry = null; inPassage = false; }
+          if (entry) put(entry, piece); else pending.push(piece);
+          continue;
+        }
       }
       let m = REF_START.exec(text);
-      if (m && passage(Number(m[1]), Number(m[2]), text.slice(m[0].length))) continue;
-      if (m && book && startEntry(Number(m[1]), Number(m[2]))) { add(text.slice(m[0].length) || text); continue; }
+      if (m && passage(Number(m[1]), Number(m[2]), text.slice(m[0].length), piece)) continue;
+      if (m && book && startEntry(Number(m[1]), Number(m[2]))) { put(entry, { text: text.slice(m[0].length) || text, at: piece.at }); continue; }
       m = CN_REF_START.exec(text);
-      if (m && passage(numberOf(m[1]), Number(m[2]), text.slice(m[0].length))) continue;
-      if (m && book && startEntry(numberOf(m[1]), Number(m[2]))) { add(text.slice(m[0].length) || text); continue; }
-      if (held && heading && text.length <= 40) { held.push({ text, at }); continue; } // (a title of the passage)
+      if (m && passage(numberOf(m[1]), Number(m[2]), text.slice(m[0].length), piece)) continue;
+      if (m && book && startEntry(numberOf(m[1]), Number(m[2]))) { put(entry, { text: text.slice(m[0].length) || text, at: piece.at }); continue; }
+      if (inPassage && !entry && heading && text.length <= 40) { pending.push(piece); continue; } // (a title of the passage)
       m = VERSE_START.exec(text);
-      if (m && book && chapter && startEntry(chapter, Number(m[1] || m[2] || m[3]))) { add(text.slice(m[0].length) || text); continue; }
-      add(text);
+      if (m && book && chapter && startEntry(chapter, Number(m[1] || m[2] || m[3]))) { put(entry, { text: text.slice(m[0].length) || text, at: piece.at }); continue; }
+      add(piece);
     }
   }
-  // Drop empty comments, and chapters with only an introduction (really the book's front matter).
+  // (What's left at the end — back matter, an index — goes with the last comment.)
+  if (lastEntry) for (const x of [...pending, ...(chapter ? [] : pre)]) put(lastEntry, x);
+  // Kept: every book with comments, and all its chapters (some with only an introduction).
   const index = {};
   for (const [b, chs] of Object.entries(data)) {
+    if (!Object.values(chs).some((list) => list.some((e) => e.v > 0))) { delete data[b]; continue; }
     for (const [c, list] of Object.entries(chs)) {
-      chs[c] = list.filter((e) => e.text.trim() && e.at.length);
-      if (!chs[c].some((e) => e.v > 0)) { delete chs[c]; continue; }
-      ((index[b] ||= {})[c] = chs[c].map((e) => [e.v, e.at]));
+      chs[c] = list.filter((e) => e.at.length);
+      if (!chs[c].length) { delete chs[c]; continue; }
+      (index[b] ||= {})[c] = chs[c].map((e) => [e.v, e.at]);
       chs[c] = chs[c].map((e) => [e.v, e.text]);
     }
-    if (!Object.keys(chs).length) delete data[b];
   }
   const chapters = Object.values(data).reduce((n, chs) => n + Object.keys(chs).length, 0);
   return { title: ep.title, lang: ep.lang, data, index, report: { books: Object.keys(data).length, chapters, comments } };

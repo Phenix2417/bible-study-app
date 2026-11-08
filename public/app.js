@@ -2624,6 +2624,12 @@ function addCommentarySheet() {
     }
   }
 }
+// The comment at the top of the screen, in the shelf book it's from.
+function openCommentaryInBook() {
+  const top = cm.scroller.getBoundingClientRect().top + (document.querySelector('.c-head')?.offsetHeight || 0);
+  const sections = [...cm.listEl.querySelectorAll('.c-entry')];
+  (sections.find((el) => el.getBoundingClientRect().bottom > top + 40) || sections[0])?.openBook?.();
+}
 async function renameOwnCommentary(c) {
   const name = (await askName(tr('Rename commentary'), c.name, tr('Save')))?.trim();
   if (!name || name === c.name) return;
@@ -2943,6 +2949,8 @@ function renderCommentaryPage() {
         { id: 'side-add-commentary', label: 'Add a commentary', icon: ICONS.addBook, action: () => addCommentarySheet() },
         { id: 'side-edit-list', label: 'Edit commentary list', icon: ICONS.editShelf, toggle: { get: () => cm.manageOpen, set: setManageOpen, announce: false } },
         // (One added from the person's own book: theirs to delete.)
+        // (One added from a book on the shelf: that book, open where the comment being read is.)
+        ...(cm.listEl.querySelector('.c-entry')?.openBook ? [{ id: 'side-open-book', label: 'Open in the book', icon: ICONS.books, action: () => openCommentaryInBook() }] : []),
         ...(cm.list?.find((c) => c.id === cm.current)?.own ? [{ id: 'side-delete-commentary', label: 'Delete this commentary', icon: ICONS.trash, action: () => deleteOwnCommentary(cm.current) }] : []),
         gesturesItem('commentary'),
       ]) }),
@@ -3022,7 +3030,7 @@ async function loadCommentaryPage() {
   if (stale()) return;
   cm.verses = verses; cm.meta = meta;
   const verseCount = verses.length || Math.max(0, ...data.entries.map((e) => e.verse));
-  setStatus(data.entries.length ? null : h('p', { class: 'empty-inline' }, `${meta.name} has no comments on this chapter.`),
+  setStatus(data.entries.length || (fromBook ? fromBook.intro : data.introduction) ? null : h('p', { class: 'empty-inline' }, `${meta.name} has no comments on this chapter.`),
     h('div', { class: 'c-meta' }, credit, swipeHint()));
 
   const sections = [];
@@ -3127,13 +3135,14 @@ function commentaryBookName(meta, id) {
 function commentarySection(meta, label, text, verseText, from, to, openBook = null) {
   const { book, chapter } = state.pos;
   const said = (t) => document.createTextNode(t);
-  return h('section', { class: 'c-entry', lang: meta.lang, dataset: { from, to } },
+  const section = h('section', { class: 'c-entry', lang: meta.lang, dataset: { from, to } },
     from
       ? h('button', { class: 'c-label', title: 'Read these verses', onclick: () => goTo({ book, chapter }, from) }, said(`${commentaryBookName(meta, book)} ${chapter} · ${label} ›`))
       : h('div', { class: 'c-label' }, said(label)),
     verseText ? h('p', { class: 'c-verses', lang: 'en' }, verseText) : null,
-    h('div', { class: typeof text === 'string' ? 'commentary-text' : 'commentary-text from-book' }, text),
-    openBook ? h('button', { class: 'text-btn c-open-book', type: 'button', onclick: openBook }, 'Open in the book') : null);
+    h('div', { class: typeof text === 'string' ? 'commentary-text' : 'commentary-text from-book' }, text));
+  section.openBook = openBook; // (⋯ Open in the book: the book there)
+  return section;
 }
 
 // Mark the quoted words in their passage and scroll to them. False if the quote can't be found.
