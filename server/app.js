@@ -57,7 +57,21 @@ function cleanCommentaryList(v) {
   }
   return [...new Set(v)];
 }
-const meOut = (u) => ({ ...userOut(u.id, u.username, u.display_name), commentaries: parsePrefs(u.commentary_prefs) });
+// The person's settings (the app's: Bible version, text size, dictionary buttons…), kept with their account so every
+// device starts from them. null = none saved yet. The app knows the names; here they're only checked for shape and size.
+const SETTING_NAME = /^[a-zA-Z]{1,40}$/;
+function parseSettings(raw) {
+  try { const v = JSON.parse(raw); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; }
+}
+function cleanSettings(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).length > 40 || !Object.keys(v).every((k) => SETTING_NAME.test(k))) {
+    throw new HttpError(400, 'Invalid settings');
+  }
+  const json = JSON.stringify(v);
+  if (json.length > 16000) throw new HttpError(400, 'Settings too large');
+  return json;
+}
+const meOut = (u) => ({ ...userOut(u.id, u.username, u.display_name), commentaries: parsePrefs(u.commentary_prefs), settings: parseSettings(u.settings) });
 
 // Create test accounts if they don't exist yet, and make them friends who share notes with each other.
 // Existing accounts are left alone (their passwords and settings are not reset).
@@ -93,9 +107,10 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     insertUser: q('INSERT INTO users (username, display_name, pass_hash, salt, created_at) VALUES (?, ?, ?, ?, ?)'),
     setDisplayName: q('UPDATE users SET display_name = ? WHERE id = ?'),
     setCommentaryPrefs: q('UPDATE users SET commentary_prefs = ? WHERE id = ?'),
-    meRow: q('SELECT id, username, display_name, commentary_prefs FROM users WHERE id = ?'),
+    meRow: q('SELECT id, username, display_name, commentary_prefs, settings FROM users WHERE id = ?'),
+    setSettings: q('UPDATE users SET settings = ? WHERE id = ?'),
     insertSession: q('INSERT INTO sessions (token_hash, user_id, created_at) VALUES (?, ?, ?)'),
-    sessionUser: q('SELECT u.id, u.username, u.display_name, u.commentary_prefs FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?'),
+    sessionUser: q('SELECT u.id, u.username, u.display_name, u.commentary_prefs, u.settings FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?'),
     deleteSession: q('DELETE FROM sessions WHERE token_hash = ?'),
 
     friendship: q('SELECT * FROM friendships WHERE user_a = ? AND user_b = ?'),
@@ -1033,6 +1048,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     ['PUT', /^\/api\/me$/, ({ me, body }) => {
       if ('displayName' in body) stmt.setDisplayName.run(cleanDisplayName(body.displayName), me.id);
       if ('commentaries' in body) stmt.setCommentaryPrefs.run(JSON.stringify(cleanCommentaryList(body.commentaries)), me.id);
+      if ('settings' in body) stmt.setSettings.run(cleanSettings(body.settings), me.id);
       return { user: meOut(stmt.meRow.get(me.id)) };
     }, true],
 

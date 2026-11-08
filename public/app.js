@@ -100,11 +100,45 @@ const ICONS = {
 };
 
 /* ---------------- storage ---------------- */
+// (A setting changed here is kept with the account too: see SETTINGS.)
 const store = {
   get(key, fallback) { try { const v = localStorage.getItem('bs.' + key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; } },
-  set(key, v) { try { localStorage.setItem('bs.' + key, JSON.stringify(v)); } catch { /* full or blocked */ } },
-  del(key) { try { localStorage.removeItem('bs.' + key); } catch { /* ignore */ } },
+  set(key, v) { try { localStorage.setItem('bs.' + key, JSON.stringify(v)); } catch { /* full or blocked */ } if (SETTINGS.includes(key)) saveSettings(); },
+  del(key) { try { localStorage.removeItem('bs.' + key); } catch { /* ignore */ } if (SETTINGS.includes(key)) saveSettings(); },
 };
+
+// The app's settings, kept with the person's account (and the interface language with them), so every device they
+// sign in on starts from the same ones. The first time (none kept yet), this device's become the account's.
+// A change made offline is kept here as not yet sent ('settingsDirty'), and sent the next time the app opens.
+const SETTINGS = ['version', 'parallel', 'fontSize', 'markWords', 'showFriends', 'shelfSort', 'dictSources', 'commentary'];
+let settingsTimer = null;
+function settingsNow() {
+  const out = { lang: LANG };
+  for (const k of SETTINGS) { const v = store.get(k, undefined); if (v !== undefined) out[k] = v; }
+  return out;
+}
+function saveSettings() {
+  if (!state?.auth) return;
+  try { localStorage.setItem('bs.settingsDirty', 'true'); } catch { /* blocked */ }
+  clearTimeout(settingsTimer);
+  settingsTimer = setTimeout(() => api('PUT', '/api/me', { settings: settingsNow() })
+    .then(() => { try { localStorage.removeItem('bs.settingsDirty'); } catch { /* blocked */ } }).catch(() => {}), 800);
+}
+// The account's settings, on this device (from signing in, or the app opening). Says whether any changed.
+function applySettings(kept) {
+  if (!kept || store.get('settingsDirty', false)) { saveSettings(); return false; } // (none kept yet, or this device's are newer)
+  let changed = false;
+  for (const k of SETTINGS) {
+    const now = localStorage.getItem('bs.' + k), next = k in kept ? JSON.stringify(kept[k]) : null;
+    if (now === next) continue;
+    try { if (next == null) localStorage.removeItem('bs.' + k); else localStorage.setItem('bs.' + k, next); } catch { /* blocked */ }
+    changed = true;
+  }
+  Object.assign(state, { version: store.get('version', 'web'), parallel: store.get('parallel', null), fontSize: store.get('fontSize', 22),
+    markWords: store.get('markWords', true), showFriends: store.get('showFriends', true) });
+  if ((kept.lang === 'zh' || kept.lang === 'en') && kept.lang !== LANG) { setLang(kept.lang); localizeBooks(); changed = true; }
+  return changed;
+}
 
 function newId() {
   const b = crypto.getRandomValues(new Uint8Array(16));
@@ -2988,6 +3022,7 @@ addEventListener('resize', () => closeMenu());
 // Switch the interface between English and Chinese, and draw the current page again.
 function switchLanguage(lang = LANG === 'zh' ? 'en' : 'zh') {
   setLang(lang);
+  saveSettings();
   localizeBooks();
   closeMenu();
   document.querySelectorAll('.scrim, .sheet').forEach((x) => x.remove());
@@ -6566,6 +6601,7 @@ function renderAuth(mode = 'login') {
         state.auth = await api('POST', mode === 'login' ? '/api/login' : '/api/register',
           { username: user.value.trim(), password: pass.value, ...(mode === 'register' ? { displayName: display.value } : {}) });
         store.set('auth', state.auth);
+        applySettings(state.auth.user.settings);
         start();
       } catch (ex) { err.textContent = tr(ex instanceof OfflineError ? "Can't reach the server. Check your connection." : ex.message); submit.disabled = false; }
     } },
@@ -6582,7 +6618,7 @@ function renderAuth(mode = 'login') {
 function signOut(expired) {
   if (!expired && state.auth) fetch('/api/logout', { method: 'POST', headers: { Authorization: `Bearer ${state.auth.token}` } }).catch(() => {});
   state.auth = null;
-  store.del('auth'); store.del('friends'); store.del('friendsFeed'); try { localStorage.removeItem('bs.screen'); } catch { /* fine */ } // (the next person starts on the Bible)
+  store.del('auth'); store.del('friends'); store.del('friendsFeed'); clearTimeout(settingsTimer); try { localStorage.removeItem('bs.screen'); localStorage.removeItem('bs.settingsDirty'); } catch { /* fine */ } // (the next person starts on the Bible)
   state.friends = null; state.friendsFeed = [];
   state.chats = null; store.del('chats'); state.chat = null; clearInterval(chatPoll);
   // The account's own Bibles go with it: the next account starts on a version everyone has.
@@ -8177,10 +8213,12 @@ function start() {
   refreshMine().then(() => { if (state.tab === 'read') paint(); });
   Promise.all([refreshFriends(), refreshChats()]).then(updateBadge);
   // Detects revoked sessions and picks up display-name changes made on another device.
+  // (And brings the account's settings, if they were changed on another device.)
   api('GET', '/api/me').then(({ user }) => {
     if (!state.auth) return;
     state.auth = { ...state.auth, user: { ...state.auth.user, ...user } };
     store.set('auth', state.auth);
+    if (applySettings(user.settings)) { closeMenu(); document.querySelectorAll('.scrim, .sheet').forEach((x) => x.remove()); render(); }
   }).catch(() => {});
 }
 

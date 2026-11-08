@@ -100,7 +100,7 @@ test('validation and auth', async () => {
 
 test('display names can be in any language and are separate from usernames', async () => {
   const xm = (await api('POST', '/api/register', { body: { username: 'xiaoming', password: 'password1', displayName: '  小明​  ' } })).data;
-  assert.deepEqual(xm.user, { id: xm.user.id, username: 'xiaoming', displayName: '小明', commentaries: null });
+  assert.deepEqual(xm.user, { id: xm.user.id, username: 'xiaoming', displayName: '小明', commentaries: null, settings: null });
   const jo = (await api('POST', '/api/register', { body: { username: 'jose_1', password: 'password1' } })).data;
   assert.equal(jo.user.displayName, 'jose_1'); // falls back to the username
 
@@ -125,7 +125,7 @@ test('display names can be in any language and are separate from usernames', asy
   assert.equal((await api('PUT', '/api/me', { token: jo.token, body: { displayName: '' } })).data.user.displayName, 'jose_1');
 });
 
-test('each person keeps their own ordered commentary list', async () => {
+test('each person keeps their own ordered commentary list and settings', async () => {
   const { token } = (await api('POST', '/api/register', { body: { username: 'lister', password: 'password1' } })).data;
   assert.equal((await api('GET', '/api/me', { token })).data.user.commentaries, null); // not customised yet
   let r = await api('PUT', '/api/me', { token, body: { commentaries: ['fhl-zh-hans', 'matthew-henry', 'tsk', 'fhl-zh-hans'] } });
@@ -137,6 +137,21 @@ test('each person keeps their own ordered commentary list', async () => {
   // Changing the display name leaves the list alone.
   r = await api('PUT', '/api/me', { token, body: { displayName: '读者' } });
   assert.deepEqual(r.data.user.commentaries, []);
+
+  // Settings (the app's: Bible version, text size, dictionary buttons…) are kept with the account, for every device.
+  // (In this test: registering another account here would run into the sign-up limit.)
+  assert.equal((await api('GET', '/api/me', { token })).data.user.settings, null); // none saved yet
+  const settings = { fontSize: 24, version: 'web', dictSources: { order: ['theology', 'english'], auto: ['theology'] }, lang: 'zh' };
+  r = await api('PUT', '/api/me', { token, body: { settings } });
+  assert.deepEqual(r.data.user.settings, settings);
+  assert.deepEqual(r.data.user.commentaries, [], 'the list untouched');
+  // Another device (any session) gets them back; other fields leave them alone.
+  assert.deepEqual((await api('GET', '/api/me', { token })).data.user.settings, settings);
+  r = await api('PUT', '/api/me', { token, body: { displayName: 'S' } });
+  assert.deepEqual(r.data.user.settings, settings);
+  for (const bad of [[1, 2], 'x', { 'bad name': 1 }, { big: 'x'.repeat(20000) }]) {
+    assert.equal((await api('PUT', '/api/me', { token, body: { settings: bad } })).status, 400);
+  }
 });
 
 test('test accounts are created once, as friends who share notes', async () => {
