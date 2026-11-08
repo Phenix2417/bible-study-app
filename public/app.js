@@ -2253,7 +2253,7 @@ function openReference(book, chapter, v1, v2) {
   backStack.push({ pos: { ...state.pos }, scrollTop: reader.scroller?.scrollTop || 0, selection: state.selection ? { ...state.selection } : null, panel,
     target: { book, chapter },
     // From the commentary page: come back to it, and keep the Bible words it was opened from.
-    commentary: state.tab === 'commentary' ? { current: cm.current, origin: cm.origin, returnVerse: cm.returnVerse, homeTop: cm.homeTop } : null });
+    commentary: state.tab === 'commentary' ? { current: cm.current, origin: cm.origin, returnVerse: cm.returnVerse, homeTop: cm.homeTop, bookAt: cm.bookAt?.() } : null });
   if (backStack.length > 20) backStack.shift();
   goTo({ book, chapter }, v1 || null, v1 ? [v1, Math.max(v1, v2 || v1)] : null);
 }
@@ -2969,6 +2969,13 @@ function renderCommentaryPage() {
   Object.assign(reader, { mode: 'commentary', body: cm.listEl, scroller: cm.scroller, words: [], gaps: [], verseEls: [], handles: null, toolbar: null });
   cm.listEl.addEventListener('pointerdown', (e) => { const t = e.target.closest('.commentary-text'); if (t) wrapCommentaryWords(t); }, { capture: true });
   attachReaderGestures(cm.listEl);
+  // A reference in the text: that passage in the Bible (its ‹ Back to commentary returns here).
+  cm.listEl.addEventListener('click', (e) => {
+    const r = e.target.closest('.c-ref');
+    if (!r || state.selection) return;
+    e.preventDefault();
+    openReference(r.dataset.book, +r.dataset.ch, +r.dataset.v1 || null, +r.dataset.v2 || null);
+  });
   // Same bars as the Read page: a slim title bar on top and the tabs below, both sliding away while reading.
   // Back to the Bible text, with the words selected when the commentary was opened still selected.
   const backToBible = () => {
@@ -3067,7 +3074,7 @@ async function loadCommentaryPage() {
 
   const sections = [];
   if (fromBook) {
-    if (data.entries.length || data.introductionAt) await showCommentaryBook(meta, data, fromBook, stale);
+    if (data.entries.length || data.introductionAt || cm.restore?.bookAt) await showCommentaryBook(meta, data, fromBook, stale);
     cm.slideFrom = 0; cm.restore = null; cm.quote = null;
     return;
   }
@@ -3145,8 +3152,11 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
   const v = cm.focusVerse;
   const entries = data.entries;
   const target = (v && [...entries].reverse().find((e) => e.verse <= v)) || null;
-  const at = target?.at[0] || data.introductionAt?.[0] || entries[0]?.at[0];
-  if (v && !target) toast(`No comment on verse ${v} in ${meta.name}. Showing the whole chapter.`);
+  let at = target?.at[0] || data.introductionAt?.[0] || entries[0]?.at[0];
+  // (Back from a reference: where you were reading.)
+  const back = cm.restore?.current === meta.id ? cm.restore.bookAt : null;
+  if (back) at = [back.i, null];
+  else if (v && !target) toast(`No comment on verse ${v} in ${meta.name}. Showing the whole chapter.`);
   const next = target && entries[entries.indexOf(target) + 1];
   const from = target?.verse || 0, to = target ? Math.max(target.verse, (next?.verse || cm.verses.length + 1) - 1) : 0;
   const n = book.chapters.length;
@@ -3157,6 +3167,7 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
     try { frag = await book.render(i); } catch { frag = document.createDocumentFragment(); }
     const sec = h('section', { class: 'c-entry c-book', lang: meta.lang, dataset: { i, v: i + 1, from: i === at[0] ? from : 0, to: i === at[0] ? to : 0 } },
       h('div', { class: 'commentary-text from-book' }, frag));
+    linkBibleRefs(sec);
     // ⋯ Open in the book: the shelf's reader, at the paragraph at the top of the screen.
     sec.openBook = () => {
       const top = cm.scroller.getBoundingClientRect().top + (document.querySelector('.c-head')?.offsetHeight || 0);
@@ -3193,9 +3204,17 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
     list.replaceChildren(first);
     list.style.overflowAnchor = 'none';
     if (cm.slideFrom) slideIn(list, cm.slideFrom);
+    // (Where the page is being read: the book's page at the top of the screen, and how far into it.)
+    cm.bookAt = () => {
+      if (!list.isConnected) return null;
+      const top = cm.scroller.getBoundingClientRect().top + (document.querySelector('.c-head')?.offsetHeight || 0);
+      const sec = [...list.children].find((x) => x.getBoundingClientRect().bottom > top) || first;
+      return { i: +sec.dataset.i, offset: top - sec.getBoundingClientRect().top };
+    };
     requestAnimationFrame(() => {
-      const el = leavesIn(first)[at[1]];
-      if (el) {
+      const el = at[1] != null && leavesIn(first)[at[1]];
+      if (back) cm.scroller.scrollTop += first.getBoundingClientRect().top - cm.scroller.getBoundingClientRect().top - (document.querySelector('.c-head')?.offsetHeight || 0) + back.offset;
+      else if (el) {
         cm.scroller.scrollTop += el.getBoundingClientRect().top - cm.scroller.getBoundingClientRect().top - (document.querySelector('.c-head')?.offsetHeight || 0) - 8;
         el.classList.add('flash');
       }
@@ -3224,6 +3243,7 @@ function commentarySection(meta, label, text, verseText, from, to) {
       : h('div', { class: 'c-label' }, said(label)),
     verseText ? h('p', { class: 'c-verses', lang: 'en' }, verseText) : null,
     h('div', { class: 'commentary-text' }, text));
+  linkBibleRefs(section.querySelector('.commentary-text'));
   return section;
 }
 
@@ -3262,6 +3282,81 @@ function restoreCommentaryView(sections, r) {
     setSelection(sel.start, sel.end);
     if (r.panel) reader.toolbar?.querySelector('.dict-btn')?.click();
   });
+}
+
+/* ----- Bible references in commentary text, tappable ----- */
+// Chinese names (和合本, with 记/纪 either way) and their usual short forms, in Bible order; English names and abbreviations.
+const ZH_SHORT = '创 出 利 民 申 书 士 得 撒上 撒下 王上 王下 代上 代下 拉 尼 斯 伯 诗 箴 传 歌 赛 耶 哀 结 但 何 珥 摩 俄 拿 弥 鸿 哈 番 该 亚 玛 太 可 路 约 徒 罗 林前 林后 加 弗 腓 西 帖前 帖后 提前 提后 多 门 来 雅 彼前 彼后 约壹 约贰 约叁 犹 启'.split(' ');
+const CN_NUM = '[一二三四五六七八九十百零〇]{1,5}';
+let refPatterns = null;
+function bibleRefPatterns() {
+  if (refPatterns || !state.books) return refPatterns;
+  const zh = new Map();
+  ZH_BOOKS.forEach((n, i) => { for (const x of [n, n.replace('纪', '记'), n.replace('记', '纪'), ZH_SHORT[i]]) if (x) zh.set(x, i); });
+  const names = [...zh.keys()].sort((a, b) => b.length - a.length).join('|');
+  // 撒母耳记下八章 · 撒母耳记下二十一15～22 · 王上二十二1 · 六章31～46节 · (after one with a book) ，十二29～31
+  const zhRe = new RegExp(`(${names})?(${CN_NUM})(?:([章篇])(?:\\s*(\\d{1,3})(?:\\s*[～~\\-–—至]\\s*(\\d{1,3}))?\\s*节?)?|(\\d{1,3})(?:\\s*[～~\\-–—至]\\s*(\\d{1,3}))?)`, 'g');
+  // Dan 3:28-30 · 2 Sam. 7:1 · Genesis 1:1–3
+  const enRe = /\b([123]\s?)?([A-Z][a-z]{1,14})\.?\s+(\d{1,3}):(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?/g;
+  const en = (num, word) => {
+    const key = `${num ? num.trim() : ''}${word}`.toLowerCase();
+    let i = OSIS_BOOKS.findIndex((o) => o.toLowerCase() === key);
+    if (i < 0 && word.length >= 2) i = state.books.findIndex((b) => (b.enName || b.name).replace(/\s+/g, '').toLowerCase().startsWith(key));
+    return i;
+  };
+  return (refPatterns = { zh, zhRe, enRe, en });
+}
+// Wrap the references in an element's text in tappable links (tapping one: that passage in the Bible, with a way back).
+// A Chinese one with no book name is in the same book as the one just before it (，十二29～31), or with 章 in the book
+// being read (六章31～46节); bare verse marks like a comment's own 十六42 stay as they are.
+function linkBibleRefs(root, book = state.pos.book) {
+  const p = bibleRefPatterns();
+  if (!p) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest('.c-ref, a, button') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+  const texts = [];
+  while (walker.nextNode()) texts.push(walker.currentNode);
+  const here = state.books.findIndex((b) => b.id === book);
+  for (const t of texts) {
+    const text = t.nodeValue;
+    if (!/\d|[章篇]/.test(text)) continue;
+    const found = [];
+    let last = null;
+    for (const m of text.matchAll(p.zhRe)) {
+      const [all, name, cn, zhang, v1a, v2a, v1b, v2b] = m;
+      const v1 = +(v1a || v1b) || null, v2 = +(v2a || v2b) || null;
+      let i = name ? p.zh.get(name) : -1;
+      if (!name) {
+        const joined = last && /^\s*[，,、；;及和与]\s*$/.test(text.slice(last.end, m.index));
+        if (joined) i = last.i; else if (zhang && v1) i = here; else { last = null; continue; }
+      } else if (!zhang && !v1) { last = null; continue; }
+      const meta = state.books[i], ch = numberOfZh(cn);
+      if (!meta || !(ch >= 1 && ch <= meta.chapters)) { last = null; continue; }
+      found.push({ start: m.index, end: m.index + all.length, book: meta.id, ch, v1, v2 });
+      last = { end: m.index + all.length, i };
+    }
+    for (const m of text.matchAll(p.enRe)) {
+      const i = p.en(m[1], m[2]), meta = state.books[i];
+      if (!meta || !(+m[3] >= 1 && +m[3] <= meta.chapters)) continue;
+      found.push({ start: m.index, end: m.index + m[0].length, book: meta.id, ch: +m[3], v1: +m[4], v2: +m[5] || null });
+    }
+    if (!found.length) continue;
+    found.sort((a, b) => a.start - b.start);
+    const frag = document.createDocumentFragment();
+    let at = 0;
+    for (const f of found) {
+      if (f.start < at) continue;
+      frag.append(text.slice(at, f.start), h('span', { class: 'c-ref', role: 'link', tabindex: 0, dataset: { book: f.book, ch: f.ch, v1: f.v1 || '', v2: f.v2 || '' } }, document.createTextNode(text.slice(f.start, f.end))));
+      at = f.end;
+    }
+    frag.append(text.slice(at));
+    t.replaceWith(frag);
+  }
+}
+function numberOfZh(s) {
+  const D = { 零: 0, 〇: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+  let n = 0, cur = 0;
+  for (const c of s) { if (c === '百') { n += (cur || 1) * 100; cur = 0; } else if (c === '十') { n += (cur || 1) * 10; cur = 0; } else cur = D[c] ?? 0; }
+  return n + cur;
 }
 
 /* ----- Selecting commentary text ----- */

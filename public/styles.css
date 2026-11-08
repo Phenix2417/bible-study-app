@@ -208,6 +208,7 @@ background: var(--on-bg); color: var(--bg); padding: 12px 18px; border-radius: 1
 
 .commentary-text { white-space: pre-line; font: 17px/1.6 "Noto Serif", Georgia, serif; overflow-wrap: anywhere; }
 .commentary-text.from-book { white-space: normal; }
+.c-ref { color: var(--primary); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; } /* (a Bible reference in commentary text) */
 .c-entry.c-book { background: none; padding: 4px 4px 16px; } /* (a commentary read as its book: the page as the shelf's reader shows it) */
 .c-entry.c-book + .c-entry.c-book { margin-top: 0; padding-top: 12px; border-top: 1px dashed var(--divider); } /* (the book's next page) */ /* (a comment as the book prints it: its own paragraphs) */
 .commentary-text.from-book > * { margin: 0 0 .7em; }
