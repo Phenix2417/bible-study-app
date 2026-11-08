@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { videoOf, embedUrl, seconds, LINK_RE } from '../public/video.js';
+import { videoOf, embedUrl, seconds, LINK_RE, siteOf } from '../public/video.js';
 
 const id = (u) => { const v = videoOf(u); return v && [v.kind, v.id, v.start || 0]; };
 
@@ -171,5 +171,15 @@ test('entertainment: Twitch, Apple Music and Kick players; the other top apps as
   for (const u of ['https://www.netflix.com/title/80100172', 'https://www.disneyplus.com/movies/x/1', 'https://www.imdb.com/title/tt0120338/', 'ticketmaster.com/event/1',
     'https://store.steampowered.com/app/570/', 'https://www.patreon.com/someone', 'https://www.hulu.com/series/x', 'https://letterboxd.com/film/x/']) {
     assert.equal(videoOf(u)?.kind, 'card', u);
+  }
+});
+
+test('news sites as named cards', () => {
+  for (const [u, name] of [['https://www.bbc.com/news/articles/abc', 'bbc.com'], ['https://news.yahoo.com/some-story-1.html', 'news.yahoo.com'], ['nytimes.com/2025/01/01/us/x.html', 'nytimes.com'],
+    ['https://www.cnn.com/2025/01/01/world/x', 'cnn.com'], ['https://www.reuters.com/world/x/', 'reuters.com'], ['https://www.foxnews.com/politics/x', 'foxnews.com'],
+    ['https://abcnews.go.com/US/story?id=1', 'abcnews.go.com'], ['https://apnews.com/article/x', 'apnews.com'], ['https://www.wsj.com/articles/x', 'wsj.com'], ['https://nypost.com/2025/01/01/x/', 'nypost.com']]) {
+    const v = videoOf(u);
+    assert.equal(v?.kind, 'card', u);
+    assert.equal(siteOf(new URL(v.url).hostname), name, u);
   }
 });

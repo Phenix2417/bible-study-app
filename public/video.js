@@ -47,6 +47,16 @@ export const CARD_SITES = {
   'twitch.tv': 'Twitch', 'kick.com': 'Kick', 'bigo.tv': 'BIGO LIVE', 'patreon.com': 'Patreon',
   'playstation.com': 'PlayStation', 'xbox.com': 'Xbox', 'steampowered.com': 'Steam', 'steamcommunity.com': 'Steam', 'lego.com': 'LEGO',
   'ticketmaster.com': 'Ticketmaster', 'axs.com': 'AXS', 'feverup.com': 'Fever', 'seatgeek.com': 'SeatGeek', 'tickpick.com': 'TickPick', 'amctheatres.com': 'AMC Theatres',
+  // news
+  'bbc.com': 'BBC', 'bbc.co.uk': 'BBC', 'news.yahoo.com': 'Yahoo News', 'yahoo.com': 'Yahoo', 'espn.com': 'ESPN', 'nbc.com': 'NBC', 'nbcnews.com': 'NBC News',
+  'nytimes.com': 'The New York Times', 'nyti.ms': 'The New York Times', 'forbes.com': 'Forbes', 'cnn.com': 'CNN', 'cbs.com': 'CBS', 'cbsnews.com': 'CBS News',
+  'msn.com': 'MSN', 'npr.org': 'NPR', 'foxnews.com': 'Fox News', 'cnbc.com': 'CNBC', 'reuters.com': 'Reuters', 'washingtonpost.com': 'The Washington Post',
+  'wapo.st': 'The Washington Post', 'buzzfeed.com': 'BuzzFeed', 'nfl.com': 'NFL', 'politico.com': 'POLITICO', 'today.com': 'TODAY', 'businessinsider.com': 'Business Insider',
+  'pbs.org': 'PBS', 'abcnews.go.com': 'ABC News', 'abcnews.com': 'ABC News', 'apnews.com': 'Associated Press', 'ms.now': 'MS NOW', 'msnbc.com': 'MS NOW',
+  'newsmax.com': 'Newsmax', 'usatoday.com': 'USA TODAY', 'theatlantic.com': 'The Atlantic', 'theguardian.com': 'The Guardian', 'newsweek.com': 'Newsweek',
+  'wsj.com': 'The Wall Street Journal', 'on.wsj.com': 'The Wall Street Journal', 'tuckercarlson.com': 'Tucker Carlson Network', 'huffpost.com': 'HuffPost',
+  'dailywire.com': 'The Daily Wire', 'breitbart.com': 'Breitbart', 'axios.com': 'Axios', 'univision.com': 'Univision', 'telemundo.com': 'Telemundo',
+  'thehill.com': 'The Hill', 'nypost.com': 'New York Post',
 };
 // The site a host belongs to (www.amazon.com, smile.amazon.com → amazon.com; item.taobao.com → taobao.com).
 export function siteOf(hostname) {
