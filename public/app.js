@@ -2483,14 +2483,22 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     // Chinese: ECDICT first, Wiktionary when it has none. English: ECDICT first, then Free Dictionary, then WordNet.
     const zhRows = async (x) => wiktFor(x.word);
     const rows = { [e?.word]: e ? await zhRows(e) : null, ...(e?.base ? { [e.base.word]: await zhRows(e.base) } : {}) };
-    const block = (x, main) => [
-      h('div', { class: 'dict-head' }, h('span', { class: 'dict-word' }, x.word)),
-      // British and American phonetics; tapping either plays that recording.
-      h('div', { class: 'dict-prons' }, pronButton(x.word, 'uk', x.p), pronButton(x.word, 'us', x.p)),
-      x.t ? h('p', { class: 'dict-zh', lang: 'zh-Hans' }, ...wordLinks(x.t, x.word)) : rows[x.word]?.length ? chineseLines(rows[x.word]) : null,
-      !main ? null : (enEl = x.d ? h('p', { class: 'dict-en' }, x.d) : englishLines(enRes = englishFor(x.word, x.t))),
-    ];
-    let enEl = null, enRes = null;
+    // (The definitions — Chinese and English — are the English dictionary's entry: `defs`, behind its button when it's
+    // switched off.)
+    const block = (x, main) => {
+      const def = h('div', { class: 'dict-def' },
+        x.t ? h('p', { class: 'dict-zh', lang: 'zh-Hans' }, ...wordLinks(x.t, x.word)) : rows[x.word]?.length ? chineseLines(rows[x.word]) : null,
+        !main ? null : x.d ? h('p', { class: 'dict-en' }, x.d) : englishLines(enRes = englishFor(x.word, x.t)));
+      if (def.childElementCount) defs.push(def);
+      return [
+        h('div', { class: 'dict-head' }, h('span', { class: 'dict-word' }, x.word)),
+        // British and American phonetics; tapping either plays that recording.
+        h('div', { class: 'dict-prons' }, pronButton(x.word, 'uk', x.p), pronButton(x.word, 'us', x.p)),
+        def.childElementCount ? def : null,
+      ];
+    };
+    const defs = [];
+    let enRes = null;
     const bibleSlot = h('div', { class: 'bd-slot' });
     // Not in the English dictionary: still show the word (the Bible dictionary buttons attach to it).
     const noEnglish = !e || (!e.t && !e.d && !e.base && !rows[e.word]?.length);
@@ -2538,12 +2546,13 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     // English: its definition — shown straight away when it's the first switched on; else it waits behind a button like
     // the others, in its place in the order (unless it turns out to be the first switched on the word has).
     const { order, auto } = dictPrefs();
-    if (enEl) {
-      enEl.hidden = order.find((k) => auto.has(k)) !== 'english';
+    const showDefs = (on) => defs.forEach((d) => { d.hidden = !on; });
+    if (defs.length) {
+      showDefs(order.find((k) => auto.has(k)) === 'english');
       const enBtn = h('button', { class: 'bd-jump src-english', type: 'button', dataset: { key: 'english' }, 'aria-label': 'Show the English definition',
-        onclick: () => { enEl.hidden = false; reveal(enEl); } }, 'English');
-      (enRes ? enRes.catch(() => null).then(() => enEl.isConnected) : Promise.resolve(true)).then((has) => {
-        if (has && enEl.hidden && bibleSlot.isConnected) addButtons(enBtn);
+        onclick: () => { showDefs(true); reveal(defs[0]); } }, 'English');
+      (enRes ? enRes.catch(() => null).then(() => defs.some((d) => d.childElementCount)) : Promise.resolve(true)).then((has) => {
+        if (has && defs[0].hidden && bibleSlot.isConnected) addButtons(enBtn);
         settle.english(has ? [enBtn] : null);
       });
     } else settle.english(null);
@@ -2553,7 +2562,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
         const b = await ready[k];
         if (!bibleSlot.isConnected) return;
         if (!b) continue;
-        if (k === 'english') { enEl.hidden = false; b[0].remove(); arrange(); return; } // (shown: no button)
+        if (k === 'english') { showDefs(true); b[0].remove(); arrange(); return; } // (shown: no button)
         quiet = true;
         try { b.forEach((x) => x.click()); } finally { quiet = false; }
         return;
