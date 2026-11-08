@@ -7855,7 +7855,17 @@ const ICON_BUTTONS = '.swatch, .icon-btn, .to-top, .size-btn, .bubble-btn';
 // The version of the app running, from its service worker (for the Bible's ⋯).
 let appVersion = null;
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'version') appVersion = e.data.version; });
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data?.type !== 'version') return;
+    appVersion = e.data.version;
+    // A version not seen before on this phone: say so at the top, however it came in (the app reloading itself for it,
+    // closed and opened again, or the version line in the ⋯ tapped).
+    const seen = store.get('appVersion', null);
+    if (seen !== appVersion) {
+      store.set('appVersion', appVersion);
+      if (seen) setTimeout(() => notifyTop({ title: tr('App updated'), body: LANG === 'zh' ? `新版本已就绪 · ${appVersion}` : `The new version is ready · ${appVersion}`, icon: ICONS.refresh }), 800);
+    }
+  });
   navigator.serviceWorker.ready?.then((reg) => (navigator.serviceWorker.controller || reg.active)?.postMessage({ type: 'version' })).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => navigator.serviceWorker.controller?.postMessage({ type: 'version' }));
 }
@@ -7867,7 +7877,6 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   let pendingReload = false;
   const reloadIfIdle = () => {
     if (!pendingReload || document.querySelector('.scrim') || state.selection || chatUploads.length) return;
-    try { sessionStorage.setItem('bs.updated', '1'); } catch { /* fine */ } // (to say so once it's reloaded)
     location.reload();
   };
   document.addEventListener('uploads-done', () => setTimeout(reloadIfIdle, 1500));
@@ -7878,12 +7887,6 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg?.update?.().catch(() => {}); });
     setInterval(() => { if (document.visibilityState === 'visible') reg?.update?.().catch(() => {}); }, 60000); // (a new version, within a minute)
   }).catch(() => {});
-  // Just reloaded for a new version: say so at the top.
-  try {
-    if (sessionStorage.getItem('bs.updated')) {
-      sessionStorage.removeItem('bs.updated');
-      setTimeout(() => notifyTop({ title: tr('App updated'), body: tr('The new version is ready.'), icon: ICONS.refresh }), 800);
-    }
-  } catch { /* fine */ }
+  // (Saying a new version came in: when its version is first seen, above.)
 }
 if (state.auth) start(); else renderAuth();
