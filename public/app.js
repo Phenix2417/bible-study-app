@@ -2494,21 +2494,23 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     }
     // The Greek or Hebrew behind the word (Strong's words the KJV renders with it: Hebrew when the Old Testament is being
     // read, Greek for the New; both elsewhere), as a button like the others — only if there are any.
-    originalWordsFor(w).then(({ which, words }) => {
-      if (!words.length || !bibleSlot.isConnected) return;
-      const label = which === 'H' ? (LANG === 'zh' ? '希伯来文' : 'Hebrew') : which === 'G' ? (LANG === 'zh' ? '希腊文' : 'Greek') : (LANG === 'zh' ? '原文' : 'Greek & Hebrew');
-      let section = null;
-      const b = h('button', { class: 'bd-jump src-strongs', type: 'button', 'aria-label': `${label}: Strong's`, onclick: () => {
-        section ||= bibleSlot.appendChild(strongsSection(words, label));
-        place();
-        const box = body.closest('.dict');
-        if (box) box.scrollBy({ top: section.getBoundingClientRect().top - box.getBoundingClientRect().top - 6, behavior: 'smooth' });
-        flashEl(section);
-      } }, label);
+    originalWordsFor(w).then((langs) => {
+      if (!langs.length || !bibleSlot.isConnected) return;
       const head = body.querySelector('.dict-head'), wikiBtn = head?.querySelector('.bd-wiki');
-      if (wikiBtn) wikiBtn.before(b); else head?.append(b);
+      for (const { which, words } of langs) {
+        const label = which === 'H' ? (LANG === 'zh' ? '希伯来文' : 'Hebrew') : (LANG === 'zh' ? '希腊文' : 'Greek');
+        let section = null;
+        const b = h('button', { class: 'bd-jump src-strongs', type: 'button', 'aria-label': `${label}: Strong's`, onclick: () => {
+          section ||= bibleSlot.appendChild(strongsSection(words, label));
+          place();
+          const box = body.closest('.dict');
+          if (box) box.scrollBy({ top: section.getBoundingClientRect().top - box.getBoundingClientRect().top - 6, behavior: 'smooth' });
+          flashEl(section);
+        } }, label);
+        if (wikiBtn) wikiBtn.before(b); else head?.append(b);
+      }
       place();
-    }).catch(() => { /* offline: no button */ });
+    }).catch(() => { /* offline: no buttons */ });
     if (!hasAny(info)) { place(); return; }
     const sections = {};
     // Show (fetching the first time) and scroll to the entry; tapping again just scrolls back to it.
@@ -3622,16 +3624,17 @@ async function showStrongs(root) {
 }
 // The Greek or Hebrew words the KJV renders with an English word (see the dictionary bubble), kept for the session.
 const originalWords = new Map();
+// Both, each on its own (so neither crowds the other out): [{ which: 'G' | 'H', words }], the language of the testament
+// being read first (the Old: Hebrew; the New: Greek; elsewhere Greek), and only those with any.
 function originalWordsFor(word) {
   const i = reader.mode === 'bible' || reader.mode === 'commentary' ? (state.books || []).findIndex((b) => b.id === state.pos.book) : -1;
-  const which = i < 0 ? null : i < 39 ? 'H' : 'G'; // (the Old Testament: Hebrew; the New: Greek)
-  const key = `${word}|${which || ''}`;
-  if (!originalWords.has(key)) {
-    originalWords.set(key, api('GET', `/api/strongs/search?word=${encodeURIComponent(word)}${which ? `&in=${which}` : ''}`)
-      .then(({ words }) => { for (const x of words) strongsWords.set(x.id, x); return { which, words }; })
-      .catch((e) => { originalWords.delete(key); throw e; }));
+  const order = i >= 0 && i < 39 ? ['H', 'G'] : ['G', 'H'];
+  if (!originalWords.has(word)) {
+    originalWords.set(word, Promise.all(['G', 'H'].map((which) => api('GET', `/api/strongs/search?word=${encodeURIComponent(word)}&in=${which}`)
+      .then(({ words }) => { for (const x of words) strongsWords.set(x.id, x); return { which, words }; })))
+      .catch((e) => { originalWords.delete(word); throw e; }));
   }
-  return originalWords.get(key);
+  return originalWords.get(word).then((both) => order.map((w) => both.find((x) => x.which === w)).filter((x) => x.words.length));
 }
 // How to say a Greek or Hebrew word, in English letters (HO-pohs, el-o-HEEM), and a speaker that says it — the phone's
 // own English voice reading that spelling.
