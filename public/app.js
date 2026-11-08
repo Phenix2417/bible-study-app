@@ -2306,12 +2306,16 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
   const body = h('div', { class: 'dict-entry', 'aria-live': 'polite' });
   // Several words: translate the whole selection, and make every word of it tappable for its definition.
   let trans = null;
+  // (Chinese is written without spaces: no space between two Chinese characters or their punctuation.)
+  const cjk = (t) => new RegExp(`^[${CJK}]`).test(t) || new RegExp(`[${CJK}]$`).test(t);
+  const joined = all.reduce((text, t, i) => text + (i && !(cjk(all[i - 1]) || cjk(t)) ? ' ' : '') + t, '');
+  const chinese = /[\u3400-\u9fff]/.test(joined);
   if (multi) {
     const zh = h('p', { class: 'trans-zh', lang: 'zh-Hans' }, 'Translating…');
     const en = h('p', { class: 'trans-en', role: 'group', 'aria-label': 'Tap a word for its definition' });
     all.forEach((token, i) => {
       const key = dictKey(token);
-      if (i) en.append(' ');
+      if (i && !(cjk(all[i - 1]) || cjk(token))) en.append(' ');
       en.append(key ? h('button', { class: 'tw', type: 'button', dataset: { w: key }, 'aria-pressed': 'false', onclick: () => show(key) }, token) : token);
     });
     // Grammar of the whole selection, shown below the translation (where word definitions also appear).
@@ -2320,12 +2324,12 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
       gBtn.setAttribute('aria-pressed', 'true');
       body.replaceChildren(h('p', { class: 'dict-muted' }, 'Analysing…'));
       place();
-      const nodes = await analyzeGrammar(all.join(' '));
+      const nodes = await analyzeGrammar(joined);
       if (gBtn.getAttribute('aria-pressed') === 'true') { body.replaceChildren(...nodes); place(); }
     } }, 'Grammar');
-    en.append(' ', gBtn);
+    if (!chinese) en.append(' ', gBtn); // (the grammar of English; none for Chinese being translated into English)
     trans = h('div', { class: 'trans', 'aria-live': 'polite' }, en, zh);
-    api('POST', '/api/translate', { text: all.join(' ') }).then((r) => { zh.textContent = r.text; place(); }).catch((err) => {
+    api('POST', '/api/translate', { text: joined }).then((r) => { zh.textContent = r.text; place(); }).catch((err) => {
       zh.classList.add('dict-muted');
       zh.textContent = tr(err instanceof OfflineError ? 'Translation needs a connection.' : err.message);
       place();
@@ -3067,6 +3071,7 @@ async function loadCommentaryPage() {
     cm.slideFrom = 0; cm.restore = null; cm.quote = null;
     return;
   }
+  cm.listEl.style.overflowAnchor = ''; // (as the book view leaves it)
   // (Its headings in the commentary's own language, whatever the interface's.)
   const zh = /^zh/.test(meta.lang || ''), name = commentaryBookName(meta, book);
   if (data.introduction) sections.push(commentarySection(meta, zh ? `${name} ${chapter} 导论` : `Introduction to ${name} ${chapter}`, data.introduction, null, 0, 0));
@@ -3144,37 +3149,65 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
   if (v && !target) toast(`No comment on verse ${v} in ${meta.name}. Showing the whole chapter.`);
   const next = target && entries[entries.indexOf(target) + 1];
   const from = target?.verse || 0, to = target ? Math.max(target.verse, (next?.verse || cm.verses.length + 1) - 1) : 0;
-  const show = async (i, k, slide = 0) => {
-    const stop = loading();
+  const n = book.chapters.length;
+  // The whole book, one of its pages after another, loaded as you scroll up or down from where you came in.
+  // (Each page a section, numbered by its place in the book so selections across them keep their order.)
+  const page = async (i) => {
     let frag;
-    try { frag = await book.render(i); } catch { frag = null; } finally { stop(); }
-    if (!frag || stale()) return;
-    const text = h('div', { class: 'commentary-text from-book' }, frag);
-    const n = book.chapters.length;
-    const turn = (dir) => (i + dir >= 0 && i + dir < n
-      ? h('button', { class: 'text-btn', type: 'button', onclick: () => show(i + dir, null, dir) }, dir < 0 ? '‹ Previous' : 'Next ›') : h('span'));
-    const section = h('section', { class: 'c-entry c-book', lang: meta.lang, dataset: { from: k == null ? 0 : from, to: k == null ? 0 : to } },
-      text, h('div', { class: 'b-nav' }, turn(-1), turn(1)));
+    try { frag = await book.render(i); } catch { frag = document.createDocumentFragment(); }
+    const sec = h('section', { class: 'c-entry c-book', lang: meta.lang, dataset: { i, v: i + 1, from: i === at[0] ? from : 0, to: i === at[0] ? to : 0 } },
+      h('div', { class: 'commentary-text from-book' }, frag));
     // ⋯ Open in the book: the shelf's reader, at the paragraph at the top of the screen.
-    section.openBook = () => {
+    sec.openBook = () => {
       const top = cm.scroller.getBoundingClientRect().top + (document.querySelector('.c-head')?.offsetHeight || 0);
-      const blocks = [...text.querySelectorAll(BOOK_BLOCKS)].filter((el) => !el.querySelector(BOOK_BLOCKS));
-      const n = blocks.findIndex((el) => el.getBoundingClientRect().bottom > top);
-      openShelfBookAt(b.id, { chapter: i, block: n + 1 });
+      const blocks = [...sec.querySelectorAll(BOOK_BLOCKS)].filter((el) => !el.querySelector(BOOK_BLOCKS));
+      openShelfBookAt(b.id, { chapter: i, block: blocks.findIndex((el) => el.getBoundingClientRect().bottom > top) + 1 });
     };
-    cm.listEl.replaceChildren(section);
-    if (slide) slideIn(cm.listEl, slide);
+    return sec;
+  };
+  let lo = at[0], hi = at[0], busy = false;
+  const list = cm.listEl;
+  const more = async () => {
+    if (busy || stale() || !list.isConnected) return;
+    const sc = cm.scroller;
+    busy = true;
+    try {
+      if (hi < n - 1 && sc.scrollTop + sc.clientHeight > sc.scrollHeight - 1500) { // (near the end: the next page)
+        const sec = await page(++hi);
+        if (!stale()) list.append(sec);
+      } else if (lo > 0 && sc.scrollTop < 1200) { // (near the start: the page before, the place kept where it is)
+        const sec = await page(--lo);
+        if (stale()) return;
+        const before = sc.scrollHeight;
+        list.prepend(sec);
+        const grew = sc.scrollHeight - before;
+        sc.scrollTop += grew; cm.homeTop += grew;
+      } else return;
+    } finally { busy = false; }
+    requestAnimationFrame(more); // (until there's enough above and below)
+  };
+  return (async () => {
+    const stop = loading();
+    const first = await page(at[0]).finally(stop);
+    if (stale()) return;
+    list.replaceChildren(first);
+    list.style.overflowAnchor = 'none';
+    if (cm.slideFrom) slideIn(list, cm.slideFrom);
     requestAnimationFrame(() => {
-      const el = k != null && leavesIn(text)[k];
+      const el = leavesIn(first)[at[1]];
       if (el) {
         cm.scroller.scrollTop += el.getBoundingClientRect().top - cm.scroller.getBoundingClientRect().top - (document.querySelector('.c-head')?.offsetHeight || 0) - 8;
         el.classList.add('flash');
-      } else cm.scroller.scrollTop = 0;
+      }
       cm.homeTop = cm.scroller.scrollTop; // where the page opened; the arrow brings you back here
+      cm.scroller.addEventListener('scroll', function onScroll() {
+        if (stale() || !list.contains(first)) { cm.scroller.removeEventListener('scroll', onScroll); return; }
+        more();
+      }, { passive: true });
+      more();
     });
-  };
-  if (!(lib.books || []).some((x) => x.id === b.id)) loadLibrary().catch(() => {}); // (for Open in the book)
-  return show(at[0], at[1], cm.slideFrom);
+    if (!(lib.books || []).some((x) => x.id === b.id)) loadLibrary().catch(() => {}); // (for Open in the book)
+  })();
 }
 // A commentary's name for a Bible book: in its own language (Chinese or English), not the interface's.
 function commentaryBookName(meta, id) {
@@ -3238,7 +3271,8 @@ const COMMENTARY_TOKENS = new RegExp(`\\s+|[${CJK}]|[^\\s${CJK}]+`, 'g');
 function wrapCommentaryWords(textEl) {
   if (textEl.dataset.wrapped) return;
   textEl.dataset.wrapped = '1';
-  const v = [...cm.listEl.children].indexOf(textEl.closest('.c-entry')) + 1;
+  const sec = textEl.closest('.c-entry');
+  const v = +sec.dataset.v || [...cm.listEl.children].indexOf(sec) + 1; // (a book's page: its place in the book)
   let w = -1;
   // (Word by word inside its own text, keeping a book's formatting: its paragraphs, italics, pictures…)
   const walker = document.createTreeWalker(textEl, NodeFilter.SHOW_TEXT);
