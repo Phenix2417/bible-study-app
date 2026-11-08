@@ -2493,8 +2493,8 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     }
     // Theology (its names in the Bible's languages and others, related names, origin, definition) and, for a doctrine,
     // Doctrine (what it teaches, how it was defined, the main views): buttons like the others, for the terms this app knows.
-    // (No English definition: the first of Theology, Doctrine, Easton and the ISBE the word has is opened by itself —
-    // Theology here, when it has one; Easton or the ISBE below otherwise.)
+    // (No English definition: Theology, followed by its Doctrine, opens by itself when the word has one; Easton, else the
+    // ISBE, below otherwise.)
     const theologyHere = theologyFor(w).catch(() => null);
     theologyHere.then((t) => {
       if (!t || !bibleSlot.isConnected) return;
@@ -2513,7 +2513,8 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
         t.doctrine ? h('button', { class: 'bd-jump src-doctrine', type: 'button', 'aria-label': `Doctrine: ${t.title.en}`, onclick: sec('doctrine') }, 'Doctrine') : null].filter(Boolean);
       const first = head?.querySelector('.bd-jump');
       if (first) first.before(...btns); else head?.append(...btns);
-      if (noEnglish && !openSrc) btns[0].click();
+      // (Doctrine, when there is one, opens with it, below Theology: sections go in on top, so it goes in first.)
+      if (noEnglish && !openSrc) [...btns].reverse().forEach((b) => b.click());
       place();
     });
     // The Greek or Hebrew behind the word (Strong's words the KJV renders with it: Hebrew when the Old Testament is being
