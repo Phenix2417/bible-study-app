@@ -500,7 +500,6 @@ font-family: "Noto Serif", Georgia, serif; overflow: hidden; }
 .lib-title { font-size: 14px; font-weight: 500; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .lib-meta { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lib-meta:empty { display: none; }
-.lib-more { position: absolute; top: 4px; right: 4px; width: 30px; height: 30px; background: rgba(0,0,0,.45); color: #fff; font-size: 16px; line-height: 1; }
 .lib-empty { grid-column: 1 / -1; color: var(--muted); }
 .lib-empty .filled-btn { margin-top: 8px; }
 
@@ -579,14 +578,12 @@ body.bars-hidden .b-size-panel { display: none; }
 display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .to-top { display: grid; place-items: center; padding: 0; }
 .to-top svg, .fp-size-btn .line-icon { width: 24px; height: 24px; }
-.lib-more { display: grid; place-items: center; padding: 0; }
-.lib-more svg { width: 20px; height: 20px; }
 .grip svg { width: 20px; height: 20px; display: block; }
 .manage-actions .delete-note { width: 40px; height: 40px; }
 
 /* Icons: one size wherever they sit in a bar or button (smaller only inline with text) */
 .bottom-nav svg, .b-bar-btn svg, .to-top svg, .more-btn svg { width: 24px; height: 24px; }
-.bubble-btn svg, .edit-note svg, .lib-more svg, .grip svg { width: 22px; height: 22px; }
+.bubble-btn svg, .edit-note svg, .grip svg { width: 22px; height: 22px; }
 .mark svg.line-icon { stroke-width: 2.4; }
 
 /* The ⋯ button (top right of each page) and its menu */

@@ -396,10 +396,18 @@ function toast(msg) {
 
 // A notice sliding down from the top, on whatever page is open: an upload finished. A tap does `onTap` (e.g. opens
 // where the file went); it goes after a few seconds, or when swiped up. Several stack.
-// A loading circle in the middle of the screen, for an ebook, a chapter or a file that's slow to come (it fades in only
-// after a moment, so a quick load shows nothing). loading(): shows one until the returned stop() is called.
-const loadingCircle = () => h('div', { class: 'page-loading', role: 'status', 'aria-label': tr('Loading…') }, h('span', { class: 'spinner' }));
-function loading() { const el = loadingCircle(); document.body.append(el); return () => el.remove(); }
+// The loading circle in the middle of the screen, for anything slow to come: a book opening, a chapter, a file. There is
+// only one: loading() asks for it and returns stop(); it stays up (without starting over) while anything still waits,
+// fading in only after a moment so a quick load shows nothing.
+const spinner = { waiting: 0, el: null };
+function loading() {
+  if (!spinner.waiting++) {
+    spinner.el = h('div', { class: 'page-loading', role: 'status', 'aria-label': tr('Loading…') }, h('span', { class: 'spinner' }));
+    document.body.append(spinner.el);
+  }
+  let done = false;
+  return () => { if (done) return; done = true; if (!--spinner.waiting) { spinner.el.remove(); spinner.el = null; } };
+}
 function notifyTop({ title, body = '', icon = ICONS.check, onTap = null }) {
   let box = document.querySelector('.top-notes');
   if (!box) { box = h('div', { class: 'top-notes', 'aria-live': 'polite' }); document.body.append(box); }
@@ -3971,19 +3979,20 @@ async function previewChatFile(f) {
   }
   const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name), isText = /\.(txt|md|text)$/i.test(f.name);
   if (!isEpubFile(f) && !isPdf && !isText) return fail(tr("This kind of file can't be shown here. Save it to open it with another app."));
-  body.append(loadingCircle());
+  const stopLoading = loading(); // (until its first page shows, or it's closed)
+  cleanups.push(stopLoading);
   let buf;
   try { const res = await fetch(url); if (!res.ok) throw new Error(); buf = await res.arrayBuffer(); }
-  catch { return box.isConnected && fail(tr("Couldn't load this file. Check your connection and try again.")); }
+  catch { stopLoading(); return box.isConnected && fail(tr("Couldn't load this file. Check your connection and try again.")); }
   if (!box.isConnected) return;
   if (isPdf) {
     return previewPdf(buf, body, cleanups)
       .then((ctl) => { infoOf = async () => bookInfoSheet(await pdfInfo(ctl.doc), { format: 'pdf', size: f.size }); })
-      .catch(() => fail(tr("This PDF couldn't be shown.")));
+      .catch(() => fail(tr("This PDF couldn't be shown."))).finally(stopLoading);
   }
   // An ebook or text: page by page, with its contents.
   let book;
-  try { book = isEpubFile(f) ? await openEbook(buf) : openText(buf, f.name.replace(/\.[^.]+$/, '')); } catch (e) { return fail(/copy-protected|compression/.test(e.message) ? e.message : tr("This book couldn't be opened.")); }
+  try { book = isEpubFile(f) ? await openEbook(buf) : openText(buf, f.name.replace(/\.[^.]+$/, '')); } catch (e) { stopLoading(); return fail(/copy-protected|compression/.test(e.message) ? e.message : tr("This book couldn't be opened.")); }
   infoOf = () => bookInfoSheet(epubInfo(book), { format: isEpubFile(f) ? book.kind : 'txt', size: f.size });
   cleanups.push(() => { for (const u of book.blobs?.values?.() || []) URL.revokeObjectURL(u); });
   const page = h('div', { class: 'book-body fp-book', style: `--verse-size:${state.fontSize}px` });
@@ -4022,7 +4031,7 @@ async function previewChatFile(f) {
     if (e.target.closest('a, button, input, img, .bk-link') || sideOfTap(scroller, e.clientX)) return;
     viewBars(body);
   });
-  await show(0);
+  await show(0).finally(stopLoading);
 }
 const chapterLabel = (i) => (LANG === 'zh' ? `第 ${i + 1} 章` : `Chapter ${i + 1}`);
 // A PDF's pages, drawn as they scroll into view (Mozilla's PDF.js, loaded only when a PDF is shown).
@@ -4832,9 +4841,11 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
 // A PDF's pages as printed, full screen, from a given page. menu: a button for the top bar; onClose: when it's closed.
 function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, actions = [], onClose = null, view = {}, onReady = null } = {}) {
   const cleanups = onClose ? [onClose] : [];
-  const body = h('div', { class: 'fp-body' }, loadingCircle());
+  const body = h('div', { class: 'fp-body' });
+  const stopLoading = loading(); // (until its pages show, or it's closed)
+  cleanups.push(stopLoading);
   fullScreenView({ title, titleClass: 'lib-title', menu, actions, body, cleanups });
-  previewPdf(doc, body, cleanups, start, onPage, view).then((ctl) => onReady?.(ctl)).catch(() => body.replaceChildren(h('p', { class: 'error' }, "This PDF couldn't be shown.")));
+  previewPdf(doc, body, cleanups, start, onPage, view).then((ctl) => onReady?.(ctl)).catch(() => body.replaceChildren(h('p', { class: 'error' }, "This PDF couldn't be shown."))).finally(stopLoading);
 }
 // One voice message plays at a time.
 let playingVoice = null;
@@ -5778,9 +5789,8 @@ async function renderLibrary() {
         coverImg(b),
         h('span', { class: 'lib-title' }, b.title),
         h('span', { class: 'lib-meta' }, [b.author, bookProgress(b) != null ? `${bookProgress(b)}%` : null].filter(Boolean).join(' · ')));
-      onLongPress(open, () => bookOptions(b)); // (a long press: the book's options, as its ⋯)
-      return h('div', { class: 'lib-card' }, open,
-        h('button', { class: 'icon-btn lib-more', type: 'button', 'aria-label': `Book options: ${b.title}`, title: 'Book options', onclick: () => bookOptions(b) }, svg(ICONS.more)));
+      onLongPress(open, () => bookOptions(b)); // (a long press: the book's options)
+      return h('div', { class: 'lib-card' }, open);
     }));
   };
   draw(lib.books || store.get(`library.${uid()}`, null));
@@ -6591,7 +6601,8 @@ async function renderBookReader() {
   const info = readerInfo();
   info.set({ title: b.title });
   lib.info = info;
-  const body = h('div', { class: 'book-body', style: `--verse-size:${state.fontSize}px` }, loadingCircle());
+  const body = h('div', { class: 'book-body', style: `--verse-size:${state.fontSize}px` });
+  const stopLoading = loading(); // (the same circle as the tap's, until the first chapter shows)
   const scroller = h('div', { class: 'c-scroll b-scroll', tabindex: 0 }, body);
   // Reader bars: shown on opening and on a tap, slid away while reading.
   const toLibrary = () => { clearSelection(); saveBookPosition(true); state.tab = 'books'; render(); };
@@ -6620,22 +6631,23 @@ async function renderBookReader() {
 );
   const screen = h('main', { class: 'screen commentary-page book-page' }, info.top, scroller, info.bottom, topBar, sizePanel, toolbar);
   mount(screen);
-  lib.opening?.(); // (the reader is up: its own circle shows while the book loads)
+  lib.opening?.(); // (the reader is up and holds the circle itself while the book loads)
 
   let book;
   try {
     book = await openShelfBook(b);
   } catch (e) {
+    stopLoading();
     body.replaceChildren(h('p', { class: 'error' }, shelfOpenError(e)));
     return;
   }
   if (!b.hasCover && book.coverPath) saveCover(b, book); // a book added without its cover gets it now
-  if (state.tab !== 'book' || lib.current !== b) return;
+  if (state.tab !== 'book' || lib.current !== b) return stopLoading();
 
   let chapter = Math.min(b.position?.chapter ?? 0, book.chapters.length - 1);
   // The selection bubble works here as on the Bible text: the same word selection, highlights and notes.
   try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
-  if (state.tab !== 'book' || lib.current !== b) return;
+  if (state.tab !== 'book' || lib.current !== b) return stopLoading();
   Object.assign(reader, { mode: 'book', body, scroller, words: [], gaps: [], verseEls: [], handles: null, toolbar: null });
   body.addEventListener('pointerdown', (e) => { const blk = bookBlockAt(e.target); if (blk) wrapBookBlock(blk); }, { capture: true });
   attachReaderGestures(body);
@@ -6696,8 +6708,7 @@ async function renderBookReader() {
   enableChapterSwipe(scroller, body, (dir) => turnBook(chapter + dir, book.chapters.length, dir, (to) => show(to, { slide: dir })));
   // (Opened from the shelf's notes or bookmarks: at that place, not where you left off.)
   const at = lib.openAt?.book === b.id ? lib.openAt : null; lib.openAt = null;
-  if (at) show(at.chapter, { frac: at.frac || 0, block: at.block || 0 });
-  else show(chapter, { frac: b.position?.frac || 0 });
+  (at ? show(at.chapter, { frac: at.frac || 0, block: at.block || 0 }) : show(chapter, { frac: b.position?.frac || 0 })).finally(stopLoading);
 }
 /* ----- Selecting text in a book ----- */
 // Blocks are the page's paragraphs, headings, list items…; a place in the book is (chapter, block, word).
