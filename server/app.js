@@ -121,7 +121,10 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     addMessage: q('INSERT INTO messages (from_id, to_id, body, created_at, ref, file) VALUES (?, ?, ?, ?, ?, ?)'),
     addChatFile: q('INSERT INTO chat_files (id, user_id, name, type, kind, size, duration, created_at, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
     chatFile: q('SELECT * FROM chat_files WHERE id = ?'),
-    oldChatFiles: q('SELECT id FROM chat_files WHERE created_at < ? LIMIT 500'),
+    // (A book someone keeps on their shelf — the same file, by its content — isn't deleted with its chat message's month.)
+    oldChatFiles: q(`SELECT id FROM chat_files cf WHERE created_at < ?
+      AND NOT (cf.sha256 IS NOT NULL AND EXISTS (SELECT 1 FROM library_books lb WHERE lb.sha256 = cf.sha256)) LIMIT 500`),
+    onSomeShelf: q('SELECT 1 FROM library_books WHERE sha256 = ? LIMIT 1'),
     deleteChatFile: q('DELETE FROM chat_files WHERE id = ?'),
     setChatFileMeta: q('UPDATE chat_files SET meta = ? WHERE id = ?'),
     myChatFileBySha: q('SELECT * FROM chat_files WHERE user_id = ? AND sha256 = ? AND size = ? ORDER BY created_at DESC LIMIT 1'),
@@ -346,7 +349,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
   // A file sent with a message: one uploaded to chat (by anyone: forwarding sends the same file on). Its id is its key.
   // (expiresAt: when it's deleted, CHAT_FILE_DAYS after it was sent.)
   const fileOut = (f) => ({ id: f.id, name: f.name, type: f.type, kind: f.kind, size: f.size, ...(f.duration ? { duration: f.duration } : {}),
-    expiresAt: f.created_at + CHAT_FILE_DAYS * 86400000,
+    expiresAt: onShelf(f) ? null : f.created_at + CHAT_FILE_DAYS * 86400000, // (kept while it's on someone's shelf)
     ...(f.meta ? { book: JSON.parse(f.meta) } : {}) });
   // A book's details for its card: title, author, and its cover (a picture this person sent to chat).
   // bible: whether it holds a Bible (so the app offers to add it as a Bible version).
@@ -358,7 +361,10 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
   // A message's file, marked expired once it's been deleted (a month after it was sent).
   const fingerprintFile = async (file) => { const h = crypto.createHash('sha256'); for await (const c of fs.createReadStream(file)) h.update(c); return h.digest('hex'); };
   const fileState = (f) => { const row = stmt.chatFile.get(f.id); return row ? fileOut(row) : { ...f, expired: true }; };
-  // Delete chat files more than CHAT_FILE_DAYS old: on start, then every hour.
+  // A chat file stays while it's under a month old, or as long as someone has the same book on their shelf.
+  const onShelf = (f) => !!(f.sha256 && stmt.onSomeShelf.get(f.sha256));
+  const chatFileAlive = (f) => f.created_at >= now() - CHAT_FILE_DAYS * 86400000 || onShelf(f);
+  // Delete chat files more than CHAT_FILE_DAYS old (unless on a shelf): on start, then every hour.
   async function purgeChatFiles(at = now()) {
     let gone = 0;
     for (;;) {
@@ -387,7 +393,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
   function cleanFile(file) {
     if (!file) return null;
     const f = /^[0-9a-f]{32}$/.test(file.id || '') && stmt.chatFile.get(file.id);
-    if (!f || f.created_at < now() - CHAT_FILE_DAYS * 86400000) throw new HttpError(400, 'That file has expired');
+    if (!f || !chatFileAlive(f)) throw new HttpError(400, 'That file has expired');
     return fileOut(f);
   }
   const messageText = (body) => String(body ?? '').replace(/\r\n?/g, '\n').trim().slice(0, 2000);
@@ -562,7 +568,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     ['POST', /^\/api\/library\/from-chat$/, async ({ me, body }) => {
       needLibrary();
       const f = /^[0-9a-f]{32}$/.test(body.file || '') && stmt.chatFile.get(body.file);
-      const disk = f && f.created_at >= now() - CHAT_FILE_DAYS * 86400000 && chatFiles && await chatFiles.read(f.id);
+      const disk = f && chatFileAlive(f) && chatFiles && await chatFiles.read(f.id);
       if (!disk) throw new HttpError(404, 'This file has expired');
       const head = Buffer.alloc(4096), fd = await fs.promises.open(disk.file);
       const { bytesRead } = await fd.read(head, 0, 4096, 0); await fd.close();
@@ -1127,7 +1133,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     ['GET', /^\/api\/chat-file\/([0-9a-f]{32})$/, async ({ params: [id] }) => {
       const f = stmt.chatFile.get(id), disk = f && chatFiles && await chatFiles.read(id);
       if (!disk) throw new HttpError(404, 'File not found');
-      if (f.created_at < now() - CHAT_FILE_DAYS * 86400000) throw new HttpError(404, 'This file has expired');
+      if (!chatFileAlive(f)) throw new HttpError(404, 'This file has expired');
       const show = f.kind !== 'file';
       return { file: disk.file, size: disk.size, ranges: true, headers: { 'Content-Type': f.type, 'Cache-Control': 'private, max-age=31536000, immutable',
         'Content-Disposition': `${show ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,

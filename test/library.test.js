@@ -266,3 +266,44 @@ test('shelf folders: made, renamed, holding books, deleted with their books kept
   assert.equal(books[0].folderId, null);
   assert.equal((await json('GET', '/api/library-folders', dee)).data.folders.length, 0);
 });
+
+test('a book sent in chat is kept past its month while it is on someone\'s shelf, and goes once it is on none', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+  const { openDb } = await import('../server/db.js');
+  const { createServer } = await import('../server/app.js');
+  const { createChatFileStore } = await import('../server/chatfiles.js');
+  const { createLibraryStore } = await import('../server/library.js');
+  const { createBlobStore } = await import('../server/blobs.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'keep-'));
+  const blobs = createBlobStore({ dir: path.join(root, 'blobs') });
+  const db = openDb(':memory:');
+  const srv = createServer(db, { chatFiles: createChatFileStore({ dir: path.join(root, 'chat'), blobs }), library: createLibraryStore({ dir: path.join(root, 'lib'), blobs }) });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const json = async (method, p, token, body, raw) => { const r = await fetch(base + p, { method, headers: { ...(raw ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: raw || (body && JSON.stringify(body)) }); return { status: r.status, ...(await r.json()) }; };
+  const a = await json('POST', '/api/register', null, { username: 'keep_a', password: 'password1' });
+  const b = await json('POST', '/api/register', null, { username: 'keep_b', password: 'password1' });
+  await json('POST', '/api/friends/requests', a.token, { username: 'keep_b' });
+  await json('POST', `/api/friends/${a.user.id}/accept`, b.token);
+  const epub = Buffer.concat([Buffer.from('PK\u0003\u0004'), Buffer.alloc(26), Buffer.from('mimetypeapplication/epub+zip'), Buffer.alloc(6000, 7)]);
+  const book = (await json('POST', '/api/chat-files?name=kept.epub', a.token, null, epub)).file;
+  const other = (await json('POST', '/api/chat-files?name=note.bin', a.token, null, Buffer.from('a plain file, on no shelf'))).file;
+  await json('POST', `/api/messages/${b.user.id}`, a.token, { body: '', file: { id: book.id } });
+  await json('POST', `/api/messages/${b.user.id}`, a.token, { body: '', file: { id: other.id } });
+  const { book: onShelf } = await json('POST', '/api/library/from-chat', b.token, { file: book.id });
+  // A month and more later: the book stays (it's on b's shelf), the plain file goes.
+  db.prepare('UPDATE chat_files SET created_at = ?').run(Date.now() - 40 * 86400000);
+  await srv.purgeChatFiles();
+  let msgs = (await json('GET', `/api/messages/${a.user.id}`, b.token)).messages;
+  const fileOf = (id) => msgs.find((m) => m.file?.id === id)?.file;
+  assert.ok(!fileOf(book.id).expired);
+  assert.equal(fileOf(book.id).expiresAt, null);
+  assert.equal(fileOf(other.id).expired, true);
+  assert.equal((await fetch(`${base}/api/chat-file/${book.id}`)).status, 200);
+  // Off every shelf: it goes like any other.
+  await json('DELETE', `/api/library/${onShelf.id}`, b.token);
+  await srv.purgeChatFiles();
+  msgs = (await json('GET', `/api/messages/${a.user.id}`, b.token)).messages;
+  assert.equal(fileOf(book.id).expired, true);
+  srv.close(); fs.rmSync(root, { recursive: true, force: true });
+});
