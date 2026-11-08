@@ -3317,12 +3317,10 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
     const stop = loading();
     const first = await page(at[0]);
     if (stale()) { stop(); return; }
+    // (Shown once it's at the place it goes to — not its top first — and the loading circle goes as it's shown.)
+    first.style.visibility = 'hidden';
     list.replaceChildren(first);
     list.style.overflowAnchor = 'none';
-    // (Its pictures in first, so where it's placed and lit up isn't moved down by them appearing a moment later.)
-    await Promise.race([Promise.all([...first.querySelectorAll('img')].map((img) => img.decode().catch(() => {}))), new Promise((r) => setTimeout(r, 2500))]);
-    stop();
-    if (stale()) return;
     // A picture appearing later above the place being read (in a page added above, say): the place stays put.
     watchHeight = (sec) => {
       for (const img of sec.querySelectorAll('img')) {
@@ -3336,6 +3334,7 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
         img.addEventListener('error', grown, { once: true });
       }
     };
+    watchHeight(first); // (its pictures appearing above the place, a moment later: it stays put)
     if (cm.slideFrom) slideIn(list, cm.slideFrom);
     const posIn = (el) => el.getBoundingClientRect().top - cm.scroller.getBoundingClientRect().top + cm.scroller.scrollTop; // (its place in the scroll)
     // (Where the page is being read: the book's page at the top of the screen, and how far into it.)
@@ -3346,6 +3345,7 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
       return { i: +sec.dataset.i, offset: cm.scroller.scrollTop - posIn(sec) }; // (how far down that page it's scrolled)
     };
     requestAnimationFrame(() => {
+      if (stale()) { stop(); return; }
       // (The room under the title bar first — otherwise added a moment later, moving the text down after it's placed.)
       const head = document.querySelector('.c-head');
       if (head) cm.scroller.style.paddingTop = `${head.offsetHeight + 10}px`;
@@ -3369,8 +3369,9 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
         if (Date.now() < calmUntil && Math.abs(cm.scroller.scrollTop - placed) < 40) return; // (only its own placing)
         more();
       }, { passive: true });
+      first.style.visibility = '';
+      stop();
       setTimeout(more, 1700);
-      watchHeight(first);
     });
     if (!(lib.books || []).some((x) => x.id === b.id)) loadLibrary().catch(() => {}); // (for Open in the book)
   })();
