@@ -308,13 +308,30 @@ test('Wikipedia cards come from the article summary', async () => {
   } finally { globalThis.fetch = real; }
 });
 
-test('a page that only names its site gives no preview (the plain card instead)', async () => {
+test('a page that only names its site gives no preview (the plain card instead); Reddit and Quora say what they can', async () => {
   const u = (await api('POST', '/api/register', { body: { username: 'bare_cards', password: 'password1' } })).data;
   const real = globalThis.fetch;
-  globalThis.fetch = (url, opts) => (String(url).startsWith('https://www.amazon.com/dp/')
-    ? Promise.resolve(new Response('<html><head><title>Amazon.com</title></head></html>', { headers: { 'content-type': 'text/html' } })) : real(url, opts));
+  const asked = [];
+  globalThis.fetch = (url, opts) => {
+    const at = String(url);
+    if (at.startsWith('https://www.amazon.com/dp/')) return Promise.resolve(new Response('<html><head><title>Amazon.com</title></head></html>', { headers: { 'content-type': 'text/html' } }));
+    // Reddit: a share link leads to the post; its oEmbed gives the title. Quora shares nothing with the app.
+    if (at === 'https://www.reddit.com/r/MVaveFM1/s/W7uBVvvZ7z') return Promise.resolve(new Response(null, { status: 301, headers: { location: '/r/MVaveFM1/comments/1abc23/placeholder_post/?share_id=x' } }));
+    if (at.startsWith('https://www.reddit.com/oembed?')) { asked.push(at); return Promise.resolve(Response.json({ title: 'A placeholder post title', author_name: 'someone', provider_name: 'reddit' })); }
+    if (/^https:\/\/([\w-]+\.)*(quora|reddit)\.com\//.test(at)) return Promise.resolve(new Response('blocked', { status: 403 }));
+    return real(url, opts);
+  };
+  const card = async (link) => api('GET', `/api/link-card?url=${encodeURIComponent(link)}`, { token: u.token });
   try {
-    assert.equal((await api('GET', `/api/link-card?url=${encodeURIComponent('https://www.amazon.com/dp/B000123456')}`, { token: u.token })).status, 404);
+    assert.equal((await card('https://www.amazon.com/dp/B000123456')).status, 404);
+    // Reddit, from its own API; Quora, its question from the words of its link.
+    let r = await card('https://www.reddit.com/r/MVaveFM1/s/W7uBVvvZ7z');
+    assert.deepEqual(r.data, { title: 'A placeholder post title', text: 'r/MVaveFM1 · u/someone', site: 'Reddit', image: null, url: 'https://www.reddit.com/r/MVaveFM1/comments/1abc23/placeholder_post/?share_id=x' });
+    assert.equal(asked[0], `https://www.reddit.com/oembed?url=${encodeURIComponent('https://www.reddit.com/r/MVaveFM1/comments/1abc23/placeholder_post/')}`);
+    r = await card('https://aworldworthexploring.quora.com/What-is-the-most-terrifying-real-image-in-the-Universe?ch=10&share=27c75b4d');
+    assert.equal(r.data.title, 'What is the most terrifying real image in the Universe?');
+    assert.equal(r.data.site, 'Quora');
+    assert.equal((await card('https://www.quora.com/profile/Someone')).status, 404, 'no words to go on: the plain card');
   } finally { globalThis.fetch = real; }
 });
 

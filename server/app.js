@@ -11,7 +11,7 @@ import { PronounceError } from './pronounce.js';
 import { TranslateError } from './translate.js';
 import { BibleDictError, MARK_SKIP } from './bibledict.js';
 import { WikiError } from './wiki.js';
-import { CARD_SITES } from '../public/video.js';
+import { CARD_SITES, siteOf } from '../public/video.js';
 import { VERSIONS, VERSION_IDS, VersionError } from './versions.js';
 import { ChatFileError, MAX_CHAT_FILE_BYTES, MAX_CHAT_BYTES_PER_USER, CHAT_FILE_DAYS, sniffChatFile } from './chatfiles.js';
 import { LibraryError, BOOK_TYPES, MAX_BOOK_BYTES, MAX_LIBRARY_BYTES, MAX_COVER_BYTES, sniffFormat, sniffImage } from './library.js';
@@ -483,6 +483,45 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     for (const [id, u] of uploads) if (Date.now() - u.at > 86400000) { uploads.delete(id); fs.promises.rm(u.file, { force: true }).catch(() => {}); }
   }, 3600000).unref();
 
+  // A Reddit post: from Reddit's own oEmbed API (its title, author and community), its share link (/r/…/s/…) followed
+  // to the post first.
+  const reddit = async (url, ua) => {
+    if (!/^https:\/\/([\w-]+\.)*(reddit\.com|redd\.it)\//.test(url)) return null;
+    let at = url;
+    for (let i = 0; i < 4 && !/\/comments\//.test(at); i++) {
+      let res;
+      try { res = await fetch(at, { redirect: 'manual', headers: { 'User-Agent': ua }, signal: AbortSignal.timeout(8000) }); } catch { return null; }
+      const to = res.headers.get('location');
+      if (!to) break;
+      at = new URL(to, at).href;
+      if (!/^https:\/\/([\w-]+\.)*reddit\.com\//.test(at)) return null;
+    }
+    if (!/\/comments\//.test(at)) return null;
+    let d = null;
+    try {
+      const r = await fetch(`https://www.reddit.com/oembed?url=${encodeURIComponent(at.split('?')[0])}`, { headers: { 'User-Agent': ua, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+      if (r.ok) d = await r.json();
+    } catch { /* unreachable */ }
+    const sub = (at.match(/\/r\/([\w]+)\//) || [])[1];
+    const title = String(d?.title || '').trim() || titleFromLink(at)?.title;
+    if (!title) return null;
+    return { title: title.slice(0, 200), text: [sub ? `r/${sub}` : '', d?.author_name ? `u/${d.author_name}` : ''].filter(Boolean).join(' · '), site: 'Reddit', image: null, url: at };
+  };
+  // A question's or post's title, from the words of its link ("What-is-the-…-Universe" → "What is the … Universe?"),
+  // for the sites whose links carry them (Quora, Reddit) when the page itself can't be had.
+  const titleFromLink = (url) => {
+    let u; try { u = new URL(url); } catch { return null; }
+    const host = u.hostname;
+    let slug = null;
+    if (/(^|\.)quora\.com$/.test(host)) slug = u.pathname.split('/').filter(Boolean)[0];
+    else if (/(^|\.)reddit\.com$/.test(host)) slug = (u.pathname.match(/\/comments\/\w+\/([^/]+)/) || [])[1];
+    if (!slug || !/[-_]/.test(slug) || /^(profile|answer|q|topic|spaces?)$/i.test(slug)) return null;
+    let title = decodeURIComponent(slug).replace(/[-_]+/g, ' ').trim();
+    if (!title) return null;
+    title = title[0].toUpperCase() + title.slice(1);
+    if (/(^|\.)quora\.com$/.test(host) && /^(what|how|why|who|whom|whose|when|where|which|is|are|was|were|can|could|do|does|did|should|would|will|has|have)\b/i.test(title) && !/\?$/.test(title)) title += '?';
+    return { title: title.slice(0, 200), text: '', site: CARD_SITES[siteOf(host)] || host, image: null, url };
+  };
   const routes = [
     // storage: 'volume' when the data (database, books, files) is on storage kept across new versions; 'temporary'
     // when it's on the server's own disk, which a hosting service may replace with each new version.
@@ -1169,17 +1208,28 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
         }
         return '';
       };
-      // Asked honestly as this app's link-preview fetcher; a site that doesn't share previews with it just gets the plain card.
-      const got = await page('BibleStudyApp-LinkPreview/1.0 (+https://github.com/Phenix2417/my-app)');
-      if (!got) throw new HttpError(404, 'No preview for this link');
+      // Asked honestly as this app's link-preview fetcher; a site that doesn't share previews with it gets what can be
+      // said honestly instead (below), else just the plain card.
+      const UA = 'BibleStudyApp-LinkPreview/1.0 (+https://github.com/Phenix2417/my-app)';
+      const instead = async () => {
+        const card = titleFromLink(asked);
+        if (!card) throw new HttpError(404, 'No preview for this link');
+        linkCards.set(asked, card);
+        return card;
+      };
+      const r = await reddit(asked, UA); // (Reddit: always from its API)
+      if (r) { linkCards.set(asked, r); return r; }
+      const got = await page(UA);
+      if (!got) return instead();
       const { html, at } = got;
       const title = (meta(html, ['og:title', 'twitter:title']) || (html.match(/<title[^>]*>([^<]{1,300})/i) || [])[1] || '').replace(/&amp;/g, '&').trim();
       // A login or "security check" page instead of the post isn't worth a card.
-      if (!title || (/^(知乎|zhihu|安全验证|登录|log ?in|sign ?in|access denied|robot check|just a moment)/i.test(title) && title.length < 20)) throw new HttpError(404, 'No preview for this link');
+      if (!title || (/^(知乎|zhihu|安全验证|登录|log ?in|sign ?in|access denied|robot check|just a moment)/i.test(title) && title.length < 20)) return instead();
       // Only the site's own name ("Amazon.com", "淘宝网") isn't a preview of the page either.
       const bare = (x) => String(x).toLowerCase().replace(/^www\./, '').replace(/\.(com|cn|net|org|us)$/, '').replace(/[\s:：|\-–—_.网]+/g, '');
       const domain = new URL(at).hostname.replace(/^([\w-]+\.)*(?=[\w-]+\.[a-z]+$)/, '');
-      if (bare(title) === bare(domain) || bare(title) === bare(CARD_SITES[domain] || '') || /^amazon\.com\s*[:：]\s*online shopping/i.test(title)) throw new HttpError(404, 'No preview for this link');
+      if (bare(title) === bare(domain) || bare(title) === bare(CARD_SITES[domain] || '') || /^amazon\.com\s*[:：]\s*online shopping/i.test(title)
+        || /^(quora|reddit)\s*[-–—|:]/i.test(title)) return instead(); // (or its name and slogan: "Quora - A place to share knowledge…")
       let picture = meta(html, ['og:image', 'og:image:url', 'twitter:image', 'twitter:image:src']);
       if (picture.startsWith('//')) picture = `https:${picture}`;
       let image = null;
