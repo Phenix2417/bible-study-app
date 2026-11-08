@@ -8,7 +8,7 @@ import { Transform } from 'node:stream';
 export const MAX_BOOK_BYTES = 100 * 1024 * 1024; // (bigger books stay on the phone they were added on)
 export const MAX_LIBRARY_BYTES = 1024 * 1024 * 1024;
 export const MAX_COVER_BYTES = 600 * 1024;
-export const BOOK_TYPES = { epub: 'application/epub+zip', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8' };
+export const BOOK_TYPES = { epub: 'application/epub+zip', mobi: 'application/x-mobipocket-ebook', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8' };
 
 export class LibraryError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -21,6 +21,7 @@ export function sniffFormat(head, declared) {
     return head.includes(Buffer.from('application/epub+zip')) || declared === 'epub' ? 'epub' : null;
   }
   if (head.subarray(0, 5).toString('latin1') === '%PDF-') return 'pdf';
+  if (head.length >= 68 && head.subarray(60, 68).toString('latin1') === 'BOOKMOBI') return 'mobi'; // a Kindle book (MOBI, AZW3)
   if (head.length && !head.includes(0)) return 'txt'; // text has no zero bytes (UTF-16 isn't supported)
   return null;
 }

@@ -1,4 +1,5 @@
-// Opening the person's own books in the browser: EPUB (a zip of XHTML pages) and plain text.
+// Opening the person's own books in the browser: EPUB (a zip of XHTML pages), Kindle books (MOBI/AZW3) and plain text.
+import { isMobi, decodeMobi } from './mobi.js';
 // Book pages are never inserted as HTML: each one is rebuilt from an allowlist of elements, so nothing in a
 // book file can run code or style the app.
 
@@ -52,6 +53,39 @@ const parseXml = (text, type = 'application/xml') => {
 };
 const byTag = (root, name) => [...root.getElementsByTagNameNS('*', name)];
 const DC = 'http://purl.org/dc/elements/1.1/';
+
+/* ----- Any ebook: an EPUB, or a Kindle book (MOBI/AZW3), told apart by its first bytes ----- */
+export async function openEbook(buf) {
+  const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  return isMobi(u8) ? openMobi(u8) : openEpub(u8);
+}
+// A Kindle book, read into chapters (see mobi.js), behind the same reading as an EPUB's: its pages and pictures are
+// what a zip would hold ("mobi/c3.html", "mobi/img/12").
+function openMobi(u8) {
+  const m = decodeMobi(u8);
+  const pages = new Map(m.chapters.map((c) => [c.href, c.html]));
+  const picture = (path) => { const n = /^mobi\/img\/(\d+)$/.exec(path); return n ? m.imageAt(Number(n[1])) : null; };
+  const zip = {
+    entries: new Map([...pages.keys()].map((k) => [k, {}])),
+    read: async (path) => (pages.has(path) ? new TextEncoder().encode(pages.get(path)) : picture(path)?.bytes || null),
+    text: async (path) => pages.get(path) ?? null,
+  };
+  const chapters = m.chapters.map((c) => ({ href: c.href }));
+  const toc = m.toc;
+  return { kind: 'mobi', title: m.title, author: m.authors[0] || '', lang: m.lang,
+    info: { authors: m.authors, contributors: [], publisher: m.publisher, date: m.date, description: m.description, subjects: m.subjects, rights: m.rights, isbn: m.isbn },
+    zip, chapters, toc, coverPath: m.cover ? `mobi/img/${m.cover}` : null, images: m.images.map((n) => `mobi/img/${n}`),
+    blobs: new Map(),
+    blobUrl(path, bytes) {
+      if (!this.blobs.has(path)) this.blobs.set(path, URL.createObjectURL(new Blob([bytes], { type: picture(path)?.type || '' })));
+      return this.blobs.get(path);
+    },
+    chapterTitle(i) {
+      const t = toc.find((x) => x.chapter === i) || [...toc].reverse().find((x) => x.chapter < i);
+      return t?.label || '';
+    },
+    async render(i) { return renderEpubPage(zip, chapters[i].href, this); } };
+}
 
 /* ----- EPUB ----- */
 export async function openEpub(buf) {
@@ -268,7 +302,7 @@ const SKIP_CLASS = /foot|note|xref|cross|crossref|ref-?list|annotation|chapter-?
 
 // books: [{ id, name, chapters }] in Bible order. Returns { title, lang, data: { bookId: [[ [text, 1?], … ] per chapter] }, report }.
 export async function parseBibleEpub(buf, books) {
-  const ep = await openEpub(buf);
+  const ep = await openEbook(buf);
   const byKey = new Map(books.map((b) => [bookKey(b.name), b]));
   byKey.set('psalms', books.find((b) => b.id === 'psalms')); byKey.set('songofsolomon', books.find((b) => b.id === 'songofsolomon'));
   const findBook = (text) => {

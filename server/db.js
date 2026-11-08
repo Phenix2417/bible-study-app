@@ -60,13 +60,13 @@ export function openDb(file) {
     CREATE INDEX IF NOT EXISTS notes_by_chapter ON notes (book, chapter, user_id);
     CREATE INDEX IF NOT EXISTS notes_by_user ON notes (user_id, updated_at);
 
-    -- The person's own digital books (EPUB, PDF, text). Files live on disk in the library folder.
+    -- The person's own digital books (EPUB, MOBI, PDF, text). Files live on disk in the library folder.
     CREATE TABLE IF NOT EXISTS library_books (
       id TEXT PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       title TEXT NOT NULL,
       author TEXT NOT NULL DEFAULT '',
-      format TEXT NOT NULL CHECK (format IN ('epub', 'pdf', 'txt')),
+      format TEXT NOT NULL CHECK (format IN ('epub', 'mobi', 'pdf', 'txt')),
       size INTEGER NOT NULL,
       has_cover INTEGER NOT NULL DEFAULT 0,
       position TEXT NOT NULL DEFAULT '',
@@ -186,5 +186,19 @@ export function openDb(file) {
   if (!db.prepare('PRAGMA table_info(notes)').all().some((c) => c.name === 'version')) db.exec("ALTER TABLE notes ADD COLUMN version TEXT NOT NULL DEFAULT 'web'");
   // A note in a PDF keeps the page's number as printed in the book (its place in the file can differ).
   if (!db.prepare('PRAGMA table_info(library_notes)').all().some((c) => c.name === 'page_label')) db.exec('ALTER TABLE library_notes ADD COLUMN page_label TEXT');
+  // Kindle books (MOBI) on the shelf: the format's check is part of the table, so the table is rebuilt with it (once,
+  // keeping every book and column as it is).
+  const shelfSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'library_books'").get()?.sql || '';
+  if (shelfSql && !shelfSql.includes("'mobi'")) {
+    const cols = db.prepare('PRAGMA table_info(library_books)').all().map((c) => `"${c.name}"`).join(', ');
+    db.exec('BEGIN');
+    try {
+      db.exec(shelfSql.replace(/CHECK\s*\(\s*format\s+IN\s*\([^)]*\)\s*\)/i, "CHECK (format IN ('epub', 'mobi', 'pdf', 'txt'))")
+        .replace(/^CREATE TABLE\s+(IF NOT EXISTS\s+)?"?library_books"?/i, 'CREATE TABLE library_books_new'));
+      db.exec(`INSERT INTO library_books_new (${cols}) SELECT ${cols} FROM library_books; DROP TABLE library_books;
+        ALTER TABLE library_books_new RENAME TO library_books; CREATE INDEX IF NOT EXISTS library_by_user ON library_books (user_id);`);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  }
   return db;
 }

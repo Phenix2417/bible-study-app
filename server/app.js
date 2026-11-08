@@ -500,7 +500,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
       if (room <= 0) throw new HttpError(413, 'Your library is full. Delete a book to make room.');
       const up = await library.receive(await takeUpload(me.id, query) || req, me.id, room).catch(libraryErr);
       const format = up.size ? sniffFormat(up.head, declared) : null;
-      if (!format) { await library.discard(up.tmp); throw new HttpError(415, 'Only EPUB, PDF and text files can be added.'); }
+      if (!format) { await library.discard(up.tmp); throw new HttpError(415, 'Only EPUB, MOBI, PDF and text files can be added.'); }
       // The same book (byte for byte, whatever its name) is kept only once.
       const same = await findSameBook(me.id, up.sha256, up.size);
       if (same) { await library.discard(up.tmp); return { status: 200, body: { book: libraryOut(same), duplicate: true } }; }
@@ -534,7 +534,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
       const head = Buffer.alloc(4096), fd = await fs.promises.open(disk.file);
       const { bytesRead } = await fd.read(head, 0, 4096, 0); await fd.close();
       const format = sniffFormat(head.subarray(0, bytesRead), /\.epub$/i.test(f.name) ? 'epub' : null);
-      if (!format) throw new HttpError(415, 'Only EPUB, PDF and text files can be added.');
+      if (!format) throw new HttpError(415, 'Only EPUB, MOBI, PDF and text files can be added.');
       if (disk.size > MAX_BOOK_BYTES) throw new HttpError(413, 'That file is too large.');
       if (stmt.libraryBytes.get(me.id).total + disk.size > MAX_LIBRARY_BYTES) throw new HttpError(413, 'Your library is full. Delete a book to make room.');
       const sha = f.sha256 || await fingerprintFile(disk.file);
@@ -1047,7 +1047,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
       const d = Number(query.get('duration'));
       const duration = (kind === 'audio' || kind === 'video') && d > 0 && d < 86400 ? Math.round(d * 10) / 10 : null;
       stmt.addChatFile.run(up.id, me.id, name, type, kind, up.size, duration, now(), up.sha256);
-      if (type === 'application/epub+zip') stmt.setChatFileMeta.run(bookMeta(me.id, { title: query.get('title'), author: query.get('author'), cover: query.get('cover'), bible: query.get('bible') ?? undefined }), up.id);
+      if (type === 'application/epub+zip' || type === 'application/x-mobipocket-ebook') stmt.setChatFileMeta.run(bookMeta(me.id, { title: query.get('title'), author: query.get('author'), cover: query.get('cover'), bible: query.get('bible') ?? undefined }), up.id);
       return { status: 201, body: { file: fileOut(stmt.chatFile.get(up.id)) } };
     }, true, { raw: true }],
     // Sending a file this person already has on the server (sent before, or on their shelf): the new chat file is the
@@ -1067,7 +1067,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
       const d = Number(query.get('duration'));
       const duration = (kind === 'audio' || kind === 'video') && d > 0 && d < 86400 ? Math.round(d * 10) / 10 : null;
       stmt.addChatFile.run(id, me.id, name, type, kind, size, duration, now(), sha);
-      if (type === 'application/epub+zip') stmt.setChatFileMeta.run(bookMeta(me.id, { title: query.get('title'), author: query.get('author'), cover: query.get('cover'), bible: query.get('bible') ?? undefined }), id);
+      if (type === 'application/epub+zip' || type === 'application/x-mobipocket-ebook') stmt.setChatFileMeta.run(bookMeta(me.id, { title: query.get('title'), author: query.get('author'), cover: query.get('cover'), bible: query.get('bible') ?? undefined }), id);
       return { status: 201, body: { file: fileOut(stmt.chatFile.get(id)), same: true } };
     }, true],
     // A book sent before its details were read (title, author, cover): the person who sent it fills them in.

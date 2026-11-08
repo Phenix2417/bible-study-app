@@ -35,6 +35,7 @@ export function sniffChatFile(head, declared = '') {
   // Books: shown as a book (with its cover) but only ever downloaded.
   if (s(0, 4) === 'PK\u0003\u0004' && head.includes(Buffer.from('application/epub+zip'))) return { kind: 'file', type: 'application/epub+zip' };
   if (s(0, 5) === '%PDF-') return { kind: 'file', type: 'application/pdf' };
+  if (head.length >= 68 && s(60, 68) === 'BOOKMOBI') return { kind: 'file', type: 'application/x-mobipocket-ebook' }; // a Kindle book
   if (head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) return audio ? { kind: 'audio', type: 'audio/webm' } : { kind: 'video', type: 'video/webm' };
   if (s(0, 4) === 'OggS') return { kind: 'audio', type: 'audio/ogg' };
   if (s(0, 3) === 'ID3' || (head[0] === 0xff && (head[1] & 0xe6) === 0xe2)) return { kind: 'audio', type: 'audio/mpeg' };

@@ -1,5 +1,5 @@
 // Bible Study — single-page app. No build step, no dependencies.
-import { openEpub, openText, parseBibleEpub, ANCHOR_PREFIX } from './epub.js';
+import { openEbook, openText, parseBibleEpub, ANCHOR_PREFIX } from './epub.js';
 import { cleanBookName, cleanBookTitle, isBookName } from './booknames.js';
 import { videoOf, embedUrl, LINK_RE as VIDEO_LINK_RE, CARD_SITES, siteOf } from './video.js';
 import { t as tr, LANG, setLang, CONTENT_CLASS, ZH_BOOKS } from './i18n.js';
@@ -3143,7 +3143,7 @@ async function deleteMyVersion(v, closePicker) {
 // `repair`: one of the person's own versions that didn't finish saving; the EPUB is read again and saved into it
 // (the same version, so its highlights and notes stay).
 async function addBibleFromEpub(repair = null) {
-  const input = h('input', { type: 'file', accept: '.epub,application/epub+zip', hidden: true, onchange: () => {
+  const input = h('input', { type: 'file', accept: '.epub,.mobi,.azw3,application/epub+zip,application/x-mobipocket-ebook', hidden: true, onchange: () => {
     const f = input.files[0];
     if (!f) return;
     close();
@@ -3166,7 +3166,7 @@ async function chooseBibleFromBooks(repair = null) {
   const grid = h('div', { class: 'lib-grid pick-grid' }, h('p', { class: 'empty-inline' }, 'Loading your shelf…'));
   const close = openSheet(() => [h('h2', {}, 'Choose from your shelf'), grid], { label: 'Choose from shelf' });
   let books;
-  try { books = (await loadLibrary()).filter((b) => b.format === 'epub'); } catch { books = (lib.books || []).filter((b) => b.format === 'epub'); }
+  try { books = (await loadLibrary()).filter(isEbook); } catch { books = (lib.books || []).filter(isEbook); }
   if (!books.length) {
     grid.replaceChildren(h('p', { class: 'empty-inline' }, 'There are no EPUB books on your shelf yet. Add the Bible from your phone or cloud instead; it will also be put on your shelf.'));
     return;
@@ -3201,7 +3201,7 @@ async function checkBibleEpub(bufPromise, fileName, file = null, repair = null, 
     status.textContent = tr(`This file couldn't be read as an EPUB (${e.message}).`); return;
   }
   status.textContent = tr('Checking chapters and verses…');
-  const title = (parsed.title || fileName || 'My Bible').replace(/\.epub$/i, '');
+  const title = (parsed.title || fileName || 'My Bible').replace(/\.(epub|mobi|azw3?)$/i, '');
   // An ebook may hold two translations side by side (e.g. ESV with 和合本): each can be added as its own version.
   const parts = [{ lang: parsed.lang, data: parsed.data, verses: parsed.report.verses }];
   if (parsed.alt) parts.push({ lang: parsed.alt.lang, data: parsed.alt.data, verses: parsed.alt.report.verses });
@@ -3877,7 +3877,9 @@ function uploadChatFile(blob, { name, duration, onProgress, extra = {}, sendTo =
   })();
   return { promise, abort: () => { stopped = true; job?.abort(); } };
 }
-const isEpubFile = (f) => f.type === 'application/epub+zip' || /\.epub$/i.test(f.name || '');
+// An ebook read in chapters: an EPUB, or a Kindle book without copy protection (MOBI, AZW3).
+const isEpubFile = (f) => f.type === 'application/epub+zip' || f.type === 'application/x-mobipocket-ebook' || /\.(epub|mobi|azw3?)$/i.test(f.name || '');
+const isEbook = (b) => b.format === 'epub' || b.format === 'mobi'; // (a shelf book)
 const isBookFile = (f) => isEpubFile(f) || /\.(pdf|txt)$/i.test(f.name || '') || f.type === 'application/pdf';
 // An EPUB's title and author, and its cover sent to chat as a picture (for the book's card): { title, author, cover }.
 // A Bible? Its title says so, or its contents run from Genesis to Matthew (in English or Chinese).
@@ -3888,7 +3890,7 @@ function looksLikeBible(book) {
 }
 const isBibleFile = (f) => isEpubFile(f) && (f.book?.bible ?? BIBLE_TITLE.test(f.book?.title || f.name || ''));
 async function chatBookDetails(bytes) {
-  const book = await openEpub(bytes);
+  const book = await openEbook(bytes);
   const out = { title: cleanBookTitle(book.title || ''), author: book.author || '', bible: looksLikeBible(book) };
   const cover = book.coverPath ? await coverOf(book) : null;
   if (cover) { try { out.cover = (await uploadChatFile(cover, { name: 'cover.jpg' }).promise).file.id; } catch { /* no cover then */ } }
@@ -3981,8 +3983,8 @@ async function previewChatFile(f) {
   }
   // An ebook or text: page by page, with its contents.
   let book;
-  try { book = isEpubFile(f) ? await openEpub(buf) : openText(buf, f.name.replace(/\.[^.]+$/, '')); } catch { return fail(tr("This book couldn't be opened.")); }
-  infoOf = () => bookInfoSheet(epubInfo(book), { format: isEpubFile(f) ? 'epub' : 'txt', size: f.size });
+  try { book = isEpubFile(f) ? await openEbook(buf) : openText(buf, f.name.replace(/\.[^.]+$/, '')); } catch (e) { return fail(/copy-protected|compression/.test(e.message) ? e.message : tr("This book couldn't be opened.")); }
+  infoOf = () => bookInfoSheet(epubInfo(book), { format: isEpubFile(f) ? book.kind : 'txt', size: f.size });
   cleanups.push(() => { for (const u of book.blobs?.values?.() || []) URL.revokeObjectURL(u); });
   const page = h('div', { class: 'book-body fp-book', style: `--verse-size:${state.fontSize}px` });
   const scroller = h('div', { class: 'fp-scroll' }, page);
@@ -4868,9 +4870,9 @@ function chatFileView(f) {
     return h('a', { class: 'chat-file chat-book', href: url, onclick: (e) => { e.preventDefault(); previewChatFile(f); } },
       f.book?.cover ? h('img', { class: 'chat-book-cover', src: chatFileUrl({ id: f.book.cover }), alt: '', loading: 'lazy' })
         : h('span', { class: 'chat-book-cover blank' }, svg(ICONS.books)),
-      h('span', { class: 'chat-file-main' }, h('span', { class: 'file-name book-title' }, cleanBookTitle(f.book?.title || '') || cleanBookName(f.name).replace(/\.epub$/i, '')),
+      h('span', { class: 'chat-file-main' }, h('span', { class: 'file-name book-title' }, cleanBookTitle(f.book?.title || '') || cleanBookName(f.name).replace(/\.(epub|mobi|azw3?)$/i, '')),
         f.book?.author ? h('span', { class: 'chat-book-author dname' }, f.book.author) : null,
-        h('span', { class: 'chat-file-size' }, `EPUB · ${fileSize(f.size)}`)));
+        h('span', { class: 'chat-file-size' }, `${f.type === 'application/x-mobipocket-ebook' || /\.(mobi|azw3?)$/i.test(f.name || '') ? 'MOBI' : 'EPUB'} · ${fileSize(f.size)}`)));
   }
   return h('a', { class: 'chat-file', href: url, onclick: (e) => { e.preventDefault(); previewChatFile(f); } },
     h('span', { class: 'chat-file-icon' }, svg(ICONS.file)),
@@ -5013,7 +5015,7 @@ async function uploadToChat(chat, file, duration = null) {
     let extra = {};
     // (Read once: a phone may not let a file from the cloud be read twice.)
     if (isEpubFile(file)) {
-      try { const bytes = await file.arrayBuffer(); file = new File([bytes], file.name, { type: 'application/epub+zip' }); extra = await chatBookDetails(bytes); }
+      try { const bytes = await file.arrayBuffer(); file = new File([bytes], file.name, { type: /\.(mobi|azw3?)$/i.test(file.name) ? 'application/x-mobipocket-ebook' : 'application/epub+zip' }); extra = await chatBookDetails(bytes); }
       catch { /* sent as a plain file */ }
     }
     if (j.cancelled) return;
@@ -5637,7 +5639,7 @@ function signOut(expired) {
 }
 
 /* ---------------- Shelf: the person's own digital books ---------------- */
-const BOOK_ACCEPT = '.epub,.pdf,.txt,application/epub+zip,application/pdf,text/plain';
+const BOOK_ACCEPT = '.epub,.mobi,.azw3,.pdf,.txt,application/epub+zip,application/x-mobipocket-ebook,application/pdf,text/plain';
 const lib = { books: null, opened: new Map(), covers: new Map(), current: null, saveTimer: null, notes: new Map(), chapter: 0, blocks: [] };
 const authHeaders = () => (state.auth ? { Authorization: `Bearer ${state.auth.token}` } : {});
 async function authFetch(path, opts = {}) {
@@ -5651,7 +5653,7 @@ async function authFetch(path, opts = {}) {
 }
 const formatOf = (file) => {
   const ext = file.name.split('.').pop().toLowerCase();
-  return { epub: 'epub', pdf: 'pdf', txt: 'txt' }[ext] || { 'application/epub+zip': 'epub', 'application/pdf': 'pdf', 'text/plain': 'txt' }[file.type] || null;
+  return { epub: 'epub', mobi: 'mobi', azw3: 'mobi', azw: 'mobi', pdf: 'pdf', txt: 'txt' }[ext] || { 'application/epub+zip': 'epub', 'application/x-mobipocket-ebook': 'mobi', 'application/pdf': 'pdf', 'text/plain': 'txt' }[file.type] || null;
 };
 const bookProgress = (b) => (b.position?.progress != null ? Math.round(b.position.progress * 100) : null);
 // A generated cover for books without one: the title on a colour chosen from it.
@@ -5667,7 +5669,7 @@ function coverImg(b) {
   const badge = () => (b.local ? h('span', { class: 'lib-local', title: 'On this phone only', 'aria-label': 'On this phone only' }, svg(ICONS.phone)) : null);
   const box = h('div', { class: 'lib-cover' }, bookTile(b), badge());
   if (!b.hasCover) return box;
-  const show = (url) => box.replaceChildren(h('img', { src: url, alt: '' }), badge());
+  const show = (url) => box.replaceChildren(...[h('img', { src: url, alt: '' }), badge()].filter(Boolean)); // (no badge: nothing, not "null")
   if (lib.covers.has(b.id)) show(lib.covers.get(b.id));
   else authFetch(`/api/library/${b.id}/cover`).then((r) => r.blob()).then((blob) => { const u = URL.createObjectURL(blob); lib.covers.set(b.id, u); show(u); }).catch(() => {});
   return box;
@@ -5837,9 +5839,9 @@ async function addOneBook(file, j, onProgress) {
     try { bytes = file instanceof Blob ? await file.arrayBuffer() : file.data; } catch { toast(`${file.name} couldn't be read. Try choosing it again.`); return; }
     let title = cleanBookTitle(file.name.replace(/\.[^.]+$/, '')) || file.name, author = '', cover = null;
     if (format === 'pdf') { try { const doc = await openPdfBytes(bytes); cover = await pdfPageCover(doc); doc.destroy(); } catch { /* no cover then */ } }
-    if (format === 'epub') {
+    if (format === 'epub' || format === 'mobi') {
       try {
-        const book = await openEpub(bytes);
+        const book = await openEbook(bytes);
         title = cleanBookTitle(book.title || '') || title; author = book.author || '';
         if (book.coverPath) cover = await coverOf(book);
       } catch (e) { toast(`${file.name} couldn't be opened as an EPUB book (${e.message}).`); return; }
@@ -6221,10 +6223,10 @@ function bookOptions(b, { onSaved = renderLibrary, onDeleted = renderLibrary } =
       h('p', { class: 'handle-sub' }, `${b.format.toUpperCase()} · ${(b.size / 1048576).toFixed(b.size < 10485760 ? 1 : 0)} MB${b.local ? ` · ${tr('On this phone only (over 100 MB)')}` : ''}`),
       // Other ways to open it, and its cover.
       h('div', { class: 'option-rows' },
-        b.format === 'epub' ? bibleRow : null,
+        isEbook(b) ? bibleRow : null,
         h('button', { class: 'option-row', type: 'button', onclick: () => { close(); shelfNotesPage(b); } }, svg(ICONS.notes), h('span', {}, 'Notes')),
         h('button', { class: 'option-row', type: 'button', onclick: () => { close(); shelfBookmarksPage(b); } }, svg(ICONS.bookmarks), h('span', {}, 'Bookmarks')),
-        h('button', { class: 'option-row', type: 'button', onclick: () => (b.format === 'epub' || b.format === 'pdf' ? chooseCover() : coverInput.click()) }, svg(ICONS.image), h('span', {}, 'Change cover')),
+        h('button', { class: 'option-row', type: 'button', onclick: () => (isEbook(b) || b.format === 'pdf' ? chooseCover() : coverInput.click()) }, svg(ICONS.image), h('span', {}, 'Change cover')),
         h('button', { class: 'option-row', type: 'button', onclick: () => { close(); shelfBookInfo(b); } }, svg(ICONS.info), h('span', {}, 'Book info')),
         coverInput),
       h('div', { class: 'sheet-actions' },
@@ -6244,7 +6246,7 @@ function bookOptions(b, { onSaved = renderLibrary, onDeleted = renderLibrary } =
 // The person's own Bible versions imported from this ebook: linked by its fingerprint, or — for versions imported before
 // that was recorded — recognised from the title ("HOLY BIBLE (ESV-CUV)" -> ESV and 和合本), then linked for next time.
 async function bibleVersionsOf(b) {
-  if (b.format !== 'epub') return [];
+  if (!isEbook(b)) return [];
   const own = (await loadVersions().catch(() => state.versions || [])).filter((v) => v.mine);
   let found = b.sha256 ? own.filter((v) => v.source === b.sha256) : [];
   if (!found.length && /bible|圣经|聖經|和合|新约|新約/i.test(b.title)) {
@@ -6468,7 +6470,7 @@ async function bibleInfo(id = state.version) {
   if (v.mine && v.source) {
     try {
       const books = lib.books || (await api('GET', '/api/library')).books;
-      b = books.find((x) => x.sha256 === v.source && x.format === 'epub') || null;
+      b = books.find((x) => x.sha256 === v.source && isEbook(x)) || null;
       if (b) more = epubInfo(await openShelfBook(b));
     } catch { /* offline: what's known here */ }
   }
@@ -6480,7 +6482,7 @@ async function bibleInfo(id = state.version) {
 async function shelfBookInfo(b) {
   try {
     if (b.format === 'pdf') { const doc = await openShelfPdf(b); const i = await pdfInfo(doc); doc.destroy(); return bookInfoSheet(i, b); }
-    if (b.format === 'epub') return bookInfoSheet(epubInfo(await openShelfBook(b)), b);
+    if (isEbook(b)) return bookInfoSheet(epubInfo(await openShelfBook(b)), b);
   } catch (e) { if (e instanceof OfflineError) { toast(shelfOpenError(e)); return; } }
   bookInfoSheet({ title: b.title, authors: [b.author].filter(Boolean) }, b);
 }
@@ -6528,7 +6530,7 @@ async function openShelfBook(b) {
   let book = lib.opened.get(b.id);
   if (!book) {
     const buf = await (await authFetch(`/api/library/${b.id}/file`)).arrayBuffer();
-    book = b.format === 'epub' ? await openEpub(buf) : openText(buf, b.title);
+    book = isEbook(b) ? await openEbook(buf) : openText(buf, b.title);
     lib.opened.set(b.id, book);
   }
   return book;
@@ -6608,7 +6610,7 @@ async function renderBookReader() {
       { id: 'bk-notes', label: 'Notes', icon: ICONS.notes, action: () => showBookNotes() },
       ...bookmarkItems(bookPlace,
         () => shelfBookmarksPage(b, { go: (x) => show(x.chapter, { frac: x.frac || 0 }) })),
-      b.format === 'epub' ? { id: 'bk-bible', label: 'Open as Bible', icon: ICONS.read, action: () => { saveBookPosition(true); openAsBible(b); } } : null,
+      isEbook(b) ? { id: 'bk-bible', label: 'Open as Bible', icon: ICONS.read, action: () => { saveBookPosition(true); openAsBible(b); } } : null,
       { id: 'bk-size', label: 'Text size', icon: ICONS.sliders, action: () => { setBars(true); sizePanel.hidden = false; sizeBtn.setAttribute('aria-expanded', 'true'); } },
       { id: 'bk-info', label: 'Book info', icon: ICONS.info, action: () => (book ? bookInfoSheet(epubInfo(book), b) : shelfBookInfo(b)) },
       gesturesItem('book'),
