@@ -2185,8 +2185,8 @@ function wikiSection(found, lang) {
 // The dictionary bubble's sources, in the person's order (the ✎ after the buttons edits it), and which may open by
 // themselves (up to DICT_AUTO_MAX): of those switched on, the first that has the word opens — just that one (English:
 // its definition is shown; otherwise it waits behind its button). Theology and Doctrine are one item.
-const DICT_SOURCES = ['english', 'theology', 'easton', 'isbe', 'topical', 'greek', 'hebrew', 'wiki'];
-const DICT_AUTO = ['english', 'theology', 'easton', 'isbe'];
+const DICT_SOURCES = ['english', 'theology', 'easton', 'isbe', 'greek', 'topical', 'hebrew', 'wiki']; // (the starting order)
+const DICT_AUTO = ['theology', 'easton', 'isbe'];
 const DICT_AUTO_MAX = 4;
 function dictPrefs() {
   const p = store.get('dictSources', null) || {};
