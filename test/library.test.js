@@ -291,6 +291,13 @@ test('a book sent in chat expires from the chat after a month (its card keeps it
   const book = (await json('POST', `/api/chat-files?name=kept.epub&title=Kept%20Book&cover=${cover.id}`, a.token, null, epub)).file;
   assert.equal(book.book.cover, cover.id);
   await json('POST', `/api/messages/${b.user.id}`, a.token, { body: '', file: { id: book.id } });
+  // Other files sent alongside: a photo, a voice message, a document — each deleted outright when it expires.
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(3000, 3)]);
+  const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(3000, 4)]);
+  const others = [(await json('POST', '/api/chat-files?name=photo.jpg', a.token, null, jpeg)).file,
+    (await json('POST', '/api/chat-files?name=voice.webm&duration=3', a.token, null, webm)).file,
+    (await json('POST', '/api/chat-files?name=notes.txt', a.token, null, Buffer.from('a plain document '.repeat(200)))).file];
+  for (const f of others) await json('POST', `/api/messages/${b.user.id}`, a.token, { body: '', file: { id: f.id } });
   const { book: onShelf } = await json('POST', '/api/library/from-chat', b.token, { file: book.id });
   const blobCount = () => fs.readdirSync(path.join(root, 'blobs')).filter((d) => !d.startsWith('.')).flatMap((d) => fs.readdirSync(path.join(root, 'blobs', d))).length;
   const before = blobCount();
@@ -304,10 +311,14 @@ test('a book sent in chat expires from the chat after a month (its card keeps it
   assert.equal((await fetch(`${base}/api/chat-file/${book.id}`)).status, 404);
   // …while the shelf's book, the same single copy, is still there.
   assert.equal((await fetch(`${base}/api/library/${onShelf.id}/file`, { headers: { Authorization: `Bearer ${b.token}` } })).status, 200);
-  assert.equal(blobCount(), before);
+  assert.equal(blobCount(), before - others.length); // (the other files: gone from the server)
+  for (const f of others) assert.equal((await fetch(`${base}/api/chat-file/${f.id}`)).status, 404);
+  const chatDir = path.join(root, 'chat');
+  for (const f of others) assert.equal(fs.existsSync(path.join(chatDir, f.id.slice(0, 2), f.id)), false);
+  const after = blobCount();
   // Off the shelf too: the copy goes.
   await json('DELETE', `/api/library/${onShelf.id}`, b.token);
   await srv.sweepOrphans(); await blobs.sweep();
-  assert.equal(blobCount(), before - 1);
+  assert.equal(blobCount(), after - 1);
   srv.close(); fs.rmSync(root, { recursive: true, force: true });
 });
