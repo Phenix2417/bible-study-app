@@ -2180,8 +2180,61 @@ function wikiSection(found, lang) {
         }) : null), text,
       h('div', { class: 'wiki-actions' }, more, h('a', { class: 'wiki-link', href: x.url, target: '_blank', rel: 'noopener noreferrer' }, zh ? '在维基百科阅读' : 'Read on Wikipedia'))));
 }
+// The dictionary bubble's sources, in the person's order (the ✎ after the buttons edits it), and which of them may
+// open by themselves: when a word is looked up, the first one switched on that has the word is shown. English (the
+// definition, which has no button and is always there) counts too: first and on, nothing else opens while there is
+// one. Theology brings its Doctrine with it when that is on as well.
+const DICT_SOURCES = ['english', 'theology', 'doctrine', 'easton', 'isbe', 'topical', 'greek', 'hebrew', 'wiki'];
+const DICT_AUTO = ['english', 'theology', 'doctrine', 'easton', 'isbe'];
+function dictPrefs() {
+  const p = store.get('dictPrefs', null) || {};
+  const order = (Array.isArray(p.order) ? p.order : []).filter((k) => DICT_SOURCES.includes(k));
+  for (const k of DICT_SOURCES) if (!order.includes(k)) order.push(k);
+  return { order, auto: new Set(Array.isArray(p.auto) ? p.auto.filter((k) => DICT_SOURCES.includes(k)) : DICT_AUTO) };
+}
+const dictSourceLabel = (k) => ({ english: 'English definition', theology: 'Theology', doctrine: 'Doctrine', easton: 'Easton', isbe: 'ISBE',
+  topical: LANG === 'zh' ? '主题查经' : 'Topical Bible', greek: LANG === 'zh' ? '希腊文' : 'Greek', hebrew: LANG === 'zh' ? '希伯来文' : 'Hebrew',
+  wiki: LANG === 'zh' ? '维基百科' : 'Wikipedia' })[k];
+// Edit them: press and hold a row and drag it; its switch says whether it may open by itself. onChange: after each change.
+function editDictSources(onChange) {
+  openSheet((close) => {
+    const p = dictPrefs();
+    let list;
+    const save = () => {
+      store.set('dictPrefs', { order: [...list.querySelectorAll('.manage-row')].map((r) => r.dataset.id), auto: [...p.auto] });
+      onChange?.();
+    };
+    const rowFor = (k) => {
+      const name = dictSourceLabel(k);
+      const sw = h('input', { type: 'checkbox', class: 'switch', checked: p.auto.has(k), 'aria-label': `${tr('Opens by itself')}: ${tr(name)}`,
+        onchange: () => { if (sw.checked) p.auto.add(k); else p.auto.delete(k); save(); } });
+      const row = h('div', { class: 'manage-row draggable', role: 'listitem', tabindex: 0, dataset: { id: k },
+        onkeydown: (e) => { // (the arrow keys move it too)
+          const sib = { ArrowUp: row.previousElementSibling, ArrowDown: row.nextElementSibling }[e.key];
+          if (!sib || e.target !== row) return;
+          e.preventDefault();
+          if (e.key === 'ArrowUp') sib.before(row); else sib.after(row);
+          row.focus(); save();
+        } },
+      h('span', { class: 'grip', 'aria-hidden': 'true' }, svg(ICONS.grip)),
+      h('div', { class: 'manage-info' }, h('div', { class: 'manage-name' }, tr(name)), // (a content class: translated here)
+        k === 'english' ? h('div', { class: 'manage-about' }, 'No button: shown whenever the word has one') : null),
+      sw);
+      enableHoldToDrag(row, save);
+      return row;
+    };
+    list = h('div', { class: 'mine-list', role: 'list', 'aria-label': 'Dictionary sources, in order' }, ...p.order.map(rowFor));
+    return [
+      h('div', { class: 'manage-head' }, h('h2', {}, 'Dictionary buttons'), h('button', { class: 'filled-btn', type: 'button', onclick: close }, 'Done')),
+      h('p', { class: 'hint' }, 'Press and hold one, then drag it to change the order. Switched on: the first of these the word has opens by itself.'),
+      list,
+      h('div', { class: 'sheet-actions' }, h('button', { class: 'text-btn', type: 'button', onclick: () => {
+        store.del('dictPrefs'); onChange?.(); close(); editDictSources(onChange);
+      } }, 'Reset')),
+    ];
+  }, { label: 'Dictionary buttons' });
+}
 // Easton's Bible Dictionary and the ISBE (built in on the server, public domain).
-const BD_ORDER = ['easton', 'isbe', 'zh', 'en'];
 const encyclopediaCache = new Map();
 function encyclopediaFor(source, word) {
   const key = `${source}/${word}`;
@@ -2431,15 +2484,51 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
       x.t ? h('p', { class: 'dict-zh', lang: 'zh-Hans' }, ...wordLinks(x.t, x.word)) : rows[x.word]?.length ? chineseLines(rows[x.word]) : null,
       !main ? null : x.d ? h('p', { class: 'dict-en' }, x.d) : englishLines(englishFor(x.word, x.t)),
     ];
-    const bibleSlot = h('div', { class: 'bd-slot' }), wikiSlot = h('div', { class: 'bd-slot' });
+    const bibleSlot = h('div', { class: 'bd-slot' });
     // Not in the English dictionary: still show the word (the Bible dictionary buttons attach to it).
     const noEnglish = !e || (!e.t && !e.d && !e.base && !rows[e.word]?.length);
     if (noEnglish) body.replaceChildren(h('div', { class: 'dict-head' }, h('span', { class: 'dict-word' }, w)),
       // Pronunciations are still looked up; the row is removed if no phonetic symbols are found.
       namePronRow(w),
-      h('p', { class: 'dict-muted' }, 'Not in the English dictionary.'), bibleSlot, wikiSlot);
-    else body.replaceChildren(...[...block(e, !e.base), ...(e.base ? [h('div', { class: 'dict-base' }, `Base form: ${e.base.word}`), ...block(e.base, true)] : []), bibleSlot, wikiSlot].filter(Boolean));
+      h('p', { class: 'dict-muted' }, 'Not in the English dictionary.'), bibleSlot);
+    else body.replaceChildren(...[...block(e, !e.base), ...(e.base ? [h('div', { class: 'dict-base' }, `Base form: ${e.base.word}`), ...block(e.base, true)] : []), bibleSlot].filter(Boolean));
     if (byLink || openSrc) { byLink = false; flashEl(body.querySelector('.dict-head')); }
+    // The buttons, as each source answers, go in the person's order, the ✎ (to change it) after them; the entries opened
+    // go in that order too.
+    const edit = h('button', { class: 'icon-btn bd-edit', type: 'button', 'aria-label': 'Edit the dictionary buttons', title: 'Edit the dictionary buttons',
+      onclick: () => editDictSources(arrange) }, svg(ICONS.pencil));
+    const arrange = () => {
+      const head = body.querySelector('.dict-head');
+      if (!head || !bibleSlot.isConnected) return;
+      const { order } = dictPrefs();
+      const btns = [...head.querySelectorAll('.bd-jump')].sort((a, b) => order.indexOf(a.dataset.key) - order.indexOf(b.dataset.key));
+      if (btns.length) head.append(...btns, edit);
+      place();
+    };
+    const addButtons = (...btns) => { body.querySelector('.dict-head')?.append(...btns); arrange(); };
+    const placeSection = (section, key) => {
+      section.dataset.key = key;
+      const { order } = dictPrefs();
+      const later = [...bibleSlot.children].find((x) => order.indexOf(x.dataset.key) > order.indexOf(key));
+      return bibleSlot.insertBefore(section, later || null);
+    };
+    // Each source says (once it knows) which button it has for the word, if any; then the first switched on that has
+    // one opens by itself (English: the definition being there is enough).
+    const settle = {};
+    const ready = Object.fromEntries(DICT_SOURCES.map((k) => [k, new Promise((r) => { settle[k] = r; })]));
+    settle.english(noEnglish ? null : true);
+    if (!openSrc) (async () => {
+      const { order, auto } = dictPrefs();
+      for (const k of order) {
+        if (!auto.has(k)) continue;
+        const b = await ready[k];
+        if (!bibleSlot.isConnected) return;
+        if (!b) continue;
+        if (k === 'theology' && auto.has('doctrine')) (await ready.doctrine)?.click(); // (Theology last: it's scrolled to)
+        if (b !== true) b.click();
+        return;
+      }
+    })();
     // A word English took straight from a language of the Bible's world: say which, under the pronunciations.
     const tokenText = (all.find((t) => dictKey(t) === w) || w).replace(/[’']s$/, '').replace(/^[^A-Za-z]+|[^A-Za-z'-]+$/g, '');
     originFor(tokenText, w).then((o) => {
@@ -2460,18 +2549,18 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     if (!hasAny(info) && e?.base) { bdWord = e.base.word; info = await bibleTopicsFor(bdWord); }
     const { topics } = info;
     if (!bibleSlot.isConnected) return; // another word was tapped meanwhile
+    if (!hasAny(info)) ['easton', 'isbe', 'topical'].forEach((k) => settle[k](null));
     // Wikipedia, after the Bible dictionaries: for words with Bible topics, and for names.
     const token = all.find((t) => dictKey(t) === w) || w;
     const isName = /^[A-Z]/.test(token.replace(/^[^A-Za-z]+/, ''));
     if (hasAny(info) || isName) {
       const wikiBoxes = {};
-      // 维基百科 (Chinese) and Wikipedia (English): one lookup, Chinese shown above English whichever was opened first.
+      // 维基百科 (Chinese) and Wikipedia (English): one lookup.
       const wikiToggle = (lang) => () => {
         let section = wikiBoxes[lang];
         if (!section) {
-          if (!wikiSlot.isConnected) return;
-          section = wikiBoxes[lang] = wikiSection(found, lang);
-          if (lang === 'zh') wikiSlot.prepend(section); else wikiSlot.append(section);
+          if (!bibleSlot.isConnected) return;
+          section = wikiBoxes[lang] = placeSection(wikiSection(article, lang), 'wiki');
         }
         place();
         const box = body.closest('.dict');
@@ -2479,63 +2568,58 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
         section.classList.remove('flash'); void section.offsetWidth; section.classList.add('flash');
       };
       // The buttons appear only once the article is known to exist (in that language); the lookup is kept.
-      let found = null;
+      let article = null;
       wikiFor(hasAny(info) ? bdWord : w).then((r) => {
-        found = r;
-        if (!wikiSlot.isConnected) return;
-        body.querySelector('.dict-head')?.append(...[
+        const found = article = r;
+        if (!bibleSlot.isConnected) return;
+        const btns = [
           // The wiki in the interface language; if Wikipedia has no article in it, the one it has.
-          found.zh && (LANG === 'zh' || !found.en) ? h('button', { class: 'bd-jump bd-wiki src-wiki', type: 'button', lang: 'zh-Hans', 'aria-label': 'Show the Chinese Wikipedia article', onclick: wikiToggle('zh') }, '维基百科') : null,
-          found.en && (LANG !== 'zh' || !found.zh) ? h('button', { class: 'bd-jump bd-wiki src-wiki', type: 'button', lang: 'en', 'aria-label': 'Show the English Wikipedia article', onclick: wikiToggle('en') }, 'Wikipedia') : null,
-        ].filter(Boolean));
-        place();
-      }).catch(() => { /* no article, or Wikipedia unreachable: no buttons */ });
-    }
+          found.zh && (LANG === 'zh' || !found.en) ? h('button', { class: 'bd-jump bd-wiki src-wiki', type: 'button', lang: 'zh-Hans', dataset: { key: 'wiki' }, 'aria-label': 'Show the Chinese Wikipedia article', onclick: wikiToggle('zh') }, '维基百科') : null,
+          found.en && (LANG !== 'zh' || !found.zh) ? h('button', { class: 'bd-jump bd-wiki src-wiki', type: 'button', lang: 'en', dataset: { key: 'wiki' }, 'aria-label': 'Show the English Wikipedia article', onclick: wikiToggle('en') }, 'Wikipedia') : null,
+        ].filter(Boolean);
+        addButtons(...btns);
+        settle.wiki(btns[0] || null);
+      }).catch(() => settle.wiki(null)); // (no article, or Wikipedia unreachable: no buttons)
+    } else settle.wiki(null);
     // Theology (its names in the Bible's languages and others, related names, origin, definition) and, for a doctrine,
     // Doctrine (what it teaches, how it was defined, the main views): buttons like the others, for the terms this app knows.
-    // (No English definition: Theology, followed by its Doctrine, opens by itself when the word has one; Easton, else the
-    // ISBE, below otherwise.)
-    const theologyHere = theologyFor(w).catch(() => null);
-    theologyHere.then((t) => {
-      if (!t || !bibleSlot.isConnected) return;
-      const head = body.querySelector('.dict-head');
+    theologyFor(w).catch(() => null).then((t) => {
+      if (!t || !bibleSlot.isConnected) { settle.theology(null); settle.doctrine(null); return; }
       const sec = (kind) => {
         let section = null;
         return () => {
-          section ||= bibleSlot.insertBefore(kind === 'doctrine' ? doctrineSection(t) : theologySection(t), bibleSlot.firstChild);
+          section ||= placeSection(kind === 'doctrine' ? doctrineSection(t) : theologySection(t), kind);
           place();
           const box = body.closest('.dict');
           if (box) box.scrollBy({ top: section.getBoundingClientRect().top - box.getBoundingClientRect().top - 6, behavior: 'smooth' });
           flashEl(section);
         };
       };
-      const btns = [h('button', { class: 'bd-jump src-theology', type: 'button', 'aria-label': `Theology: ${t.title.en}`, onclick: sec('theology') }, 'Theology'),
-        t.doctrine ? h('button', { class: 'bd-jump src-doctrine', type: 'button', 'aria-label': `Doctrine: ${t.title.en}`, onclick: sec('doctrine') }, 'Doctrine') : null].filter(Boolean);
-      const first = head?.querySelector('.bd-jump');
-      if (first) first.before(...btns); else head?.append(...btns);
-      // (Doctrine, when there is one, opens with it, below Theology: sections go in on top, so it goes in first.)
-      if (noEnglish && !openSrc) [...btns].reverse().forEach((b) => b.click());
-      place();
+      const btns = [h('button', { class: 'bd-jump src-theology', type: 'button', dataset: { key: 'theology' }, 'aria-label': `Theology: ${t.title.en}`, onclick: sec('theology') }, 'Theology'),
+        t.doctrine ? h('button', { class: 'bd-jump src-doctrine', type: 'button', dataset: { key: 'doctrine' }, 'aria-label': `Doctrine: ${t.title.en}`, onclick: sec('doctrine') }, 'Doctrine') : null].filter(Boolean);
+      addButtons(...btns);
+      settle.theology(btns[0]); settle.doctrine(btns[1] || null);
     });
     // The Greek or Hebrew behind the word (Strong's words the KJV renders with it: Hebrew when the Old Testament is being
     // read, Greek for the New; both elsewhere), as a button like the others — only if there are any.
+    const noOriginal = () => { settle.greek(null); settle.hebrew(null); };
     originalWordsFor(w).then((langs) => {
-      if (!langs.length || !bibleSlot.isConnected) return;
-      const head = body.querySelector('.dict-head'), wikiBtn = head?.querySelector('.bd-wiki');
+      if (!langs.length || !bibleSlot.isConnected) return noOriginal();
       for (const { which, words } of langs) {
-        const label = which === 'H' ? (LANG === 'zh' ? '希伯来文' : 'Hebrew') : (LANG === 'zh' ? '希腊文' : 'Greek');
+        const key = which === 'H' ? 'hebrew' : 'greek', label = dictSourceLabel(key);
         let section = null;
-        const b = h('button', { class: 'bd-jump src-strongs', type: 'button', 'aria-label': `${label}: Strong's`, onclick: () => {
-          section ||= bibleSlot.appendChild(strongsSection(words, label));
+        const b = h('button', { class: 'bd-jump src-strongs', type: 'button', dataset: { key }, 'aria-label': `${label}: Strong's`, onclick: () => {
+          section ||= placeSection(strongsSection(words, label), key);
           place();
           const box = body.closest('.dict');
           if (box) box.scrollBy({ top: section.getBoundingClientRect().top - box.getBoundingClientRect().top - 6, behavior: 'smooth' });
           flashEl(section);
         } }, label);
-        if (wikiBtn) wikiBtn.before(b); else head?.append(b);
+        addButtons(b);
+        settle[key](b);
       }
-      place();
-    }).catch(() => { /* offline: no buttons */ });
+      noOriginal();
+    }).catch(noOriginal); // (offline: no buttons)
     if (!hasAny(info)) { place(); return; }
     const sections = {};
     // Show (fetching the first time) and scroll to the entry; tapping again just scrolls back to it.
@@ -2556,10 +2640,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
         }
         btn.classList.remove('loading');
         if (!bibleSlot.isConnected) return;
-        // In the buttons' order (Easton, ISBE, Chinese, English), whichever was opened first.
-        section.dataset.src = lang;
-        const later = [...bibleSlot.children].find((x) => BD_ORDER.indexOf(x.dataset.src) > BD_ORDER.indexOf(lang));
-        bibleSlot.insertBefore(section, later || null);
+        placeSection(section, lang === 'zh' || lang === 'en' ? 'topical' : lang);
       }
       section.hidden = false;
       place();
@@ -2567,24 +2648,19 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
       if (box) box.scrollBy({ top: section.getBoundingClientRect().top - box.getBoundingClientRect().top - 6, behavior: 'smooth' });
       section.classList.remove('flash'); void section.offsetWidth; section.classList.add('flash');
     };
-    const btn = (lang, label, aria) => h('button', { class: `bd-jump src-${lang === 'zh' || lang === 'en' ? 'bd' : lang}`, type: 'button', lang: lang === 'zh' ? 'zh-Hans' : 'en', dataset: { src: lang }, 'aria-label': aria, onclick: toggle(lang) }, label);
+    const btn = (lang, label, aria) => h('button', { class: `bd-jump src-${lang === 'zh' || lang === 'en' ? 'bd' : lang}`, type: 'button', lang: lang === 'zh' ? 'zh-Hans' : 'en', dataset: { src: lang, key: lang === 'zh' || lang === 'en' ? 'topical' : lang }, 'aria-label': aria, onclick: toggle(lang) }, label);
     const buttons = [
       // A source in both languages (主题查经 / Topical Bible) shows only the interface language's version;
-      // one in a single language (Easton, ISBE: English) shows whatever it has. Easton and the ISBE come first.
+      // one in a single language (Easton, ISBE: English) shows whatever it has.
       info.easton ? btn('easton', 'Easton', "Show the Easton's Bible Dictionary entry") : null,
       info.isbe ? btn('isbe', 'ISBE', 'Show the International Standard Bible Encyclopedia entry') : null,
       topics.length && LANG === 'zh' ? btn('zh', '主题查经', 'Show the Chinese topical Bible entry') : null,
       topics.length && LANG !== 'zh' ? btn('en', 'Topical Bible', 'Show the English topical Bible entry') : null,
     ].filter(Boolean);
-    const head = body.querySelector('.dict-head'), wikiBtn = head?.querySelector('.bd-wiki');
-    if (wikiBtn) wikiBtn.before(...buttons); else head?.append(...buttons);
-    // No English dictionary entry: show the first Bible dictionary entry straight away.
-    const wanted = openSrc && buttons.find((b) => b.dataset.src === openSrc);
-    if (wanted) wanted.click();
-    else if (noEnglish) theologyHere.then((t) => { // (with no Theology entry: Easton, else the ISBE)
-      if (!t && bibleSlot.isConnected) (buttons.find((b) => b.dataset.src === 'easton') || buttons.find((b) => b.dataset.src === 'isbe'))?.click();
-    });
-    place();
+    addButtons(...buttons);
+    for (const k of ['easton', 'isbe', 'topical']) settle[k](buttons.find((b) => b.dataset.key === k) || null);
+    // (From a "See ABRAHAM" link: that source's entry.)
+    buttons.find((b) => openSrc && b.dataset.src === openSrc)?.click();
   };
   const dictBox = h('div', { class: 'dict' }, trans, body,
     h('p', { class: 'dict-credit' }, multi ? 'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA) · Recordings: Wikimedia Commons · Theology & doctrine: this app' : 'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA) · Recordings: Wikimedia Commons · Theology & doctrine: this app'));
@@ -3020,7 +3096,7 @@ function enableHoldToDrag(row, onDrop) {
   let timer = null, drag = null;
   const cancel = () => { clearTimeout(timer); timer = null; };
   row.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest('button')) return;
+    if (e.button !== 0 || e.target.closest('button, input')) return;
     const start = { x: e.clientX, y: e.clientY, id: e.pointerId };
     cancel();
     timer = setTimeout(() => {

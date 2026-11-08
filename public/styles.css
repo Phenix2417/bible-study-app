@@ -421,6 +421,8 @@ font: 600 12px var(--font-ui, Roboto, system-ui, sans-serif); cursor: pointer; }
 .bd-slot > .bd:first-child:not([hidden]) ~ .bd { margin-top: 14px; }
 
 .bd-jump.loading { opacity: .6; cursor: progress; }
+.bd-edit { width: 28px; height: 28px; border-radius: 14px; padding: 0; display: inline-grid; place-items: center; background: none; color: var(--muted); cursor: pointer; }
+.bd-edit svg { width: 16px; height: 16px; }
 .bd-jump.loading::after { content: " …"; }
 
 /* Back-to-top button for the bubble's scrolling panel */
