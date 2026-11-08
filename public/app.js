@@ -2180,19 +2180,19 @@ function wikiSection(found, lang) {
         }) : null), text,
       h('div', { class: 'wiki-actions' }, more, h('a', { class: 'wiki-link', href: x.url, target: '_blank', rel: 'noopener noreferrer' }, zh ? '在维基百科阅读' : 'Read on Wikipedia'))));
 }
-// The dictionary bubble's sources, in the person's order (the ✎ after the buttons edits it), and which of them may
-// open by themselves: when a word is looked up, the first one switched on that has the word is shown. English (the
-// definition, which has no button and is always there) counts too: first and on, nothing else opens while there is
-// one. Or the first two, if the person chose two. Theology brings its Doctrine with it when that is on as well.
-const DICT_SOURCES = ['english', 'theology', 'doctrine', 'easton', 'isbe', 'topical', 'greek', 'hebrew', 'wiki'];
-const DICT_AUTO = ['english', 'theology', 'doctrine', 'easton', 'isbe'];
+// The dictionary bubble's sources, in the person's order (the ✎ after the buttons edits it), and which of them open by
+// themselves: every one switched on that has the word (English: its definition — off, it waits behind its button).
+// If none of those has it, the first in the order that does opens. Theology and Doctrine are one item.
+const DICT_SOURCES = ['english', 'theology', 'easton', 'isbe', 'topical', 'greek', 'hebrew', 'wiki'];
+const DICT_AUTO = ['english'];
 function dictPrefs() {
-  const p = store.get('dictPrefs', null) || {};
-  const order = (Array.isArray(p.order) ? p.order : []).filter((k) => DICT_SOURCES.includes(k));
+  const p = store.get('dictSources', null) || {};
+  const known = (list) => list.filter((k, i) => DICT_SOURCES.includes(k) && list.indexOf(k) === i);
+  const order = known(Array.isArray(p.order) ? p.order : []);
   for (const k of DICT_SOURCES) if (!order.includes(k)) order.push(k);
-  return { order, auto: new Set(Array.isArray(p.auto) ? p.auto.filter((k) => DICT_SOURCES.includes(k)) : DICT_AUTO), max: p.max === 2 ? 2 : 1 };
+  return { order, auto: new Set(Array.isArray(p.auto) ? known(p.auto) : DICT_AUTO) };
 }
-const dictSourceLabel = (k) => ({ english: 'English definition', theology: 'Theology', doctrine: 'Doctrine', easton: 'Easton', isbe: 'ISBE',
+const dictSourceLabel = (k) => ({ english: 'English definition', theology: 'Theology & Doctrine', easton: 'Easton', isbe: 'ISBE',
   topical: LANG === 'zh' ? '主题查经' : 'Topical Bible', greek: LANG === 'zh' ? '希腊文' : 'Greek', hebrew: LANG === 'zh' ? '希伯来文' : 'Hebrew',
   wiki: LANG === 'zh' ? '维基百科' : 'Wikipedia' })[k];
 // Edit them: press and hold a row and drag it; its switch says whether it may open by itself. onChange: after each change.
@@ -2201,7 +2201,7 @@ function editDictSources(onChange) {
     const p = dictPrefs();
     let list;
     const save = () => {
-      store.set('dictPrefs', { order: [...list.querySelectorAll('.manage-row')].map((r) => r.dataset.id), auto: [...p.auto], max: p.max });
+      store.set('dictSources', { order: [...list.querySelectorAll('.manage-row')].map((r) => r.dataset.id), auto: [...p.auto] });
       onChange?.();
     };
     const rowFor = (k) => {
@@ -2217,26 +2217,18 @@ function editDictSources(onChange) {
           row.focus(); save();
         } },
       h('span', { class: 'grip', 'aria-hidden': 'true' }, svg(ICONS.grip)),
-      h('div', { class: 'manage-info' }, h('div', { class: 'manage-name' }, tr(name)), // (a content class: translated here)
-        k === 'english' ? h('div', { class: 'manage-about' }, 'No button: shown whenever the word has one') : null),
+      h('div', { class: 'manage-info' }, h('div', { class: 'manage-name' }, tr(name))), // (a content class: translated here)
       sw);
       enableHoldToDrag(row, save);
       return row;
     };
     list = h('div', { class: 'mine-list', role: 'list', 'aria-label': 'Dictionary sources, in order' }, ...p.order.map(rowFor));
-    // How many may open by themselves: the first one, or the first two.
-    const seg = h('div', { class: 'segmented', role: 'group', 'aria-label': 'Open by themselves at once' }, ...[1, 2].map((n) =>
-      h('button', { type: 'button', 'aria-pressed': String(p.max === n), onclick: () => {
-        p.max = n; seg.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(i + 1 === n))); save();
-      } }, n === 1 ? 'One' : 'Two')));
     return [
       h('div', { class: 'manage-head' }, h('h2', {}, 'Dictionary buttons'), h('button', { class: 'filled-btn', type: 'button', onclick: close }, 'Done')),
-      h('p', { class: 'hint' }, 'Press and hold one, then drag it to change the order. Switched on: the first of these the word has opens by itself (or the first two).'),
-      h('div', { class: 'section-label' }, 'Open by themselves at once'),
-      seg,
+      h('p', { class: 'hint' }, 'Press and hold one, then drag it to change the order. Switched on: it opens by itself when the word has it.'),
       list,
       h('div', { class: 'sheet-actions' }, h('button', { class: 'text-btn', type: 'button', onclick: () => {
-        store.del('dictPrefs'); onChange?.(); close(); editDictSources(onChange);
+        store.del('dictSources'); onChange?.(); close(); editDictSources(onChange);
       } }, 'Reset')),
     ];
   }, { label: 'Dictionary buttons' });
@@ -2489,8 +2481,9 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
       // British and American phonetics; tapping either plays that recording.
       h('div', { class: 'dict-prons' }, pronButton(x.word, 'uk', x.p), pronButton(x.word, 'us', x.p)),
       x.t ? h('p', { class: 'dict-zh', lang: 'zh-Hans' }, ...wordLinks(x.t, x.word)) : rows[x.word]?.length ? chineseLines(rows[x.word]) : null,
-      !main ? null : x.d ? h('p', { class: 'dict-en' }, x.d) : englishLines(englishFor(x.word, x.t)),
+      !main ? null : (enEl = x.d ? h('p', { class: 'dict-en' }, x.d) : englishLines(enRes = englishFor(x.word, x.t))),
     ];
+    let enEl = null, enRes = null;
     const bibleSlot = h('div', { class: 'bd-slot' });
     // Not in the English dictionary: still show the word (the Bible dictionary buttons attach to it).
     const noEnglish = !e || (!e.t && !e.d && !e.base && !rows[e.word]?.length);
@@ -2514,32 +2507,52 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     };
     const addButtons = (...btns) => { body.querySelector('.dict-head')?.append(...btns); arrange(); };
     arrange(); // (the ✎ straight after the word until there are buttons)
-    const placeSection = (section, key) => {
+    // (Doctrine: after Theology, in the same place in the order.)
+    const placeSection = (section, key, after = false) => {
       section.dataset.key = key;
+      if (after) section.dataset.after = '';
       const { order } = dictPrefs();
-      const later = [...bibleSlot.children].find((x) => order.indexOf(x.dataset.key) > order.indexOf(key));
+      const rank = (x) => order.indexOf(x.dataset.key) + (x.dataset.after != null ? 0.5 : 0);
+      const later = [...bibleSlot.children].find((x) => rank(x) > rank(section));
       return bibleSlot.insertBefore(section, later || null);
     };
-    // Each source says (once it knows) which button it has for the word, if any; then the first switched on that has
-    // one opens by itself (English: the definition being there is enough).
+    // Opening an entry: shown, lit up, and scrolled to — not scrolled when it opens by itself.
+    let quiet = false;
+    const reveal = (section, still = quiet) => {
+      place();
+      const box = body.closest('.dict');
+      if (!still) if (box) box.scrollBy({ top: section.getBoundingClientRect().top - box.getBoundingClientRect().top - 6, behavior: 'smooth' });
+      flashEl(section);
+    };
+    // Each source says (once it knows) which buttons it has for the word, if any; then those switched on open by
+    // themselves — or, if none of them has the word, the first in the order that has it.
     const settle = {};
-    const ready = Object.fromEntries(DICT_SOURCES.map((k) => [k, new Promise((r) => { settle[k] = r; })]));
-    settle.english(noEnglish ? null : true);
+    const ready = Object.fromEntries(DICT_SOURCES.map((k) => [k, new Promise((r) => { settle[k] = (b) => r(b?.length ? b : null); })]));
+    // English: its definition, behind a button like the others (shown straight away if it's switched on).
+    const auto = dictPrefs().auto;
+    if (enEl) {
+      enEl.hidden = !auto.has('english');
+      const enBtn = h('button', { class: 'bd-jump src-english', type: 'button', dataset: { key: 'english' }, 'aria-label': 'Show the English definition',
+        onclick: () => { enEl.hidden = false; reveal(enEl); } }, 'English');
+      (enRes ? enRes.catch(() => null).then(() => enEl.isConnected) : Promise.resolve(true)).then((has) => {
+        if (has && bibleSlot.isConnected) addButtons(enBtn);
+        settle.english(has ? [enBtn] : null);
+      });
+    } else settle.english(null);
+    const openQuietly = (btns) => { quiet = true; try { btns.forEach((b) => b.click()); } finally { quiet = false; } };
     if (!openSrc) (async () => {
-      const { order, auto, max } = dictPrefs();
-      const open = [];
+      const { order } = dictPrefs();
+      const opened = await Promise.all([...auto].map(async (k) => {
+        const b = await ready[k];
+        if (b && bibleSlot.isConnected && !(k === 'english' && !enEl.hidden)) openQuietly(b);
+        return !!b;
+      }));
+      if (opened.includes(true)) return;
       for (const k of order) {
-        if (!auto.has(k) || open.includes(k)) continue;
         const b = await ready[k];
         if (!bibleSlot.isConnected) return;
-        if (!b) continue;
-        open.push(k);
-        // (Doctrine comes with Theology, without counting.)
-        if (k === 'theology' && auto.has('doctrine') && !open.includes('doctrine') && await ready.doctrine) open.push('doctrine');
-        if (open.filter((x) => x !== 'doctrine' || !open.includes('theology')).length >= max) break;
+        if (b) { openQuietly(b); return; }
       }
-      // (The first last: it's the one scrolled to.)
-      for (const k of open.reverse()) { const b = await ready[k]; if (b !== true) b.click(); }
     })();
     // A word English took straight from a language of the Bible's world: say which, under the pronunciations.
     const tokenText = (all.find((t) => dictKey(t) === w) || w).replace(/[’']s$/, '').replace(/^[^A-Za-z]+|[^A-Za-z'-]+$/g, '');
@@ -2574,10 +2587,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
           if (!bibleSlot.isConnected) return;
           section = wikiBoxes[lang] = placeSection(wikiSection(article, lang), 'wiki');
         }
-        place();
-        const box = body.closest('.dict');
-        if (box) box.scrollBy({ top: section.getBoundingClientRect().top - box.getBoundingClientRect().top - 6, behavior: 'smooth' });
-        section.classList.remove('flash'); void section.offsetWidth; section.classList.add('flash');
+        reveal(section);
       };
       // The buttons appear only once the article is known to exist (in that language); the lookup is kept.
       let article = null;
@@ -2590,27 +2600,24 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
           found.en && (LANG !== 'zh' || !found.zh) ? h('button', { class: 'bd-jump bd-wiki src-wiki', type: 'button', lang: 'en', dataset: { key: 'wiki' }, 'aria-label': 'Show the English Wikipedia article', onclick: wikiToggle('en') }, 'Wikipedia') : null,
         ].filter(Boolean);
         addButtons(...btns);
-        settle.wiki(btns[0] || null);
+        settle.wiki(btns);
       }).catch(() => settle.wiki(null)); // (no article, or Wikipedia unreachable: no buttons)
     } else settle.wiki(null);
     // Theology (its names in the Bible's languages and others, related names, origin, definition) and, for a doctrine,
     // Doctrine (what it teaches, how it was defined, the main views): buttons like the others, for the terms this app knows.
     theologyFor(w).catch(() => null).then((t) => {
-      if (!t || !bibleSlot.isConnected) { settle.theology(null); settle.doctrine(null); return; }
+      if (!t || !bibleSlot.isConnected) return settle.theology(null);
       const sec = (kind) => {
         let section = null;
         return () => {
-          section ||= placeSection(kind === 'doctrine' ? doctrineSection(t) : theologySection(t), kind);
-          place();
-          const box = body.closest('.dict');
-          if (box) box.scrollBy({ top: section.getBoundingClientRect().top - box.getBoundingClientRect().top - 6, behavior: 'smooth' });
-          flashEl(section);
+          section ||= placeSection(kind === 'doctrine' ? doctrineSection(t) : theologySection(t), 'theology', kind === 'doctrine');
+          reveal(section);
         };
       };
       const btns = [h('button', { class: 'bd-jump src-theology', type: 'button', dataset: { key: 'theology' }, 'aria-label': `Theology: ${t.title.en}`, onclick: sec('theology') }, 'Theology'),
-        t.doctrine ? h('button', { class: 'bd-jump src-doctrine', type: 'button', dataset: { key: 'doctrine' }, 'aria-label': `Doctrine: ${t.title.en}`, onclick: sec('doctrine') }, 'Doctrine') : null].filter(Boolean);
+        t.doctrine ? h('button', { class: 'bd-jump src-doctrine', type: 'button', dataset: { key: 'theology' }, 'aria-label': `Doctrine: ${t.title.en}`, onclick: sec('doctrine') }, 'Doctrine') : null].filter(Boolean);
       addButtons(...btns);
-      settle.theology(btns[0]); settle.doctrine(btns[1] || null);
+      settle.theology(btns);
     });
     // The Greek or Hebrew behind the word (Strong's words the KJV renders with it: Hebrew when the Old Testament is being
     // read, Greek for the New; both elsewhere), as a button like the others — only if there are any.
@@ -2622,13 +2629,10 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
         let section = null;
         const b = h('button', { class: 'bd-jump src-strongs', type: 'button', dataset: { key }, 'aria-label': `${label}: Strong's`, onclick: () => {
           section ||= placeSection(strongsSection(words, label), key);
-          place();
-          const box = body.closest('.dict');
-          if (box) box.scrollBy({ top: section.getBoundingClientRect().top - box.getBoundingClientRect().top - 6, behavior: 'smooth' });
-          flashEl(section);
+          reveal(section);
         } }, label);
         addButtons(b);
-        settle[key](b);
+        settle[key]([b]);
       }
       noOriginal();
     }).catch(noOriginal); // (offline: no buttons)
@@ -2636,7 +2640,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     const sections = {};
     // Show (fetching the first time) and scroll to the entry; tapping again just scrolls back to it.
     const toggle = (lang) => async (ev) => {
-      const btn = ev.currentTarget;
+      const btn = ev.currentTarget, still = quiet;
       let section = sections[lang];
       if (!section) {
         if (btn.classList.contains('loading')) return;
@@ -2655,10 +2659,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
         placeSection(section, lang === 'zh' || lang === 'en' ? 'topical' : lang);
       }
       section.hidden = false;
-      place();
-      const box = body.closest('.dict');
-      if (box) box.scrollBy({ top: section.getBoundingClientRect().top - box.getBoundingClientRect().top - 6, behavior: 'smooth' });
-      section.classList.remove('flash'); void section.offsetWidth; section.classList.add('flash');
+      reveal(section, still);
     };
     const btn = (lang, label, aria) => h('button', { class: `bd-jump src-${lang === 'zh' || lang === 'en' ? 'bd' : lang}`, type: 'button', lang: lang === 'zh' ? 'zh-Hans' : 'en', dataset: { src: lang, key: lang === 'zh' || lang === 'en' ? 'topical' : lang }, 'aria-label': aria, onclick: toggle(lang) }, label);
     const buttons = [
@@ -2670,7 +2671,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
       topics.length && LANG !== 'zh' ? btn('en', 'Topical Bible', 'Show the English topical Bible entry') : null,
     ].filter(Boolean);
     addButtons(...buttons);
-    for (const k of ['easton', 'isbe', 'topical']) settle[k](buttons.find((b) => b.dataset.key === k) || null);
+    for (const k of ['easton', 'isbe', 'topical']) settle[k](buttons.filter((b) => b.dataset.key === k));
     // (From a "See ABRAHAM" link: that source's entry.)
     buttons.find((b) => openSrc && b.dataset.src === openSrc)?.click();
   };
