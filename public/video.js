@@ -36,6 +36,17 @@ export const CARD_SITES = {
   'fotki.com': 'Fotki', 'webshots.com': 'Webshots', 'dotphoto.com': 'dotPhoto', 'adoramapix.com': 'Adorama Pix', 'ritzpix.com': 'RitzPix',
   'phanfare.com': 'Phanfare', 'mypicturetown.com': 'my Picturetown', 'kodakgallery.com': 'Kodak Gallery', 'icloud.com': 'iCloud', 'me.com': 'MobileMe',
   'propertypreviews.com': 'PropertyPreviews', 'whrrl.com': 'Whrrl',
+  // entertainment: streaming, short dramas, music, games, live, tickets
+  'netflix.com': 'Netflix', 'max.com': 'Max', 'hbomax.com': 'HBO Max', 'primevideo.com': 'Prime Video', 'disneyplus.com': 'Disney+', 'paramountplus.com': 'Paramount+',
+  'peacocktv.com': 'Peacock', 'hulu.com': 'Hulu', 'tubitv.com': 'Tubi', 'pluto.tv': 'Pluto TV', 'crunchyroll.com': 'Crunchyroll', 'plex.tv': 'Plex',
+  'youtubekids.com': 'YouTube Kids', 'tv.youtube.com': 'YouTube TV', 'imdb.com': 'IMDb', 'letterboxd.com': 'Letterboxd', 'boxd.it': 'Letterboxd',
+  'reelshort.com': 'ReelShort', 'dramaboxdb.com': 'DramaBox', 'dramabox.com': 'DramaBox', 'shortmax.com': 'ShortMax', 'netshort.com': 'NetShort',
+  'dramawave.com': 'DramaWave', 'goodshort.com': 'GoodShort', 'scoopz.com': 'Scoopz',
+  'music.apple.com': 'Apple Music', 'music.amazon.com': 'Amazon Music', 'music.youtube.com': 'YouTube Music', 'shazam.com': 'Shazam', 'pandora.com': 'Pandora',
+  'siriusxm.com': 'SiriusXM', 'bandlab.com': 'BandLab', 'starmakerstudios.com': 'StarMaker',
+  'twitch.tv': 'Twitch', 'kick.com': 'Kick', 'bigo.tv': 'BIGO LIVE', 'patreon.com': 'Patreon',
+  'playstation.com': 'PlayStation', 'xbox.com': 'Xbox', 'steampowered.com': 'Steam', 'steamcommunity.com': 'Steam', 'lego.com': 'LEGO',
+  'ticketmaster.com': 'Ticketmaster', 'axs.com': 'AXS', 'feverup.com': 'Fever', 'seatgeek.com': 'SeatGeek', 'tickpick.com': 'TickPick', 'amctheatres.com': 'AMC Theatres',
 };
 // The site a host belongs to (www.amazon.com, smile.amazon.com → amazon.com; item.taobao.com → taobao.com).
 export function siteOf(hostname) {
@@ -179,6 +190,19 @@ function match(raw) {
     return code && /^[\w-]{4,20}$/.test(code) ? { kind: 'short', id: code, url: `https://b23.tv/${code}` } : null;
   }
 
+  // Twitch: a channel (live), a past broadcast, a clip. Apple Music: an album, playlist, song, station. Kick: a channel.
+  if (host === 'twitch.tv' || host === 'clips.twitch.tv') {
+    if (host === 'clips.twitch.tv' && (m = path.match(/^\/([\w-]{4,100})\/?$/))) return { kind: 'twitch', clip: m[1], id: `clip:${m[1]}` };
+    if ((m = path.match(/^\/[\w]{2,25}\/clip\/([\w-]{4,100})/))) return { kind: 'twitch', clip: m[1], id: `clip:${m[1]}` };
+    if ((m = path.match(/^\/videos\/(\d{5,15})/))) return { kind: 'twitch', video: m[1], id: `video:${m[1]}` };
+    if ((m = path.match(/^\/(\w{2,25})\/?$/)) && !/^(directory|downloads|jobs|p|settings|search|subscriptions|wallet|inventory|drops|friends|prime|turbo|login|signup|videos)$/i.test(m[1])) return { kind: 'twitch', channel: m[1].toLowerCase(), id: `channel:${m[1].toLowerCase()}` };
+  }
+  if (u.hostname.toLowerCase() === 'music.apple.com' && (m = path.match(/^\/([a-z]{2})\/(album|playlist|song|station|music-video)\/[^?#]+/))) {
+    const song = m[2] === 'song' || (m[2] === 'album' && /^\d+$/.test(q.get('i') || ''));
+    return { kind: 'applemusic', id: m[0] + (q.get('i') ? `?i=${q.get('i')}` : ''), song, video: m[2] === 'music-video' };
+  }
+  if (host === 'kick.com' && (m = path.match(/^\/([\w-]{3,25})\/?$/)) && !/^(categories|following|browse|search|terms-of-service|privacy-policy|community-guidelines)$/i.test(m[1])) return { kind: 'kick', id: m[1].toLowerCase() };
+
   // Music and video sites with their own players: Spotify (a track, album, playlist, podcast episode or show, artist),
   // SoundCloud (a track or set), Dailymotion, Mixcloud (a show).
   if (host === 'open.spotify.com' && (m = path.match(/^\/(?:intl-[\w-]+\/)?(track|album|playlist|episode|show|artist)\/([A-Za-z0-9]{22})/))) return { kind: 'spotify', type: m[1], id: m[2] };
@@ -205,6 +229,12 @@ export function embedUrl(v) {
   if (v.kind === 'instagram') return `https://www.instagram.com/${v.type}/${v.id}/embed/captioned/`;
   if (v.kind === 'tiktok') return `https://www.tiktok.com/player/v1/${v.id}?autoplay=0&rel=0`;
   if (v.kind === 'douyin') return `https://open.douyin.com/player/video?vid=${v.id}&autoplay=0`;
+  // (Twitch's player asks for the address of the page it's shown on.)
+  const parent = globalThis.location?.hostname || 'localhost';
+  if (v.kind === 'twitch') return v.clip ? `https://clips.twitch.tv/embed?clip=${v.clip}&parent=${parent}&autoplay=false`
+    : `https://player.twitch.tv/?${v.video ? `video=${v.video}` : `channel=${v.channel}`}&parent=${parent}&autoplay=false`;
+  if (v.kind === 'applemusic') return `https://embed.music.apple.com${v.id}`;
+  if (v.kind === 'kick') return `https://player.kick.com/${v.id}?autoplay=false`;
   if (v.kind === 'spotify') return `https://open.spotify.com/embed/${v.type}/${v.id}`;
   if (v.kind === 'soundcloud') return `https://w.soundcloud.com/player/?url=${encodeURIComponent(v.url)}&visual=false&show_comments=false&auto_play=false`;
   if (v.kind === 'dailymotion') return `https://www.dailymotion.com/embed/video/${v.id}`;

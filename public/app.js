@@ -4432,7 +4432,7 @@ function videoEmbeds(text) {
     const shape = (r, link) => (['tiktok', 'douyin'].includes(r.kind) || r.reel || (r.kind === 'youtube' && /\/shorts\//.test(link)) ? ' tall'
       : r.kind === 'x' ? ' post' : r.kind === 'instagram' ? ' post insta' : r.kind === 'facebook-post' ? ' post fb'
       : r.kind === 'spotify' ? (['track', 'episode'].includes(r.type) ? ' audio' : ' audio big') : r.kind === 'soundcloud' ? (r.set ? ' audio big' : ' audio sc')
-      : r.kind === 'mixcloud' ? ' audio mix' : '');
+      : r.kind === 'mixcloud' ? ' audio mix' : r.kind === 'applemusic' && !r.video ? (r.song ? ' audio apple-song' : ' audio apple') : '');
     const box = h('div', { class: 'video-embed' + shape(v, x[0]) });
     const show = (r, link) => {
       if (r.kind === 'weibo') { box.className = 'weibo-card'; weiboCard(box, r, link); }

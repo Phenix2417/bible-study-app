@@ -158,3 +158,18 @@ test('music and video players: Spotify, SoundCloud, Dailymotion, Mixcloud; the o
   assert.ok([...'see pin.it/AbC12 and vk.com/wall1_2'.matchAll(LINK_RE)].length === 2, 'their bare links are found in text too');
   for (const u of ['https://www.smugmug.com/gallery/abc', 'photobucket.com/u/someone', 'https://www.evernote.com/shard/s1/sh/abc', 'www.shutterfly.com/photos/1']) assert.equal(videoOf(u)?.kind, 'card', u);
 });
+
+test('entertainment: Twitch, Apple Music and Kick players; the other top apps as named cards', () => {
+  assert.match(embedUrl(videoOf('https://www.twitch.tv/somechannel')), /^https:\/\/player\.twitch\.tv\/\?channel=somechannel&parent=[\w.-]+&autoplay=false$/);
+  assert.match(embedUrl(videoOf('https://www.twitch.tv/videos/1234567890')), /\?video=1234567890&parent=/);
+  assert.match(embedUrl(videoOf('https://clips.twitch.tv/FunnyClipName-abc123')), /^https:\/\/clips\.twitch\.tv\/embed\?clip=FunnyClipName-abc123&parent=/);
+  assert.equal(videoOf('https://www.twitch.tv/directory').kind, 'card');
+  const song = videoOf('https://music.apple.com/us/album/some-album/1440000000?i=1440000001');
+  assert.deepEqual([embedUrl(song), song.song], ['https://embed.music.apple.com/us/album/some-album/1440000000?i=1440000001', true]);
+  assert.equal(videoOf('https://music.apple.com/us/playlist/some-list/pl.abc').song, false);
+  assert.equal(embedUrl(videoOf('https://kick.com/somestreamer')), 'https://player.kick.com/somestreamer?autoplay=false');
+  for (const u of ['https://www.netflix.com/title/80100172', 'https://www.disneyplus.com/movies/x/1', 'https://www.imdb.com/title/tt0120338/', 'ticketmaster.com/event/1',
+    'https://store.steampowered.com/app/570/', 'https://www.patreon.com/someone', 'https://www.hulu.com/series/x', 'https://letterboxd.com/film/x/']) {
+    assert.equal(videoOf(u)?.kind, 'card', u);
+  }
+});

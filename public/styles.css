@@ -850,6 +850,8 @@ span.verse-card-text { display: block; }
 .video-embed.audio.big { height: 352px; }
 .video-embed.audio.sc { height: 166px; }
 .video-embed.audio.mix { height: 120px; }
+.video-embed.audio.apple { height: 450px; }
+.video-embed.audio.apple-song { height: 175px; }
 /* 微博 post card */
 .weibo-card { width: min(320px, 72vw); }
 .weibo-inner { display: flex; flex-direction: column; gap: 8px; background: var(--bg); color: var(--on-bg); border-radius: 12px; padding: 10px 12px; text-decoration: none; }
