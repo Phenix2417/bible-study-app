@@ -716,15 +716,15 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
       return { status: 200, body: { words: strongsWordsFor(query.get('word'), which) },
         headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=604800' } };
     }],
-    // Strong's numbers (G3704, H430): the Greek or Hebrew word, its transliteration, Strong's definition and its KJV
-    // renderings. Up to 100 at a time: ?ids=G3588,G1137
+    // Strong's numbers (G3704, H430): the Greek or Hebrew word, its transliteration, Strong's definition, its KJV
+    // renderings and how to say it in English letters (say: HO-pohs, el-o-HEEM — Greek the classroom way). Up to 100 at a time: ?ids=G3588,G1137
     ['GET', /^\/api\/strongs$/, ({ query }) => {
       const ids = [...new Set(String(query.get('ids') || '').split(',').map((x) => x.trim().toUpperCase().replace(/^([GH])0*(?=\d)/, '$1')))]
         .filter((x) => /^[GH]\d{1,4}$/.test(x)).slice(0, 100);
       const data = strongsData();
       const entries = Object.fromEntries(ids.filter((id) => data[id]).map((id) => {
-        const [lemma, translit, def, kjv] = data[id];
-        return [id, { lemma, translit, def, kjv }];
+        const [lemma, translit, def, kjv, say] = data[id];
+        return [id, { lemma, translit, def, kjv, say }];
       }));
       return { status: 200, body: { entries, source: "Strong's Greek and Hebrew dictionaries (1890, 1894) · Open Scriptures", license: 'CC BY-SA' },
         headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=604800' } };
@@ -1556,7 +1556,7 @@ function strongsWordsFor(word, which) {
   }
   const data = strongsData();
   return [...hits].sort((a, b) => b[1] - a[1] || data[a[0]][3].length - data[b[0]][3].length).slice(0, 10)
-    .map(([id]) => { const [lemma, translit, def, kjv] = data[id]; return { id, lemma, translit, def, kjv }; });
+    .map(([id]) => { const [lemma, translit, def, kjv, say] = data[id]; return { id, lemma, translit, def, kjv, say }; });
 }
 export function createServer(db, opts) {
   const app = createApp(db, opts);

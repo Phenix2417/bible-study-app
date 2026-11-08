@@ -3633,6 +3633,24 @@ function originalWordsFor(word) {
   }
   return originalWords.get(key);
 }
+// How to say a Greek or Hebrew word, in English letters (HO-pohs, el-o-HEEM), and a speaker that says it — the phone's
+// own English voice reading that spelling.
+function sayItRow(w, cls = 'strongs-say') {
+  if (!w.say) return null;
+  return h('span', { class: cls },
+    h('span', { class: 'say-text' }, document.createTextNode(`/ ${w.say} /`)),
+    window.speechSynthesis ? h('button', { class: 'say-btn', type: 'button', 'aria-label': `Hear ${w.say}`, title: 'Hear it', onclick: (e) => { e.stopPropagation(); sayAloud(w.say); } }, svg(ICONS.speaker)) : null);
+}
+function sayAloud(text) {
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text.toLowerCase().replace(/-/g, ' ')); // (each syllable said plainly)
+    u.lang = 'en-US'; u.rate = 0.8;
+    const en = speechSynthesis.getVoices().find((v) => /^en[-_]US/i.test(v.lang)) || speechSynthesis.getVoices().find((v) => /^en/i.test(v.lang));
+    if (en) u.voice = en;
+    speechSynthesis.speak(u);
+  } catch { toast("This phone can't say it aloud."); }
+}
 function strongsSection(words, label) {
   return h('section', { class: 'bd src-strongs bd-english', lang: 'en' },
     h('div', { class: 'bd-head' }, document.createTextNode(label), h('span', { class: 'bd-src' }, document.createTextNode(" · Strong's (1890, 1894) · Open Scriptures, CC BY-SA"))),
@@ -3641,6 +3659,7 @@ function strongsSection(words, label) {
       return h('div', { class: 'bd-entry' },
         h('div', { class: 'bd-term-row' }, h('span', { class: 'strongs-lemma', lang: greek ? 'grc' : 'he', dir: greek ? 'ltr' : 'rtl' }, document.createTextNode(x.lemma)),
           h('span', { class: 'bd-en' }, document.createTextNode(` ${x.translit} · ${x.id}`))),
+        sayItRow(x),
         x.def ? h('p', { class: 'bd-text' }, document.createTextNode(x.def)) : null,
         x.kjv ? h('p', { class: 'bd-text strongs-kjv' }, h('span', { class: 'handle-sub' }, 'KJV: '), document.createTextNode(x.kjv)) : null);
     }));
@@ -3652,6 +3671,7 @@ function strongsSheet(id) {
   openSheet(() => [
     h('h2', { class: 'strongs-word', lang: greek ? 'grc' : 'he', dir: greek ? 'ltr' : 'rtl' }, document.createTextNode(w.lemma)),
     h('p', { class: 'handle-sub' }, document.createTextNode(`${w.translit} · ${greek ? (LANG === 'zh' ? '希腊文' : 'Greek') : (LANG === 'zh' ? '希伯来文' : 'Hebrew')} · Strong's ${id}`)),
+    sayItRow(w, 'strongs-say big'),
     w.def ? h('p', { class: 'strongs-def', lang: 'en' }, document.createTextNode(w.def)) : null,
     w.kjv ? h('p', { class: 'strongs-kjv', lang: 'en' }, h('span', { class: 'handle-sub' }, 'KJV: '), document.createTextNode(w.kjv)) : null,
     h('p', { class: 'bd-src' }, document.createTextNode("Strong's Greek and Hebrew dictionaries (1890, 1894) · Open Scriptures, CC BY-SA")),
