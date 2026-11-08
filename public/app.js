@@ -817,18 +817,16 @@ async function renderReader() {
 
 // Mark the words that are in the Bible dictionaries (主题查经/Topical Bible, Easton, ISBE, Wikipedia) with a small
 // number: how many have them. English text only; the Read ⋯ menu turns it off.
-const wordMarks = { dict: new Map(), wiki: new Map(), lang: LANG }; // dict: word -> ['bd', 'easton', 'isbe']; wiki: name -> true/false
+const wordMarks = { dict: new Map(), lang: LANG }; // dict: word -> ['bd', 'easton', 'isbe']
 async function markBibleWords() {
   document.body.classList.toggle('no-word-marks', !state.markWords);
   if (!state.markWords || reader.mode !== 'bible') return;
-  if (wordMarks.lang !== LANG) { wordMarks.dict.clear(); wordMarks.wiki.clear(); wordMarks.lang = LANG; } // the answers depend on the language
+  if (wordMarks.lang !== LANG) { wordMarks.dict.clear(); wordMarks.lang = LANG; } // the answers depend on the language
   const words = reader.words.filter((x) => !isChineseVersion(Number.isInteger(x.v) ? state.version : reader.altVersion));
   if (!words.length) return;
   const keyOf = new Map(words.map((x) => [x, dictKey(x.el.textContent)]));
   // Names: capitalised words that don't start a sentence ("And Abraham said" — not "And" at the start).
-  // A capitalised word that also appears in lower case in the chapter ("Come", "come") isn't a name.
-  const lower = new Set(words.map((x) => x.el.textContent).filter((t) => /^[^A-Za-z]*[a-z]/.test(t)).map(dictKey));
-  const nameOf = new Map(), capOf = new Map(); // names to ask about; every capitalised word (to colour a known name anywhere)
+  const capOf = new Map(); // every capitalised word
   const startOf = new Map(), midCaps = new Set();
   words.forEach((x, i) => {
     const prev = words[i - 1];
@@ -836,7 +834,6 @@ async function markBibleWords() {
     const n = x.el.textContent.replace(/[’']s$/, '').replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '');
     startOf.set(x, starts);
     if (/^[A-Z][A-Za-z'-]+$/.test(n)) { capOf.set(x, n); if (!starts) midCaps.add(n); }
-    if (!starts && /^[A-Z][a-z'-]+$/.test(n) && !lower.has(dictKey(n))) nameOf.set(x, n);
   });
   // Numbers only on names — people, God, places, named things (capitalised in English: mid-sentence, or at the start of a
   // sentence when the chapter also has it capitalised mid-sentence) — and sacred buildings, written in lower case.
@@ -847,11 +844,15 @@ async function markBibleWords() {
     if (n) return n !== 'I' && (ALWAYS.has(n) || !startOf.get(x) || midCaps.has(n));
     return BUILDINGS.has(keyOf.get(x));
   };
-  // A small number after the word: how many dictionaries have it (a dictionary in two languages counts once).
+  // A small number after the word: how many of Easton, the ISBE, Theology and Doctrine have it — Easton and the ISBE
+  // on names (as above), Theology and Doctrine on any word they have an entry for (God, Spirit, covenant, grace…).
+  let terms = null;
+  const termOf = (x) => { const k = keyOf.get(x); return terms && k && (terms.get(k) || terms.get(k.replace(/ies$/, 'y')) || terms.get(k.replace(/es$/, '')) || terms.get(k.replace(/s$/, ''))); };
   const apply = () => {
-    const seen = new Set(); // only a name's first appearance in the chapter gets its number
+    const seen = new Set(); // only a word's first appearance in the chapter gets its number
     for (const x of words) {
-      let n = !isName(x) ? 0 : (wordMarks.dict.get(keyOf.get(x)) || []).length + (wordMarks.wiki.get(capOf.get(x)) === true ? 1 : 0);
+      const t = termOf(x);
+      let n = (isName(x) ? (wordMarks.dict.get(keyOf.get(x)) || []).filter((s) => s === 'easton' || s === 'isbe').length : 0) + (t ? (t.doctrine ? 2 : 1) : 0);
       if (n) { if (seen.has(keyOf.get(x))) n = 0; else seen.add(keyOf.get(x)); }
       // An empty marker right after the letters ("vision₃," not "vision,₃"); the number is drawn by CSS, so the
       // word's text (copying, quotes, notes) doesn't change.
@@ -869,15 +870,13 @@ async function markBibleWords() {
     const todo = [...new Set(list)].filter((w) => w && !wordMarks[kind].has(w));
     if (!todo.length) return;
     const r = await api('POST', url, { [field]: todo });
-    if (kind === 'dict') for (const w of todo) wordMarks.dict.set(w, r.marks?.[w] || []);
-    else { const yes = new Set(r.names || []), unknown = new Set(r.unknown || []); for (const w of todo) if (!unknown.has(w)) wordMarks.wiki.set(w, yes.has(w)); }
+    for (const w of todo) wordMarks.dict.set(w, r.marks?.[w] || []);
   };
   const firstWord = words[0].el;
-  apply();
-  try { await ask('dict', [...keyOf.values()], '/api/bible-dictionary/marks', 'words'); } catch { /* offline: no colours */ }
+  try { terms = await theologyTerms(); } catch { /* not loaded: Easton and the ISBE only */ }
   if (!firstWord.isConnected) return;
   apply();
-  try { await ask('wiki', [...nameOf.values()], '/api/wiki/names', 'names'); } catch { /* Wikipedia unreachable */ }
+  try { await ask('dict', [...keyOf.values()], '/api/bible-dictionary/marks', 'words'); } catch { /* offline: no colours */ }
   if (firstWord.isConnected) apply();
 }
 
@@ -3645,14 +3644,18 @@ async function showStrongs(root) {
 }
 /* ----- Theology and doctrine (public/theology.json): core terms, their names, origin, definition; doctrines' teaching ----- */
 let theology = null;
-function theologyFor(word) {
+// Its terms (lower case) → their entries, loaded once.
+function theologyTerms() {
   theology ||= fetch('/theology.json').then((r) => r.json()).then((d) => {
     const by = new Map();
     for (const e of d.entries) for (const t of e.terms) by.set(t, e);
     return by;
   }).catch((e) => { theology = null; throw e; });
+  return theology;
+}
+function theologyFor(word) {
   const w = String(word || '').toLowerCase();
-  return theology.then((by) => by.get(w) || by.get(w.replace(/ies$/, 'y')) || by.get(w.replace(/es$/, '')) || by.get(w.replace(/s$/, '')) || null);
+  return theologyTerms().then((by) => by.get(w) || by.get(w.replace(/ies$/, 'y')) || by.get(w.replace(/es$/, '')) || by.get(w.replace(/s$/, '')) || null);
 }
 const LANG_NAMES = { he: ['Hebrew', '希伯来文'], arc: ['Aramaic', '亚兰文'], grc: ['Greek', '希腊文'], la: ['Latin', '拉丁文'], zh: ['Chinese', '中文'], en: ['English', '英文'] };
 const inLang = (x) => (x ? (LANG === 'zh' ? x.zh : x.en) || x.en || '' : '');
