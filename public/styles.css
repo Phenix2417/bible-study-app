@@ -845,6 +845,11 @@ span.verse-card-text { display: block; }
 .video-embed.tall { aspect-ratio: 9 / 16; width: min(220px, 55vw); }
 .video-embed.post { aspect-ratio: auto; height: 520px; width: min(340px, 72vw); background: var(--surface); }
 .video-embed.post.insta { height: 600px; }
+/* (Music players: Spotify, SoundCloud, Mixcloud — their own heights.) */
+.video-embed.audio { aspect-ratio: auto; height: 152px; width: min(340px, 72vw); background: none; }
+.video-embed.audio.big { height: 352px; }
+.video-embed.audio.sc { height: 166px; }
+.video-embed.audio.mix { height: 120px; }
 /* 微博 post card */
 .weibo-card { width: min(320px, 72vw); }
 .weibo-inner { display: flex; flex-direction: column; gap: 8px; background: var(--bg); color: var(--on-bg); border-radius: 12px; padding: 10px 12px; text-decoration: none; }

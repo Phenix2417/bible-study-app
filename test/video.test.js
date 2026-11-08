@@ -142,3 +142,19 @@ test('Q&A and shopping sites (American and Chinese): cards, one per product, fro
   const share = '【淘宝】限时特惠 https://m.tb.cn/h.5ABCDE?tk=xyz CZ0001 「圣经 和合本」点击链接直接打开';
   assert.deepEqual([...share.matchAll(LINK_RE)].map((m) => m[0]), ['https://m.tb.cn/h.5ABCDE?tk=xyz']);
 });
+
+test('music and video players: Spotify, SoundCloud, Dailymotion, Mixcloud; the other listed sites as cards', () => {
+  assert.equal(embedUrl(videoOf('https://open.spotify.com/intl-zh/track/4uLU6hMCjMI75M1A2tKUQC?si=abc')), 'https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC');
+  assert.equal(videoOf('https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M').type, 'playlist');
+  assert.equal(embedUrl(videoOf('https://soundcloud.com/some-artist/some-track')), `https://w.soundcloud.com/player/?url=${encodeURIComponent('https://soundcloud.com/some-artist/some-track')}&visual=false&show_comments=false&auto_play=false`);
+  assert.equal(videoOf('https://soundcloud.com/some-artist/sets/some-album').set, true);
+  assert.equal(videoOf('https://soundcloud.com/discover/sets/charts').kind, 'card'); // not a track: a card
+  assert.equal(embedUrl(videoOf('https://www.dailymotion.com/video/x8abcd1')), 'https://www.dailymotion.com/embed/video/x8abcd1');
+  assert.equal(videoOf('https://dai.ly/x8abcd1').id, 'x8abcd1');
+  assert.equal(embedUrl(videoOf('https://www.mixcloud.com/some-dj/some-show/')), `https://www.mixcloud.com/widget/iframe/?hide_cover=1&feed=${encodeURIComponent('/some-dj/some-show/')}`);
+  for (const u of ['pinterest.com/pin/123456', 'https://www.linkedin.com/posts/someone_activity-1', 't.me/somechannel/12', 'https://www.flickr.com/photos/someone/123', 'someone.tumblr.com/post/1', 'https://wa.me/15551234567']) {
+    assert.equal(videoOf(u)?.kind, 'card', u);
+  }
+  assert.ok([...'see pin.it/AbC12 and vk.com/wall1_2'.matchAll(LINK_RE)].length === 2, 'their bare links are found in text too');
+  for (const u of ['https://www.smugmug.com/gallery/abc', 'photobucket.com/u/someone', 'https://www.evernote.com/shard/s1/sh/abc', 'www.shutterfly.com/photos/1']) assert.equal(videoOf(u)?.kind, 'card', u);
+});

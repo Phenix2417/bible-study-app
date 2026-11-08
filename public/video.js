@@ -22,6 +22,20 @@ export const CARD_SITES = {
   'taobao.com': '淘宝', 'tb.cn': '淘宝', 'tmall.com': '天猫', 'jd.com': '京东', '3.cn': '京东', 'pinduoduo.com': '拼多多', 'yangkeduo.com': '拼多多',
   '1688.com': '1688', 'suning.com': '苏宁易购', 'vip.com': '唯品会', 'dangdang.com': '当当', 'goofish.com': '闲鱼', 'dewu.com': '得物', 'poizon.com': '得物',
   'kuaishou.com': '快手', 'meituan.com': '美团', 'dianping.com': '大众点评', 'xiaomi.com': '小米商城', 'mi.com': '小米商城',
+  // music and more social, messaging, photos, blogs and design
+  'spotify.com': 'Spotify', 'spotify.link': 'Spotify', 'soundcloud.com': 'SoundCloud', 'mixcloud.com': 'Mixcloud',
+  'dailymotion.com': 'Dailymotion', 'dai.ly': 'Dailymotion', 'last.fm': 'Last.fm', '8tracks.com': '8tracks',
+  'pinterest.com': 'Pinterest', 'pin.it': 'Pinterest', 'tumblr.com': 'Tumblr', 'linkedin.com': 'LinkedIn', 'lnkd.in': 'LinkedIn', 'vk.com': 'VK', 'ok.ru': 'Одноклассники',
+  'myspace.com': 'Myspace', 'hi5.com': 'hi5', 'twoo.com': 'Twoo', 'weheartit.com': 'We Heart It', 'foursquare.com': 'Foursquare', 'couchsurfing.com': 'Couchsurfing',
+  'skype.com': 'Skype', 'viber.com': 'Viber', 'whatsapp.com': 'WhatsApp', 'wa.me': 'WhatsApp', 't.me': 'Telegram', 'telegram.org': 'Telegram', 'telegram.me': 'Telegram', 'vine.co': 'Vine',
+  'flickr.com': 'Flickr', 'flic.kr': 'Flickr', 'deviantart.com': 'DeviantArt', 'behance.net': 'Behance', 'dribbble.com': 'Dribbble',
+  'livejournal.com': 'LiveJournal', 'blogger.com': 'Blogger', 'blogspot.com': 'Blogger', 'wordpress.com': 'WordPress',
+  'typepad.com': 'TypePad', 'movabletype.org': 'Movable Type', 'movabletype.com': 'Movable Type', 'evernote.com': 'Evernote', 'vox.com': 'Vox',
+  // photo sites
+  'photobucket.com': 'Photobucket', 'smugmug.com': 'SmugMug', 'shutterfly.com': 'Shutterfly', 'snapfish.com': 'Snapfish', 'zenfolio.com': 'Zenfolio',
+  'fotki.com': 'Fotki', 'webshots.com': 'Webshots', 'dotphoto.com': 'dotPhoto', 'adoramapix.com': 'Adorama Pix', 'ritzpix.com': 'RitzPix',
+  'phanfare.com': 'Phanfare', 'mypicturetown.com': 'my Picturetown', 'kodakgallery.com': 'Kodak Gallery', 'icloud.com': 'iCloud', 'me.com': 'MobileMe',
+  'propertypreviews.com': 'PropertyPreviews', 'whrrl.com': 'Whrrl',
 };
 // The site a host belongs to (www.amazon.com, smile.amazon.com → amazon.com; item.taobao.com → taobao.com).
 export function siteOf(hostname) {
@@ -164,6 +178,16 @@ function match(raw) {
     if (/^BV[0-9A-Za-z]{10}$/.test(code || '')) return { kind: 'bilibili', id: code, page: 1, start: 0 };
     return code && /^[\w-]{4,20}$/.test(code) ? { kind: 'short', id: code, url: `https://b23.tv/${code}` } : null;
   }
+
+  // Music and video sites with their own players: Spotify (a track, album, playlist, podcast episode or show, artist),
+  // SoundCloud (a track or set), Dailymotion, Mixcloud (a show).
+  if (host === 'open.spotify.com' && (m = path.match(/^\/(?:intl-[\w-]+\/)?(track|album|playlist|episode|show|artist)\/([A-Za-z0-9]{22})/))) return { kind: 'spotify', type: m[1], id: m[2] };
+  if (host === 'soundcloud.com' && /^\/[\w-]+\/(sets\/)?[\w-]+\/?$/.test(path) && !/^\/(discover|search|you|charts|stream|upload|pages|settings|messages|notifications|people|tags|terms-of-use)\//.test(path)) {
+    return { kind: 'soundcloud', id: path.replace(/\/$/, ''), set: /\/sets\//.test(path), url: `https://soundcloud.com${path.replace(/\/$/, '')}` };
+  }
+  if (host === 'dailymotion.com' && (m = path.match(/^\/video\/([a-z0-9]{5,10})/i))) return { kind: 'dailymotion', id: m[1] };
+  if (host === 'dai.ly' && (m = path.match(/^\/([a-z0-9]{5,10})\/?$/i))) return { kind: 'dailymotion', id: m[1] };
+  if (host === 'mixcloud.com' && /^\/[\w-]+\/[\w-]+\/?$/.test(path) && !/^\/(discover|upload|live|select|search|categories|tag|settings)\//.test(path)) return { kind: 'mixcloud', id: path.replace(/\/?$/, '/') };
   return null;
 }
 
@@ -181,6 +205,10 @@ export function embedUrl(v) {
   if (v.kind === 'instagram') return `https://www.instagram.com/${v.type}/${v.id}/embed/captioned/`;
   if (v.kind === 'tiktok') return `https://www.tiktok.com/player/v1/${v.id}?autoplay=0&rel=0`;
   if (v.kind === 'douyin') return `https://open.douyin.com/player/video?vid=${v.id}&autoplay=0`;
+  if (v.kind === 'spotify') return `https://open.spotify.com/embed/${v.type}/${v.id}`;
+  if (v.kind === 'soundcloud') return `https://w.soundcloud.com/player/?url=${encodeURIComponent(v.url)}&visual=false&show_comments=false&auto_play=false`;
+  if (v.kind === 'dailymotion') return `https://www.dailymotion.com/embed/video/${v.id}`;
+  if (v.kind === 'mixcloud') return `https://www.mixcloud.com/widget/iframe/?hide_cover=1&feed=${encodeURIComponent(v.id)}`;
   return null;
 }
 
