@@ -475,3 +475,95 @@ async function parseRefParagraphs(ep, books, findBook) {
   return { title: ep.title, lang: 'en', data, report: { verses, byIds: 0, byMarkers: 0, byRefs: verses, books: Object.keys(data).length },
     alt: altVerses ? { lang: zhLang, data: alt, report: { verses: altVerses, books: Object.keys(alt).length } } : null };
 }
+
+/* ----- A commentary in a book the person owns, read into the app's commentary form ----- */
+// Many commentaries are laid out alike: a Bible book's name as a heading (马太福音 / Matthew), its chapters as headings
+// (第5章 / Chapter 5 / 5), and each comment starting with the verses it's on ("5:3-12 …", "3-12节", "v. 3"). Read so,
+// every comment goes under its book, chapter and first verse; what comes before a chapter's first comment is that
+// chapter's introduction (verse 0). books: [{ id, name (English), zh (Chinese), chapters }] in Bible order.
+// Returns { title, lang, data: { bookId: { chapter: [[verse, text], …] } }, report: { books, chapters, comments } }.
+const CN_DIGITS = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+function numberOf(s) {
+  if (/^\d+$/.test(s)) return Number(s);
+  let n = 0, cur = 0;
+  for (const ch of s) {
+    if (ch === '百') { n += (cur || 1) * 100; cur = 0; } else if (ch === '十') { n += (cur || 1) * 10; cur = 0; }
+    else if (ch in CN_DIGITS) cur = CN_DIGITS[ch]; else return 0;
+  }
+  return n + cur;
+}
+const NUM = '(\\d{1,3}|[零〇一二两三四五六七八九十百]{1,5})';
+const CHAPTER_HEAD = new RegExp(`^(?:第\\s*${NUM}\\s*[章篇]|(?:chapter|ch\\.?|psalm)\\s+(\\d{1,3})\\b|(\\d{1,3})$)`, 'i');
+// "5:3", "5:3-12", "5：3—6：2", "(5:3)" at a paragraph's start: chapter and first verse.
+const REF_START = /^\s*[（(【\[]?\s*(\d{1,3})\s*[:：]\s*(\d{1,3})(?:\s*[-–—~～至]\s*(?:\d{1,3}\s*[:：]\s*)?\d{1,3})?\s*[)）】\]]?\s*[.,，。、:：]?\s*/;
+// "3-12节", "第3节", "v. 3", "vv. 3-12", "3–12." with no chapter: verses of the chapter being read.
+const VERSE_START = /^\s*(?:第\s*(\d{1,3})\s*(?:[-–—~～至]\s*\d{1,3}\s*)?节|(\d{1,3})\s*(?:[-–—~～至]\s*\d{1,3}\s*)?节|v{1,2}\.\s*(\d{1,3})(?:\s*[-–—]\s*\d{1,3})?)\s*[.,，。、:：]?\s*/i;
+export async function parseCommentaryBook(buf, books) {
+  const ep = await openEbook(buf);
+  const byKey = new Map(books.map((b) => [bookKey(b.name), b]));
+  const zhNames = books.filter((b) => b.zh).map((b) => [b.zh, b]).sort((a, b) => b[0].length - a[0].length);
+  // A heading that names a Bible book (maybe with a chapter: "Matthew 5", "马太福音 第5章", "马太福音注释").
+  const bookIn = (text) => {
+    const t = text.replace(/[《》【】「」“”"]/g, '').trim();
+    if (!t || t.length > 40 || /\d\s*[:：]\s*\d/.test(t)) return null;
+    for (const [zh, b] of zhNames) if (t.startsWith(zh)) return { book: b, rest: t.slice(zh.length).trim() };
+    const m = /^(.*?)(?:\s+(\d{1,3}))?$/.exec(t);
+    const b = byKey.get(bookKey(m[1])) || byKey.get(bookKey(m[1].replace(/^(the\s+)?(book|gospel|epistle|letter)\s+(of|to)\s+(the\s+)?/i, '')));
+    return b ? { book: b, rest: m[2] || '' } : null;
+  };
+  const data = {};
+  let book = null, chapter = 0, entry = null, comments = 0;
+  const startEntry = (c, v) => {
+    if (!book || !(c >= 1 && c <= book.chapters)) return false;
+    chapter = c;
+    const list = ((data[book.id] ||= {})[chapter] ||= []);
+    entry = [v, ''];
+    list.push(entry);
+    if (v > 0) comments++;
+    return true;
+  };
+  const add = (text) => {
+    if (!text) return;
+    if (!entry && book && chapter) startEntry(chapter, 0); // (before a chapter's first comment: its introduction)
+    if (entry) entry[1] += (entry[1] ? '\n' : '') + text;
+  };
+  for (const { href } of ep.chapters) {
+    const html = await ep.zip.text(href);
+    if (!html) continue;
+    let doc = new DOMParser().parseFromString(html, 'application/xhtml+xml');
+    if (doc.getElementsByTagName('parsererror').length) doc = new DOMParser().parseFromString(html, 'text/html');
+    const blocks = [...doc.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, blockquote, dt, dd, div')]
+      .filter((el) => !el.querySelector('p, h1, h2, h3, h4, h5, h6, li, blockquote, dt, dd, div') && !el.closest('nav, aside, [class*="foot"], [epub\\:type="footnote"]'));
+    for (const el of blocks) {
+      const text = el.textContent.replace(/\s+/g, ' ').trim();
+      if (!text) continue;
+      const heading = /^h[1-6]$/i.test(el.localName) || (text.length <= 40 && !/[。.!?！？；;]$/.test(text));
+      if (heading) {
+        const named = bookIn(text);
+        if (named) {
+          book = named.book; chapter = 0; entry = null;
+          const c = CHAPTER_HEAD.exec(named.rest) || /^(\d{1,3})$/.exec(named.rest);
+          if (c) { chapter = numberOf(c[1] || c[2] || c[3] || c[0]); entry = null; }
+          continue;
+        }
+        const c = book && CHAPTER_HEAD.exec(text);
+        if (c) { const n = numberOf(c[1] || c[2] || c[3]); if (n >= 1 && n <= book.chapters) { chapter = n; entry = null; continue; } }
+      }
+      let m = REF_START.exec(text);
+      if (m && book && startEntry(Number(m[1]), Number(m[2]))) { add(text.slice(m[0].length) || text); continue; }
+      m = VERSE_START.exec(text);
+      if (m && book && chapter && startEntry(chapter, Number(m[1] || m[2] || m[3]))) { add(text.slice(m[0].length) || text); continue; }
+      add(text);
+    }
+  }
+  // Drop chapters with only an introduction that's really the book's front matter (a few words), and empty entries.
+  for (const [b, chs] of Object.entries(data)) {
+    for (const [c, list] of Object.entries(chs)) {
+      chs[c] = list.filter(([, t]) => t.trim()).map(([v, t]) => [v, t.slice(0, 60000)]);
+      if (!chs[c].some(([v]) => v > 0)) delete chs[c];
+    }
+    if (!Object.keys(chs).length) delete data[b];
+  }
+  const chapters = Object.values(data).reduce((n, chs) => n + Object.keys(chs).length, 0);
+  return { title: ep.title, lang: ep.lang, data, report: { books: Object.keys(data).length, chapters, comments } };
+}

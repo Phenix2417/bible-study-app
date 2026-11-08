@@ -1,5 +1,5 @@
 // Bible Study — single-page app. No build step, no dependencies.
-import { openEbook, openText, parseBibleEpub, ANCHOR_PREFIX } from './epub.js';
+import { openEbook, openText, parseBibleEpub, parseCommentaryBook, ANCHOR_PREFIX } from './epub.js';
 import { cleanBookName, cleanBookTitle, isBookName } from './booknames.js';
 import { videoOf, embedUrl, LINK_RE as VIDEO_LINK_RE, CARD_SITES, siteOf } from './video.js';
 import { t as tr, LANG, setLang, CONTENT_CLASS, ZH_BOOKS } from './i18n.js';
@@ -2543,6 +2543,85 @@ function showNotesAt(p) {
 
 /* ---------------- Commentaries ---------------- */
 const commentaryCache = new Map(); // "id/book/chapter" -> response
+// Add a commentary from a book the person has (on the shelf, or a file): read into books, chapters and comments by
+// their verses (see parseCommentaryBook), shown first with what was found, then kept as one of their commentaries.
+function addCommentarySheet() {
+  const file = h('input', { type: 'file', accept: '.epub,.mobi,.azw3,application/epub+zip,application/x-mobipocket-ebook', hidden: true,
+    onchange: () => { const f = file.files[0]; if (f) readIt(f.arrayBuffer(), f.name.replace(/\.[^.]+$/, '')); } });
+  const body = h('div', {}, h('p', { class: 'empty-inline' }, 'Loading…'));
+  const close = openSheet(() => [h('h2', {}, 'Add a commentary'), body, file], { label: 'Add a commentary' });
+  const pickFrom = (books) => body.replaceChildren(
+    h('p', { class: 'confirm-text' }, 'Choose a commentary from your shelf (EPUB or MOBI). The app reads its Bible books, chapters and verses and shows you what it found first.'),
+    ...books.map((b) => h('button', { class: 'option-row', type: 'button', onclick: () => readIt(authFetch(`/api/library/${b.id}/file`).then((r) => r.arrayBuffer()), b.title) },
+      svg(ICONS.books), h('span', { class: 'sort-name' }, b.title), h('span', { class: 'sort-dir' }, b.format.toUpperCase()))),
+    h('button', { class: 'option-row', type: 'button', onclick: () => file.click() }, svg(ICONS.plus), h('span', {}, 'Choose a file…')));
+  loadLibrary().then((all) => pickFrom(all.filter(isEbook))).catch(() => pickFrom((lib.books || []).filter(isEbook)));
+  async function readIt(bufPromise, title) {
+    body.replaceChildren(h('p', { class: 'confirm-text' }, 'Reading the commentary…'));
+    const stop = loading();
+    let parsed, buf;
+    try {
+      buf = await bufPromise;
+      const books = (await loadBooks()).map((b, i) => ({ id: b.id, name: b.enName || b.name, zh: ZH_BOOKS[i], chapters: b.chapters }));
+      parsed = await parseCommentaryBook(buf, books);
+    } catch (e) { stop(); body.replaceChildren(h('p', { class: 'error' }, `${tr("This book couldn't be read")} (${e.message})`)); return; }
+    stop();
+    const { books: nBooks, chapters, comments } = parsed.report;
+    if (!comments) {
+      body.replaceChildren(h('p', { class: 'error' }, "No comments were found in this book. The app looks for Bible books as headings (马太福音 / Matthew), their chapters (第5章 / Chapter 5) and comments starting with their verses (5:3, 3-12节)."));
+      return;
+    }
+    const all = Object.values(parsed.data).flatMap((chs) => Object.values(chs).flat());
+    const zh = /^zh/.test(parsed.lang || '') || /[\u4e00-\u9fff]/.test(all.slice(0, 20).map(([, t]) => t).join(''));
+    const samples = [];
+    for (const [bid, chs] of Object.entries(parsed.data)) {
+      for (const [c, list] of Object.entries(chs)) { const e = list.find(([v]) => v > 0); if (e) samples.push([bid, c, e]); if (samples.length >= 3) break; }
+      if (samples.length >= 3) break;
+    }
+    const nameIn = h('input', { type: 'text', maxlength: 80, value: cleanBookTitle(parsed.title || '') || title || '' });
+    const addBtn = h('button', { class: 'filled-btn', type: 'button', onclick: () => save() }, 'Add');
+    body.replaceChildren(
+      h('p', { class: 'bible-found' }, LANG === 'zh' ? `找到 ${nBooks} 卷书、${chapters} 章、${comments} 条注释。` : `Found ${[[nBooks, 'book'], [chapters, 'chapter'], [comments, 'comment']].map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`),
+      ...samples.map(([bid, c, [v, t]]) => h('div', { class: 'bible-sample' }, h('div', { class: 'handle-sub' }, `${bookName(bid)} ${c}:${v}`), h('p', {}, t.length > 160 ? `${t.slice(0, 160)}…` : t))),
+      h('label', { class: 'field' }, h('span', {}, 'Name'), nameIn),
+      h('div', { class: 'sheet-actions' }, h('span', { class: 'spacer' }), h('button', { class: 'text-btn', type: 'button', onclick: close }, 'Cancel'), addBtn));
+    async function save() {
+      const name = nameIn.value.trim();
+      if (!name) return;
+      addBtn.disabled = true;
+      let made;
+      try {
+        made = (await api('POST', '/api/my-commentaries', { name, lang: zh ? 'zh-Hans' : 'en', source: await fingerprint(buf) })).commentary;
+        const ids = Object.keys(parsed.data);
+        for (const [k, bid] of ids.entries()) {
+          addBtn.textContent = LANG === 'zh' ? `保存中 ${k + 1} / ${ids.length}…` : `Saving ${k + 1} / ${ids.length}…`;
+          await authFetch(`/api/my-commentaries/${made.id}/${bid}`, { method: 'PUT', body: JSON.stringify(parsed.data[bid]) });
+        }
+      } catch (e) {
+        if (made) api('DELETE', `/api/my-commentaries/${made.id}`).catch(() => {});
+        addBtn.disabled = false; addBtn.textContent = tr('Add'); toast(e.message); return;
+      }
+      close();
+      // In the list, and shown now.
+      state.commentaries = null; store.del('commentaries');
+      const list = await loadCommentaryList().catch(() => null);
+      if (list) saveMyCommentaryIds([...myCommentaryIds(list), made.id]);
+      cm.current = made.id; store.set('commentary', made.id);
+      toast(LANG === 'zh' ? `已添加「${name}」` : `Added “${name}”`);
+      if (state.tab === 'commentary') loadCommentaryPage();
+    }
+  }
+}
+async function deleteOwnCommentary(id) {
+  const c = cm.list?.find((x) => x.id === id);
+  if (!c || !await confirmSheet({ title: tr('Delete this commentary?'), message: tr('It goes from your list; the book it came from stays on your shelf.') })) return;
+  try { await api('DELETE', `/api/my-commentaries/${id}`); } catch (e) { toast(e.message); return; }
+  saveMyCommentaryIds(myCommentaryIds(cm.list).filter((x) => x !== id));
+  for (const k of [...commentaryCache.keys()]) if (k.startsWith(`${id}/`)) commentaryCache.delete(k);
+  state.commentaries = null; store.del('commentaries');
+  cm.current = null;
+  loadCommentaryPage();
+}
 async function loadCommentaryList() {
   if (state.commentaries) return state.commentaries;
   state.commentaries = store.get('commentaries', null);
@@ -2639,7 +2718,8 @@ function moreMenu(items, { lang: withLanguage = true } = {}) {
     closeMenu();
     closeMenu = close; // the menu that's open is the one an outside tap, a scroll or a new screen closes
     // Every ⋯ menu ends with the interface language switch (shown in the other language, so it can be found).
-    const all = withLanguage ? [...items.filter(Boolean), { id: 'ui-language', label: LANG === 'zh' ? 'English interface' : '中文界面', icon: ICONS.versions, action: () => switchLanguage(), lang: true }] : items.filter(Boolean);
+    const list = (typeof items === 'function' ? items() : items).filter(Boolean); // (a function: worked out when opened)
+    const all = withLanguage ? [...list, { id: 'ui-language', label: LANG === 'zh' ? 'English interface' : '中文界面', icon: ICONS.versions, action: () => switchLanguage(), lang: true }] : list;
     menu = h('div', { class: 'more-menu', role: 'menu', 'aria-label': 'More options' },
       ...all.map(({ id, label, icon, toggle, action, popover, lang }) => {
         const item = h('button', { id, class: 'menu-item', type: 'button', role: toggle ? 'menuitemcheckbox' : 'menuitem' },
@@ -2831,8 +2911,11 @@ function renderCommentaryPage() {
   };
   const head = h('div', { class: 'c-head' },
     titleBar({ back: backToBible, backLabel: `Back to ${meta.name} ${chapter}`, title: 'Commentary', sub: h('div', { class: 'fp-sub' }, `${meta.name} ${chapter}`),
-      menu: moreMenu([
+      menu: moreMenu(() => [
+        { id: 'side-add-commentary', label: 'Add a commentary', icon: ICONS.addBook, action: () => addCommentarySheet() },
         { id: 'side-edit-list', label: 'Edit commentary list', icon: ICONS.editShelf, toggle: { get: () => cm.manageOpen, set: setManageOpen, announce: false } },
+        // (One added from the person's own book: theirs to delete.)
+        ...(cm.list?.find((c) => c.id === cm.current)?.own ? [{ id: 'side-delete-commentary', label: 'Delete this commentary', icon: ICONS.trash, action: () => deleteOwnCommentary(cm.current) }] : []),
         gesturesItem('commentary'),
       ]) }),
     cm.chips);
@@ -2969,7 +3052,7 @@ function commentarySection(meta, label, text, verseText, from, to) {
   const { book, chapter } = state.pos;
   return h('section', { class: 'c-entry', lang: meta.lang, dataset: { from, to } },
     from
-      ? h('button', { class: 'c-label', title: 'Read these verses', onclick: () => goTo({ book, chapter }, from) }, `${bookName(book)} ${chapter} · ${label} ›`)
+      ? h('button', { class: 'c-label', title: 'Read these verses', onclick: () => goTo({ book, chapter }, from) }, `${bookName(book)} ${chapter} · ${tr(label)} ›`)
       : h('div', { class: 'c-label' }, label),
     verseText ? h('p', { class: 'c-verses', lang: 'en' }, verseText) : null,
     h('div', { class: 'commentary-text' }, text));

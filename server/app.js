@@ -45,11 +45,14 @@ function cleanDisplayName(v) {
 }
 const userOut = (id, username, displayName) => ({ id, username, displayName: displayName || username });
 // The commentaries a person keeps in their list, in their order. null = never customised (the app picks defaults).
+// (Built-in commentaries by name; a person's own as "u-" and 12 hex digits.)
+const OWN_COMMENTARY = /^u-[0-9a-f]{12}$/;
+const isCommentaryId = (id) => typeof id === 'string' && (COMMENTARY_IDS.has(id) || OWN_COMMENTARY.test(id));
 function parsePrefs(raw) {
-  try { const v = JSON.parse(raw); return Array.isArray(v) ? v.filter((id) => COMMENTARY_IDS.has(id)) : null; } catch { return null; }
+  try { const v = JSON.parse(raw); return Array.isArray(v) ? v.filter(isCommentaryId) : null; } catch { return null; }
 }
 function cleanCommentaryList(v) {
-  if (!Array.isArray(v) || v.length > 50 || !v.every((id) => typeof id === 'string' && COMMENTARY_IDS.has(id))) {
+  if (!Array.isArray(v) || v.length > 50 || !v.every(isCommentaryId)) {
     throw new HttpError(400, 'Invalid commentary list');
   }
   return [...new Set(v)];
@@ -214,6 +217,14 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     addUserVersion: q('INSERT INTO user_versions (id, user_id, short, name, lang, created_at, source_sha, year) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
     setVersionSource: q('UPDATE user_versions SET source_sha = ? WHERE id = ? AND user_id = ?'),
     deleteUserVersion: q('DELETE FROM user_versions WHERE id = ? AND user_id = ?'),
+    myCommentaries: q('SELECT * FROM user_commentaries WHERE user_id = ? ORDER BY created_at'),
+    myCommentary: q('SELECT * FROM user_commentaries WHERE id = ? AND user_id = ?'),
+    addCommentary: q('INSERT INTO user_commentaries (id, user_id, name, lang, source, created_at) VALUES (?, ?, ?, ?, ?, ?)'),
+    commentaryBooks: q('SELECT book FROM user_commentary_books WHERE commentary_id = ?'),
+    commentaryBook: q('SELECT data FROM user_commentary_books WHERE commentary_id = ? AND book = ?'),
+    setCommentaryBook: q('INSERT INTO user_commentary_books (commentary_id, book, data) VALUES (?, ?, ?) ON CONFLICT (commentary_id, book) DO UPDATE SET data = excluded.data'),
+    deleteCommentary: q('DELETE FROM user_commentaries WHERE id = ? AND user_id = ?'),
+    deleteCommentaryBooks: q('DELETE FROM user_commentary_books WHERE commentary_id = ?'),
     deleteVersionNotes: q('DELETE FROM notes WHERE version = ? AND user_id = ?'),
     deleteLibraryBookNotes: q('DELETE FROM library_notes WHERE book_id = ? AND user_id = ?'),
   });
@@ -221,6 +232,11 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     end: { verse: n.block_end, word: n.word_end }, color: n.color, quote: n.quote, body: n.body, ...(n.page_label ? { page: n.page_label } : {}), createdAt: n.created_at, updatedAt: n.updated_at });
   const libraryOut = (b) => ({ id: b.id, title: b.title, author: b.author, format: b.format, size: b.size, hasCover: !!b.has_cover, sha256: b.sha256 || null,
     position: b.position ? JSON.parse(b.position) : null, createdAt: b.created_at, openedAt: b.opened_at, year: b.year ?? null, opens: b.open_count || 0, folderId: b.folder_id || null });
+  const ownCommentaryOut = (c) => {
+    const have = new Set(stmt.commentaryBooks.all(c.id).map((r) => r.book));
+    return { id: c.id, name: c.name, about: 'Added from your own copy', lang: c.lang, own: true, source: c.source,
+      license: 'Your own copy, private to you', licenseUrl: null, missingBooks: BOOKS.filter((b) => !have.has(b.id)).map((b) => b.id) };
+  };
   const folderOut = (f) => ({ id: f.id, name: f.name, createdAt: f.created_at });
   const cleanText = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
   function myBook(me, id) {
@@ -772,7 +788,40 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
         return { status: 200, body: await versions(version, book, Number(chapter)), headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } };
       } catch (e) { if (e instanceof VersionError) throw new HttpError(e.status, e.message); throw e; }
     }],
-    ['GET', /^\/api\/commentaries$/, () => ({ commentaries: commentaryList() })],
+    // The commentaries: the built-in ones, and (signed in) the person's own, added from their books.
+    ['GET', /^\/api\/commentaries$/, ({ me }) => ({ commentaries: [...commentaryList(), ...(me ? stmt.myCommentaries.all(me.id).map((c) => ownCommentaryOut(c)) : [])] })],
+    ['POST', /^\/api\/my-commentaries$/, ({ me, body }) => {
+      if (stmt.myCommentaries.all(me.id).length >= 10) throw new HttpError(400, 'You can add up to 10 commentaries of your own.');
+      const name = cleanText(body.name, 80);
+      if (!name) throw new HttpError(400, 'Please give the commentary a name.');
+      const lang = /^zh(-Hans|-Hant)?$/.test(body.lang) ? body.lang : 'en';
+      const source = /^[0-9a-f]{64}$/.test(body.source || '') ? body.source : null;
+      const id = 'u-' + crypto.randomBytes(6).toString('hex');
+      stmt.addCommentary.run(id, me.id, name, lang, source, now());
+      return { status: 201, body: { commentary: ownCommentaryOut(stmt.myCommentary.get(id, me.id)) } };
+    }, true],
+    // One Bible book of it: { "chapter": [[verse, text], …] } (verse 0: the chapter's introduction).
+    ['PUT', /^\/api\/my-commentaries\/(u-[0-9a-f]{12})\/([a-z0-9]{1,20})$/, async ({ me, params: [id, book], req }) => {
+      if (!stmt.myCommentary.get(id, me.id)) throw new HttpError(404, 'Commentary not found');
+      const meta = BOOKS.find((b) => b.id === book);
+      if (!meta) throw new HttpError(404, 'Unknown book');
+      let size = 0; const chunks = [];
+      for await (const c of req) { size += c.length; if (size > 8 * 1024 * 1024) throw new HttpError(413, 'That book of the commentary is too large.'); chunks.push(c); }
+      let data;
+      try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new HttpError(400, 'Invalid commentary data'); }
+      const ok = data && typeof data === 'object' && !Array.isArray(data) && Object.entries(data).every(([ch, list]) =>
+        /^\d{1,3}$/.test(ch) && +ch >= 1 && +ch <= meta.chapters && Array.isArray(list) && list.length <= 400
+        && list.every((e) => Array.isArray(e) && e.length === 2 && Number.isInteger(e[0]) && e[0] >= 0 && e[0] <= 200 && typeof e[1] === 'string' && e[1].length <= 60000));
+      if (!ok) throw new HttpError(400, 'Invalid commentary data');
+      stmt.setCommentaryBook.run(id, book, JSON.stringify(data));
+      return { ok: true };
+    }, true, { raw: true }],
+    ['DELETE', /^\/api\/my-commentaries\/(u-[0-9a-f]{12})$/, ({ me, params: [id] }) => {
+      if (!stmt.myCommentary.get(id, me.id)) throw new HttpError(404, 'Commentary not found');
+      stmt.deleteCommentaryBooks.run(id);
+      stmt.deleteCommentary.run(id, me.id);
+      return { ok: true };
+    }, true],
     ['GET', /^\/api\/phonetics\/([a-z-]{1,40})$/, async ({ params: [word] }) => {
       if (!phonetics) throw new HttpError(503, 'Phonetics are not set up on this server');
       // Also say where any recordings already saved on the server came from (no fetching).
@@ -861,7 +910,19 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
         throw e;
       }
     }],
-    ['GET', /^\/api\/commentaries\/([a-z-]{1,40})\/([a-z0-9]{1,20})\/(\d{1,3})$/, async ({ params: [id, book, chapter] }) => {
+    ['GET', /^\/api\/commentaries\/([a-z0-9-]{1,40})\/([a-z0-9]{1,20})\/(\d{1,3})$/, async ({ me, params: [id, book, chapter] }) => {
+      if (OWN_COMMENTARY.test(id)) { // one of the person's own: from what they added
+        const c = stmt.myCommentary.get(id, me.id);
+        if (!c) throw new HttpError(404, 'Commentary not found');
+        const row = stmt.commentaryBook.get(id, book);
+        const list = row ? (JSON.parse(row.data)[chapter] || []) : [];
+        const intro = list.filter(([v]) => v === 0).map(([, t]) => t).join('\n\n');
+        const byVerse = new Map();
+        for (const [v, t] of list) if (v > 0) byVerse.set(v, byVerse.has(v) ? `${byVerse.get(v)}\n\n${t}` : t);
+        const out = ownCommentaryOut(c);
+        return { commentary: { id, name: out.name, lang: out.lang, license: out.license, licenseUrl: null }, book, chapter: Number(chapter),
+          introduction: intro || null, entries: [...byVerse].sort((a, b) => a[0] - b[0]).map(([verse, text]) => ({ verse, text })) };
+      }
       if (!commentary) throw new HttpError(503, 'Commentaries are not set up on this server');
       try { return await commentary(id, book, Number(chapter)); } catch (e) {
         if (e instanceof CommentaryError) throw new HttpError(e.status, e.message);
