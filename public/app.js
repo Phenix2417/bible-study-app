@@ -2500,8 +2500,8 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
       h('p', { class: 'dict-muted' }, 'Not in the English dictionary.'), bibleSlot);
     else body.replaceChildren(...[...block(e, !e.base), ...(e.base ? [h('div', { class: 'dict-base' }, `Base form: ${e.base.word}`), ...block(e.base, true)] : []), bibleSlot].filter(Boolean));
     if (byLink || openSrc) { byLink = false; flashEl(body.querySelector('.dict-head')); }
-    // The buttons, as each source answers, go in the person's order, the ✎ (to change it) after them; the entries opened
-    // go in that order too.
+    // The buttons, as each source answers, go in the person's order, the ✎ (to change it) after them, or after the word if
+    // the word has none; the entries opened go in that order too.
     const edit = h('button', { class: 'icon-btn bd-edit', type: 'button', 'aria-label': 'Edit the dictionary buttons', title: 'Edit the dictionary buttons',
       onclick: () => editDictSources(arrange) }, svg(ICONS.pencil));
     const arrange = () => {
@@ -2509,10 +2509,11 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
       if (!head || !bibleSlot.isConnected) return;
       const { order } = dictPrefs();
       const btns = [...head.querySelectorAll('.bd-jump')].sort((a, b) => order.indexOf(a.dataset.key) - order.indexOf(b.dataset.key));
-      if (btns.length) head.append(...btns, edit);
+      head.append(...btns, edit);
       place();
     };
     const addButtons = (...btns) => { body.querySelector('.dict-head')?.append(...btns); arrange(); };
+    arrange(); // (the ✎ straight after the word until there are buttons)
     const placeSection = (section, key) => {
       section.dataset.key = key;
       const { order } = dictPrefs();
