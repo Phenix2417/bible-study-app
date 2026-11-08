@@ -2181,7 +2181,7 @@ function wikiSection(found, lang) {
       h('div', { class: 'wiki-actions' }, more, h('a', { class: 'wiki-link', href: x.url, target: '_blank', rel: 'noopener noreferrer' }, zh ? '在维基百科阅读' : 'Read on Wikipedia'))));
 }
 // Easton's Bible Dictionary and the ISBE (built in on the server, public domain).
-const BD_ORDER = ['zh', 'en', 'easton', 'isbe'];
+const BD_ORDER = ['easton', 'isbe', 'zh', 'en'];
 const encyclopediaCache = new Map();
 function encyclopediaFor(source, word) {
   const key = `${source}/${word}`;
@@ -2556,7 +2556,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
         }
         btn.classList.remove('loading');
         if (!bibleSlot.isConnected) return;
-        // In the buttons' order (Chinese, English, Easton, ISBE), whichever was opened first.
+        // In the buttons' order (Easton, ISBE, Chinese, English), whichever was opened first.
         section.dataset.src = lang;
         const later = [...bibleSlot.children].find((x) => BD_ORDER.indexOf(x.dataset.src) > BD_ORDER.indexOf(lang));
         bibleSlot.insertBefore(section, later || null);
@@ -2570,11 +2570,11 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     const btn = (lang, label, aria) => h('button', { class: `bd-jump src-${lang === 'zh' || lang === 'en' ? 'bd' : lang}`, type: 'button', lang: lang === 'zh' ? 'zh-Hans' : 'en', dataset: { src: lang }, 'aria-label': aria, onclick: toggle(lang) }, label);
     const buttons = [
       // A source in both languages (主题查经 / Topical Bible) shows only the interface language's version;
-      // one in a single language (Easton, ISBE: English) shows whatever it has.
-      topics.length && LANG === 'zh' ? btn('zh', '主题查经', 'Show the Chinese topical Bible entry') : null,
-      topics.length && LANG !== 'zh' ? btn('en', 'Topical Bible', 'Show the English topical Bible entry') : null,
+      // one in a single language (Easton, ISBE: English) shows whatever it has. Easton and the ISBE come first.
       info.easton ? btn('easton', 'Easton', "Show the Easton's Bible Dictionary entry") : null,
       info.isbe ? btn('isbe', 'ISBE', 'Show the International Standard Bible Encyclopedia entry') : null,
+      topics.length && LANG === 'zh' ? btn('zh', '主题查经', 'Show the Chinese topical Bible entry') : null,
+      topics.length && LANG !== 'zh' ? btn('en', 'Topical Bible', 'Show the English topical Bible entry') : null,
     ].filter(Boolean);
     const head = body.querySelector('.dict-head'), wikiBtn = head?.querySelector('.bd-wiki');
     if (wikiBtn) wikiBtn.before(...buttons); else head?.append(...buttons);
