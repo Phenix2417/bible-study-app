@@ -222,6 +222,11 @@ background: var(--on-bg); color: var(--bg); padding: 12px 18px; border-radius: 1
 
 .commentary-text { white-space: pre-line; font: 17px/1.6 "Noto Serif", Georgia, serif; overflow-wrap: anywhere; }
 .commentary-text.from-book { white-space: normal; }
+.strongs { color: var(--primary); cursor: pointer; unicode-bidi: isolate; font-family: "Noto Serif", "Gentium Plus", "SBL Greek", "Times New Roman", serif; } /* (a Strong's number, shown as its Greek or Hebrew word) */
+.strongs:lang(he), .strongs-word:lang(he) { font-family: "Noto Serif Hebrew", "SBL Hebrew", "Times New Roman", serif; }
+.strongs-word { font-size: 30px; margin-bottom: 2px; font-family: "Noto Serif", "Gentium Plus", "SBL Greek", "Times New Roman", serif; }
+.strongs-def { font-size: 16px; line-height: 1.55; margin: 12px 0 6px; }
+.strongs-kjv { font-size: 15px; line-height: 1.5; margin: 0 0 12px; }
 .c-ref { color: var(--primary); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; } /* (a Bible reference in commentary text) */
 .c-entry.c-book { background: none; padding: 4px 4px 16px; } /* (a commentary read as its book: the page as the shelf's reader shows it) */
 .c-entry.c-book + .c-entry.c-book { margin-top: 0; padding-top: 12px; border-top: 1px dashed var(--divider); } /* (the book's next page) */ /* (a comment as the book prints it: its own paragraphs) */

@@ -3082,16 +3082,23 @@ function renderCommentaryPage() {
   // lift, not the click: the text is split into words as it's first touched, and the click can be lost with it.
   let refDown = null;
   cm.listEl.addEventListener('pointerdown', (e) => {
-    const r = e.target.closest('.c-ref');
+    const r = e.target.closest('.c-ref, .strongs');
     refDown = r && !state.selection && e.button === 0 ? { r, x: e.clientX, y: e.clientY, t: Date.now() } : null;
   }, { capture: true });
   cm.listEl.addEventListener('pointerup', (e) => {
     const d = refDown; refDown = null;
     if (!d || Date.now() - d.t > LONG_PRESS_MS - 50 || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10 || state.selection) return;
-    openCommentaryRef(d.r.dataset.book, +d.r.dataset.ch, +d.r.dataset.v1 || null);
+    if (d.r.classList.contains('strongs')) { // (a Greek or Hebrew word: what it is — and the click that follows the lift
+      // isn't let through to the sheet's backdrop, which would close it at once)
+      const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+      document.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => document.removeEventListener('click', swallow, { capture: true }), 600);
+      strongsSheet(d.r.dataset.id);
+    }
+    else openCommentaryRef(d.r.dataset.book, +d.r.dataset.ch, +d.r.dataset.v1 || null);
   });
   cm.listEl.addEventListener('pointercancel', () => { refDown = null; });
-  cm.listEl.addEventListener('click', (e) => { if (e.target.closest('.c-ref')) e.preventDefault(); });
+  cm.listEl.addEventListener('click', (e) => { if (e.target.closest('.c-ref, .strongs')) e.preventDefault(); });
   // Same bars as the Read page: a slim title bar on top and the tabs below, both sliding away while reading.
   // Back to the Bible text, with the words selected when the commentary was opened still selected.
   const backToBible = () => backFromCommentary();
@@ -3303,6 +3310,7 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
     // (References with no book name: in the Bible book that paragraph is about.)
     const where = await bookMap;
     leavesIn(sec).forEach((leaf, k) => linkBibleRefs(leaf, bibleBookAt(where, i, k)));
+    showStrongs(sec); // (G3704, H430: the Greek or Hebrew word)
     // ⋯ Open in the book: the shelf's reader, at the paragraph at the top of the screen.
     sec.openBook = () => {
       const top = cm.scroller.getBoundingClientRect().top + (document.querySelector('.c-head')?.offsetHeight || 0);
@@ -3412,6 +3420,7 @@ function commentarySection(meta, label, text, verseText, from, to) {
     verseText ? h('p', { class: 'c-verses', lang: 'en' }, verseText) : null,
     h('div', { class: 'commentary-text' }, text));
   linkBibleRefs(section.querySelector('.commentary-text'));
+  showStrongs(section.querySelector('.commentary-text'));
   return section;
 }
 
@@ -3560,6 +3569,51 @@ function linkBibleRefs(root, book = state.pos.book) {
     frag.append(text.slice(at));
     t.replaceWith(frag);
   }
+}
+
+/* ----- Strong's numbers in commentary text (G3704, H430): shown as the Greek or Hebrew word itself ----- */
+// A tap on one: its word, transliteration, meaning and number (Strong's dictionaries, Open Scriptures' edition, CC BY-SA).
+const strongsWords = new Map(); // "G3704" -> { lemma, translit, def, kjv } | null (not in the dictionary)
+const STRONGS_RE = /(?<![A-Za-z0-9])([GH])0*(\d{1,4})(?![0-9])/g;
+async function showStrongs(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest('.strongs, .c-ref, a, button') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+  const texts = [];
+  while (walker.nextNode()) if (/[GH]\d/.test(walker.currentNode.nodeValue)) texts.push(walker.currentNode);
+  if (!texts.length) return;
+  const ids = [...new Set(texts.flatMap((t) => [...t.nodeValue.matchAll(STRONGS_RE)].map((m) => m[1] + m[2])))].filter((id) => !strongsWords.has(id));
+  for (let i = 0; i < ids.length; i += 100) {
+    const part = ids.slice(i, i + 100);
+    try { const { entries } = await api('GET', `/api/strongs?ids=${part.join(',')}`); for (const id of part) strongsWords.set(id, entries[id] || null); }
+    catch { return; } // (offline: the numbers stay as they are)
+  }
+  for (const t of texts) {
+    if (!t.isConnected) continue;
+    const text = t.nodeValue, frag = document.createDocumentFragment();
+    let at = 0, any = false;
+    for (const m of text.matchAll(STRONGS_RE)) {
+      const id = m[1] + m[2], w = strongsWords.get(id);
+      if (!w?.lemma) continue;
+      const greek = m[1] === 'G';
+      frag.append(text.slice(at, m.index), h('span', { class: 'strongs', role: 'link', tabindex: 0, lang: greek ? 'grc' : 'he', dir: greek ? 'ltr' : 'rtl',
+        title: `${w.translit} · ${id}`, dataset: { id } }, document.createTextNode(w.lemma)));
+      at = m.index + m[0].length; any = true;
+    }
+    if (!any) continue;
+    frag.append(text.slice(at));
+    t.replaceWith(frag);
+  }
+}
+function strongsSheet(id) {
+  const w = strongsWords.get(id);
+  if (!w) return;
+  const greek = id[0] === 'G';
+  openSheet(() => [
+    h('h2', { class: 'strongs-word', lang: greek ? 'grc' : 'he', dir: greek ? 'ltr' : 'rtl' }, document.createTextNode(w.lemma)),
+    h('p', { class: 'handle-sub' }, document.createTextNode(`${w.translit} · ${greek ? (LANG === 'zh' ? '希腊文' : 'Greek') : (LANG === 'zh' ? '希伯来文' : 'Hebrew')} · Strong's ${id}`)),
+    w.def ? h('p', { class: 'strongs-def', lang: 'en' }, document.createTextNode(w.def)) : null,
+    w.kjv ? h('p', { class: 'strongs-kjv', lang: 'en' }, h('span', { class: 'handle-sub' }, 'KJV: '), document.createTextNode(w.kjv)) : null,
+    h('p', { class: 'bd-src' }, document.createTextNode("Strong's Greek and Hebrew dictionaries (1890, 1894) · Open Scriptures, CC BY-SA")),
+  ].filter(Boolean), { label: `Strong's ${id}` });
 }
 
 /* ----- Selecting commentary text ----- */

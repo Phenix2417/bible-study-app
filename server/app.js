@@ -710,6 +710,19 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     }, true],
 
     ['GET', /^\/api\/books$/, () => ({ books: BOOKS })],
+    // Strong's numbers (G3704, H430): the Greek or Hebrew word, its transliteration, Strong's definition and its KJV
+    // renderings. Up to 100 at a time: ?ids=G3588,G1137
+    ['GET', /^\/api\/strongs$/, ({ query }) => {
+      const ids = [...new Set(String(query.get('ids') || '').split(',').map((x) => x.trim().toUpperCase().replace(/^([GH])0*(?=\d)/, '$1')))]
+        .filter((x) => /^[GH]\d{1,4}$/.test(x)).slice(0, 100);
+      const data = strongsData();
+      const entries = Object.fromEntries(ids.filter((id) => data[id]).map((id) => {
+        const [lemma, translit, def, kjv] = data[id];
+        return [id, { lemma, translit, def, kjv }];
+      }));
+      return { status: 200, body: { entries, source: "Strong's Greek and Hebrew dictionaries (1890, 1894) · Open Scriptures", license: 'CC BY-SA' },
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=604800' } };
+    }],
     // Bible versions; the World English Bible is built in, the others are fetched once per chapter and kept.
     // Bookmarks: the person's whole list, read and saved as one (each: where — the Bible, a book or a PDF of theirs — and
     // a label to show).
@@ -1504,6 +1517,9 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
   }, { purgeChatFiles, sweepOrphans });
 }
 
+// Strong's dictionaries (Open Scriptures' edition, CC BY-SA; server/data/LICENSE-strongs), read the first time asked for.
+let strongsCache = null;
+const strongsData = () => (strongsCache ||= JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('./data/strongs.json.gz', import.meta.url))).toString('utf8')));
 export function createServer(db, opts) {
   const app = createApp(db, opts);
   return Object.assign(http.createServer(app), { purgeChatFiles: app.purgeChatFiles, sweepOrphans: app.sweepOrphans });
