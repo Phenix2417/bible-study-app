@@ -2474,6 +2474,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
   };
   let byLink = false; // (opened from a link in an entry: the new entry lights up)
   const show = async (w, openSrc = null) => {
+    dictBox.querySelector('.dict-credit').hidden = true; // (out of sight again: see below)
     trans?.querySelectorAll('.tw').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.w === w)));
     trans?.querySelector('.g-btn')?.setAttribute('aria-pressed', 'false');
     body.replaceChildren(h('p', { class: 'dict-muted' }, 'Looking up…'));
@@ -2680,11 +2681,20 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     buttons.find((b) => openSrc && b.dataset.src === openSrc)?.click();
   };
   const dictBox = h('div', { class: 'dict' }, trans, body,
-    h('p', { class: 'dict-credit' }, multi ? 'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA) · Recordings: Wikimedia Commons · Theology & doctrine: this app' : 'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA) · Recordings: Wikimedia Commons · Theology & doctrine: this app'));
+    h('p', { class: 'dict-credit', hidden: true }, multi ? 'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA) · Recordings: Wikimedia Commons · Theology & doctrine: this app' : 'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA) · Recordings: Wikimedia Commons · Theology & doctrine: this app'));
   // An ↑ button appears once the panel is scrolled down, and takes it back to the top.
   const toTop = h('button', { class: 'to-top', type: 'button', hidden: true, 'aria-label': 'Back to top', title: 'Back to top',
     onclick: () => dictBox.scrollTo({ top: 0, behavior: 'smooth' }) }, svg(ICONS.arrowUp));
   dictBox.addEventListener('scroll', () => { toTop.hidden = dictBox.scrollTop < 40; }, { passive: true });
+  // The sources' credits stay out of sight until the panel is scrolled on down past the end (or pulled up when it
+  // doesn't scroll).
+  const credit = dictBox.querySelector('.dict-credit');
+  const atEnd = () => dictBox.scrollTop + dictBox.clientHeight >= dictBox.scrollHeight - 2;
+  const showCredit = () => { if (!credit.hidden || !atEnd()) return; credit.hidden = false; requestAnimationFrame(() => dictBox.scrollBy({ top: credit.offsetHeight + 8, behavior: 'smooth' })); };
+  let touchY = null;
+  dictBox.addEventListener('touchstart', (e) => { touchY = atEnd() ? e.touches[0].clientY : null; }, { passive: true }); // (a swipe begun at the end)
+  dictBox.addEventListener('touchmove', (e) => { if (touchY != null && touchY - e.touches[0].clientY > 24) { touchY = null; showCredit(); } }, { passive: true });
+  dictBox.addEventListener('wheel', (e) => { if (e.deltaY > 0) showCredit(); }, { passive: true });
   bar.append(dictBox, toTop);
   // (The hint says only what can be done: no Grammar for Chinese, and nothing if no word in it can be looked up.)
   if (multi) {
