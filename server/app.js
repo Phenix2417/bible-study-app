@@ -196,6 +196,17 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
       JOIN friendships f ON f.user_a = MIN(n.user_id, :viewer) AND f.user_b = MAX(n.user_id, :viewer) AND f.status = 'accepted'
       WHERE (:book IS NULL OR (n.book = :book AND n.chapter = :chapter))
       ORDER BY n.updated_at DESC LIMIT 500`),
+    // Friends' notes in their shelf books, as for the Bible: those who share their notes with this person, on their
+    // copies of the same book (the same file, so the same places) — one book's, or all of them.
+    friendLibraryNotes: q(`SELECT n.*, u.username, u.display_name, b.sha256 AS sha, b.title AS book_title, b.author AS book_author, b.format AS book_format
+      FROM library_notes n
+      JOIN library_books b ON b.id = n.book_id AND b.user_id = n.user_id
+      JOIN users u ON u.id = n.user_id
+      JOIN shares s ON s.owner_id = n.user_id AND s.viewer_id = :viewer
+      JOIN friendships f ON f.user_a = MIN(n.user_id, :viewer) AND f.user_b = MAX(n.user_id, :viewer) AND f.status = 'accepted'
+      WHERE b.sha256 IS NOT NULL AND (:sha IS NULL OR b.sha256 = :sha)
+      ORDER BY n.updated_at DESC LIMIT 500`),
+    myBooksSha: q('SELECT id, sha256 FROM library_books WHERE user_id = ? AND sha256 IS NOT NULL'),
   };
 
   Object.assign(stmt, {
@@ -363,9 +374,19 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     return out;
   }
 
+  // A passage or note from a shelf book, checked: { kind: 'book' | 'booknote', title, author, where (its chapter or page,
+  // as shown), chapter, start, end (places in the book), text, sha256 (which file: the one a friend can open it in) }.
+  function cleanBookRef(ref) {
+    const pos = (p) => (p && Number.isInteger(p.verse) && p.verse >= 0 && p.verse <= 1000000 && Number.isInteger(p.word) && p.word >= 0 && p.word <= 1000000 ? { verse: p.verse, word: p.word } : null);
+    const start = pos(ref.start), end = pos(ref.end), text = String(ref.text ?? '').trim().slice(0, 2000), title = String(ref.title ?? '').trim().slice(0, 200);
+    if (!start || !end || !text || !title || !Number.isInteger(ref.chapter) || ref.chapter < 0 || ref.chapter > 100000 || !/^[0-9a-f]{64}$/.test(ref.sha256 || '')) throw new HttpError(400, 'Invalid passage');
+    const author = String(ref.author ?? '').trim().slice(0, 120), where = String(ref.where ?? '').trim().slice(0, 80);
+    return { kind: ref.kind, title, ...(author ? { author } : {}), ...(where ? { where } : {}), chapter: ref.chapter, start, end, text, sha256: ref.sha256 };
+  }
   // A shared verse, checked: { book, chapter, start, end, version, text }.
   function cleanRef(ref) {
     if (!ref) return null;
+    if (ref.kind === 'book' || ref.kind === 'booknote') return cleanBookRef(ref);
     const n = (x, max) => (Number.isInteger(x) && x >= 1 && x <= max ? x : null);
     const book = BOOK_IDS.has(ref.book) ? ref.book : null, chapter = n(ref.chapter, 150), start = n(ref.start, 176);
     const end = n(ref.end, 176) || start, text = String(ref.text ?? '').trim().slice(0, 2000);
@@ -1505,6 +1526,20 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
           ...(alt ? { alt_version: alt.id, ...(alt.label ? { alt_label: alt.label } : {}) } : {}) });
       }
       return { notes: visible.map(noteOut) };
+    }, true],
+    // Friends' notes in shelf books: ?lib= one of this person's books (on friends' copies of the same file), else all of
+    // them — each with its book (title, author) and, when this person has that book too, their own copy's id (lib).
+    ['GET', /^\/api\/friends\/library-notes$/, async ({ me, query }) => {
+      let sha = null;
+      if (query.get('lib')) {
+        const b = myBook(me, query.get('lib'));
+        sha = b.sha256 || (library && await library.fingerprint(me.id, b.id).catch(() => null));
+        if (!sha) return { notes: [] };
+        if (!b.sha256) stmt.setLibrarySha.run(sha, b.id);
+      }
+      const mine = new Map(stmt.myBooksSha.all(me.id).map((b) => [b.sha256, b.id]));
+      return { notes: stmt.friendLibraryNotes.all({ viewer: me.id, sha }).map((n) => ({ ...libraryNoteOut(n), lib: mine.get(n.sha) || null,
+        libBook: { title: n.book_title, author: n.book_author, format: n.book_format, sha256: n.sha }, author: userOut(n.user_id, n.username, n.display_name) })) };
     }, true],
   ];
 

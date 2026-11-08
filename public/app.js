@@ -413,10 +413,10 @@ const textBookName = (id, version = state.version) => {
 const splitWords = (t) => t.split(/\s+/).filter(Boolean);
 
 function ref(n) {
-  if (n.lib) { // a note in one of the person's own books
-    const t = lib.books?.find((x) => x.id === n.lib)?.title || lib.current?.title || 'Book';
+  if (n.lib || n.libBook) { // a note in one of the person's own books (or a friend's note in theirs)
+    const t = lib.books?.find((x) => x.id === n.lib)?.title || n.libBook?.title || lib.current?.title || 'Book';
     const bk = lib.books?.find((x) => x.id === n.lib) || (lib.current?.id === n.lib ? lib.current : null);
-    const ch = bk?.format === 'pdf' ? pageLabel(n.page || lib.pageOf?.get(n.lib)?.(n.chapter + 1) || n.chapter + 1) : lib.opened.get(n.lib)?.chapterTitle(n.chapter);
+    const ch = (bk?.format || n.libBook?.format) === 'pdf' ? pageLabel(n.page || lib.pageOf?.get(n.lib)?.(n.chapter + 1) || n.chapter + 1) : lib.opened.get(n.lib)?.chapterTitle(n.chapter);
     return ch && ch !== t ? `${t} · ${ch}` : t;
   }
   const b = bookName(n.book);
@@ -713,7 +713,7 @@ async function openQuotedCommentary(q) {
 function noteActions(note, { close, afterDelete } = {}) {
   return [
     { id: `nm-edit-${note.id}`, label: 'Edit note', icon: ICONS.pencil, action: () => { close?.(); noteEditor(note); } },
-    note.lib ? null : { id: `nm-share-${note.id}`, label: 'Share to chat', icon: ICONS.message, action: () => { close?.(); shareVerse(noteVerse(note), note.body); } },
+    { id: `nm-share-${note.id}`, label: 'Share to chat', icon: ICONS.message, action: () => { close?.(); if (note.lib) shareBookNote(note, 'booknote', note.body); else shareVerse(noteVerse(note), note.body); } },
     { id: `nm-delete-${note.id}`, label: 'Delete', icon: ICONS.close, action: () => confirmDeleteNote(note, afterDelete || close) },
   ].filter(Boolean);
 }
@@ -1050,7 +1050,7 @@ function pageNotes() {
       friends: [...friends, ...allFriends.filter(here).map(shift), ...shadows(allFriends)],
     };
   }
-  if (reader.mode === 'book') return { mine: bookChapterNotes(), friends: [] };
+  if (reader.mode === 'book') return { mine: bookChapterNotes(), friends: friendBookNotes(lib.current?.id).filter((n) => n.chapter === lib.chapter) };
   return { mine: [], friends: [] };
 }
 function notesAt(p) {
@@ -4560,10 +4560,37 @@ function chatTime(at) {
   if (at >= startOfToday - 6 * day) return t.toLocaleDateString(locale, { weekday: 'short' });
   return t.toLocaleDateString(locale, { month: 'numeric', day: 'numeric' });
 }
-const verseRef = (v) => `${bookName(v.book)} ${v.chapter}:${v.start}${v.end > v.start ? `–${v.end}` : ''}`;
+const isBookRef = (v) => v?.kind === 'book' || v?.kind === 'booknote'; // (a passage or note from a shelf book)
+const verseRef = (v) => (isBookRef(v) ? (v.where && v.where !== v.title ? `${v.title} · ${v.where}` : v.title)
+  : `${bookName(v.book)} ${v.chapter}:${v.start}${v.end > v.start ? `–${v.end}` : ''}`);
+// A shelf book's passage (kind 'book') or note ('booknote') to send in chat: its book (which file: so a friend with the
+// same book opens it there), where in it, the words. Null if the book's file isn't known yet.
+function bookPassage(n, kind) {
+  const b = (lib.books || []).find((x) => x.id === n.lib) || (lib.current?.id === n.lib ? lib.current : null);
+  if (!b?.sha256) return null;
+  const full = ref(n), where = full.startsWith(`${b.title} · `) ? full.slice(b.title.length + 3) : '';
+  return { kind, title: b.title, ...(b.author ? { author: b.author } : {}), ...(where ? { where } : {}), chapter: n.chapter,
+    start: { verse: n.start.verse, word: n.start.word }, end: { verse: n.end.verse, word: n.end.word }, text: String(n.quote).slice(0, 2000), sha256: b.sha256 };
+}
+const shareBookNote = (n, kind, text = '') => { const p = bookPassage(n, kind); if (p) shareVerse(p, text); else toast("This book can't be shared yet. Try again in a moment."); };
+// A shelf book's passage or note in a conversation: its book, where in it, the words, and — for someone with the same
+// book on their shelf — a link to read it there.
+function bookPassageCard(v) {
+  return h('div', { class: 'verse-card book-card' },
+    h('div', { class: 'verse-card-head' + (v.kind === 'booknote' ? ' note-head' : '') }, `${tr(v.kind === 'booknote' ? 'Shared note' : 'Shared passage')} · ${verseRef(v)}`,
+      v.author ? h('span', { class: 'verse-card-version' }, v.author) : null),
+    h('p', { class: 'verse-card-text', lang: /[\u3400-\u9fff]/.test(v.text) ? 'zh-Hans' : 'en' }, v.text),
+    h('button', { class: 'text-btn verse-card-open', type: 'button', onclick: async () => {
+      if (!lib.books) { try { lib.books = (await api('GET', '/api/library')).books; } catch { /* offline */ } }
+      const mine = (lib.books || []).find((b) => b.sha256 === v.sha256);
+      if (!mine) return toast(tr('This book isn’t on your shelf.'));
+      openShelfBookAt(mine.id, { chapter: v.chapter, block: mine.format === 'pdf' ? 0 : v.start.verse });
+    } }, 'Open in book →'));
+}
 
 // A shared verse in a conversation: the reference, the text, and a link to read it.
 function verseCard(v) {
+  if (isBookRef(v)) return bookPassageCard(v);
   const known = (state.versions || []).some((x) => x.id === v.version);
   // The translations' names: as sent (the sender's own Bible may not be one this person has), else from the list.
   const name = (x) => x.label || ((state.versions || []).find((y) => y.id === x.version)?.short) || (x.version === 'web' ? 'WEB' : '');
@@ -4603,11 +4630,12 @@ function noteVerse(n) {
 // A verse opens the chat with it attached, so a comment can be written before sending; a note (text given) is sent as is.
 async function shareVerse(verse, text = '') {
   const message = { ref: verse, ...(text ? { body: text } : {}) };
+  const isNote = verse.kind === 'note' || verse.kind === 'booknote';
   const attach = (chat) => { state.chatAttach = verse; openChatPage(chat); };
   const target = state.shareTarget;
   if (target) {
     state.shareTarget = null;
-    if (verse.kind !== 'note') return attach(target);
+    if (!isNote) return attach(target);
     await sendToChat(target, message);
     return openChatPage(target);
   }
@@ -4617,7 +4645,7 @@ async function shareVerse(verse, text = '') {
     h('h2', {}, `Share ${verseRef(verse)}`),
     chats.length ? h('div', { class: 'chat-rows' }, ...chats.map((x) => h('button', { class: 'chat-row', type: 'button', onclick: async () => {
       close();
-      if (verse.kind !== 'note') return attach(x);
+      if (!isNote) return attach(x);
       if (await sendToChat(x, message)) toast(`Sent to ${x.name}`);
     } }, x.kind === 'group' ? avatar(null, x.name) : avatar(x.user), h('div', { class: 'chat-main' }, h('div', { class: 'chat-name' }, x.name)))))
       : h('p', { class: 'empty-inline' }, 'No chats yet. Add a friend in Chat first.'),
@@ -5469,13 +5497,14 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   // Highlights and notes saved on this page (a shelf book's): drawn on it; a tap on one opens its note.
   const bookId = opts.bookId || null;
   const notesHere = (n) => (bookId ? (lib.notes.get(bookId) || []).filter((x) => x.chapter === n - 1) : []);
+  const friendsHere = (n) => (bookId ? friendBookNotes(bookId).filter((x) => x.chapter === n - 1) : []);
   const paintMarks = async (sheet) => {
     const n = Number(sheet.dataset.n), pg = sheet.firstChild;
     const turn = (sheet.markTurn = (sheet.markTurn || 0) + 1); // (only the latest drawing counts: no doubles)
-    const notes = notesHere(n);
-    const words = notes.length ? await wordsOf(n) : [];
+    const notes = notesHere(n), friends = friendsHere(n);
+    const words = notes.length || friends.length ? await wordsOf(n) : [];
     if (turn !== sheet.markTurn) return;
-    pg.querySelectorAll('.pdf-mark, .pdf-note-mark').forEach((el) => el.remove());
+    pg.querySelectorAll('.pdf-mark, .pdf-note-mark, .pdf-friend, .pdf-friend-mark').forEach((el) => el.remove());
     // Each word once, in its latest highlight's colour (where highlights overlap, no second colour shows through).
     const owner = new Map();
     for (const note of [...notes].sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0))) {
@@ -5499,6 +5528,17 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
       pg.append(h('button', { class: 'mark mine pdf-note-mark', type: 'button', 'aria-label': 'Your note', title: 'Your note',
         style: `left:${((wd.x + wd.w - cl) / (cr - cl)) * 100}%;top:${((wd.y - ct) / (cb - ct)) * 100}%;font-size:${Math.max(9, size * 0.62)}px`,
         onclick: (e) => { e.stopPropagation(); noteViewer(note); } }, svg(ICONS.pencil)));
+    }
+    // Friends' notes: underlined in their colour, their initial after the last word (a tap shows their note), as in the Bible.
+    const [fl, ft, fr, fb] = cropOf(sheet);
+    for (const note of friends) {
+      const last = Math.min(note.end.verse, words.length - 1);
+      if (last < note.start.verse) continue;
+      for (const box of lineBoxes(words, note.start.verse, last)) pg.append(h('div', { class: 'pdf-friend', dataset: { f: note.color }, style: boxStyle(sheet, box) }));
+      const wd = words[last], size = (wd.h / (fb - ft)) * pg.clientHeight, name = dn(note.author);
+      pg.append(h('button', { class: `mark f-${note.color} pdf-friend-mark`, type: 'button', 'aria-label': `Note from ${name}`, title: `Note from ${name}`,
+        style: `left:${((wd.x + wd.w - fl) / (fr - fl)) * 100}%;top:${((wd.y - ft) / (fb - ft)) * 100}%;font-size:${Math.max(9, size * 0.62)}px`,
+        onclick: (e) => { e.stopPropagation(); openSheet(() => [h('h2', {}, 'Notes here'), noteCard(note, { friend: true })], { label: 'Notes on this passage' }); } }, firstChar(name)));
     }
   };
   const noteAt = async (cx, cy) => {
@@ -6074,7 +6114,7 @@ async function renderChatPage() {
     if (!attached) return attachBox.replaceChildren();
     attachBox.replaceChildren(
       h('div', { class: 'chat-attach-main' },
-        h('div', { class: 'chat-attach-head' }, `${tr('Shared verse')} · ${verseRef(attached)}${attached.label ? ` · ${[attached.label, attached.alt?.label].filter(Boolean).join(' + ')}` : ''}`),
+        h('div', { class: 'chat-attach-head' }, `${tr(isBookRef(attached) ? 'Shared passage' : 'Shared verse')} · ${verseRef(attached)}${attached.label ? ` · ${[attached.label, attached.alt?.label].filter(Boolean).join(' + ')}` : ''}`),
         h('div', { class: 'chat-attach-text' }, attached.text)),
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Remove', title: 'Remove', onclick: () => { attached = null; showAttach(); } }, svg(ICONS.close)));
   };
@@ -6512,7 +6552,7 @@ async function renderFriends() {
     for (const x of rows) {
       // (A quote's or a forward's own line isn't shown as it's sent: what's quoted, then the words, as in the message.)
       const said = x.last ? (({ rest, quote }) => [quote ? (LANG === 'zh' ? `「${quote}」` : `“${quote}”`) : '', rest.trim()].filter(Boolean).join(' '))(splitQuote(x.last.body)) : '';
-      const last = x.last?.deleted ? tr('This message was deleted') : x.last ? `${x.kind === 'group' && x.last.from ? `${dn(x.last.from)}：` : x.last.mine ? (LANG === 'zh' ? '我：' : 'You: ') : ''}${x.last.verse ? `${tr(x.last.verse.kind === 'note' ? 'Shared a note' : 'Shared')} ${verseRef(x.last.verse)}${said ? `：${said}` : ''}` : x.last.file ? `${fileLabel(x.last.file)}${said ? ` ${said}` : ''}` : said}` : '';
+      const last = x.last?.deleted ? tr('This message was deleted') : x.last ? `${x.kind === 'group' && x.last.from ? `${dn(x.last.from)}：` : x.last.mine ? (LANG === 'zh' ? '我：' : 'You: ') : ''}${x.last.verse ? `${tr(x.last.verse.kind === 'note' || x.last.verse.kind === 'booknote' ? 'Shared a note' : 'Shared')} ${verseRef(x.last.verse)}${said ? `：${said}` : ''}` : x.last.file ? `${fileLabel(x.last.file)}${said ? ` ${said}` : ''}` : said}` : '';
       kids.push(h('button', { class: 'chat-row', type: 'button', onclick: () => openChatPage(x) },
         x.kind === 'group' ? avatar(null, x.name) : avatar(x.user),
         h('div', { class: 'chat-main' },
@@ -6660,7 +6700,14 @@ function signOut(expired) {
 
 /* ---------------- Shelf: the person's own digital books ---------------- */
 const BOOK_ACCEPT = '.epub,.mobi,.azw3,.pdf,.txt,application/epub+zip,application/x-mobipocket-ebook,application/pdf,text/plain';
-const lib = { books: null, opened: new Map(), covers: new Map(), current: null, saveTimer: null, notes: new Map(), chapter: 0, blocks: [] };
+const lib = { books: null, opened: new Map(), covers: new Map(), current: null, saveTimer: null, notes: new Map(), friendNotes: new Map(), chapter: 0, blocks: [] };
+// Friends' notes in a shelf book (those who share their notes with this person, in their copy of the same book), shown
+// on it as in the Bible: fetched when it opens, then again when the app comes back; then: redraw them.
+async function loadFriendBookNotes(id, then) {
+  if (!state.auth || !id) return;
+  try { lib.friendNotes.set(id, (await api('GET', `/api/friends/library-notes?lib=${id}`)).notes); then?.(); } catch { /* offline: as before */ }
+}
+const friendBookNotes = (id) => (state.showFriends ? lib.friendNotes.get(id) || [] : []);
 const authHeaders = () => (state.auth ? { Authorization: `Bearer ${state.auth.token}` } : {});
 async function authFetch(path, opts = {}) {
   const local = await localLibrary(opts.method || 'GET', path, opts.body);
@@ -7188,19 +7235,53 @@ async function shelfNotesPage(only = null, { go = null } = {}) {
   await Promise.all(books.map(async (b) => {
     try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
   }));
-  const all = books.flatMap((b) => (lib.notes.get(b.id) || []).map((n) => [b, n])).sort(([, x], [, y]) => newestFirst(x, y));
-  const opened = await openedShelfBooks(all.map(([b]) => b));
-  const places = await Promise.all(all.map(([b, n]) => placeIn(b, opened.get(b.id), n.chapter, n.page, null, { block: n.start.verse, endBlock: n.end.verse })));
-  const sub = h('span');
-  let left = all.length;
-  const count = () => { sub.textContent = notesCount(left, only ? only.title : tr('Shelf'), !!only); };
-  count();
-  readerPage('Notes', sub, (close) => h('div', { class: 'toc-list b-notes-list' }, ...(all.length ? all.map(([b, n], i) => {
-    const place = places[i];
-    return listNoteCard(n, { title: place.main, over: only ? null : b.title, under: place.sub, close, onRemoved: () => { left--; count(); },
-      onClick: () => { close(); if (go) go(n); else openShelfBookAt(b.id, { chapter: n.chapter, block: b.format === 'pdf' ? 0 : n.start.verse }); } });
-  }) : [h('p', { class: 'empty-inline' }, only ? 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.'
-    : 'No highlights or notes in your books yet. Hold a word to select text, then pick a colour or Note.')])));
+  // Mine, or friends' (as in the Bible's notes): theirs in books they have, each opening in this person's copy when they
+  // have the same book too.
+  const myBooks = lib.books || books;
+  const seg = h('div', { class: 'segmented notes-seg', role: 'group', 'aria-label': 'Whose notes' });
+  const banner = h('div'), list = h('div', { class: 'b-notes-cards' }), sub = h('span');
+  let close = () => {}, friendsList = null;
+  const open = (b, n) => { close(); if (go && b.id === only?.id) go(n); else openShelfBookAt(b.id, { chapter: n.chapter, block: b.format === 'pdf' ? 0 : n.start.verse }); };
+  const draw = async () => {
+    const mine = state.notesTab !== 'friends';
+    seg.replaceChildren(
+      h('button', { 'aria-pressed': String(mine), onclick: () => { state.notesTab = 'mine'; saveScreen(); draw(); } }, 'Mine'),
+      h('button', { 'aria-pressed': String(!mine), onclick: () => { state.notesTab = 'friends'; saveScreen(); draw(); } }, "Friends'"));
+    banner.replaceChildren();
+    if (mine) {
+      const all = books.flatMap((b) => (lib.notes.get(b.id) || []).map((n) => [b, n])).sort(([, x], [, y]) => newestFirst(x, y));
+      const opened = await openedShelfBooks(all.map(([b]) => b));
+      const places = await Promise.all(all.map(([b, n]) => placeIn(b, opened.get(b.id), n.chapter, n.page, null, { block: n.start.verse, endBlock: n.end.verse })));
+      if (state.notesTab === 'friends') return;
+      let left = all.length;
+      const count = () => { sub.textContent = notesCount(left, only ? only.title : tr('Shelf'), !!only); };
+      count();
+      list.replaceChildren(...(all.length ? all.map(([b, n], i) => listNoteCard(n, { title: places[i].main, over: only ? null : b.title, under: places[i].sub, close,
+        onRemoved: () => { left--; count(); }, onClick: () => open(b, n) }))
+        : [h('p', { class: 'empty-inline' }, only ? 'No highlights or notes in this book yet. Hold a word to select text, then pick a colour or Note.'
+          : 'No highlights or notes in your books yet. Hold a word to select text, then pick a colour or Note.')]));
+      return;
+    }
+    if (!friendsList) {
+      list.replaceChildren(h('p', { class: 'empty-inline' }, 'Loading…'));
+      try { friendsList = (await api('GET', `/api/friends/library-notes${only ? `?lib=${only.id}` : ''}`)).notes; }
+      catch { friendsList = []; banner.replaceChildren(h('p', { class: 'error' }, "Couldn't load friends' notes. Check your connection.")); }
+    }
+    if (state.notesTab !== 'friends') return;
+    const notes = [...friendsList].sort(newestFirst);
+    const mineOf = (n) => myBooks.find((b) => b.id === n.lib) || null;
+    const opened = await openedShelfBooks(notes.map(mineOf).filter(Boolean));
+    const places = await Promise.all(notes.map((n) => { const b = mineOf(n); return b ? placeIn(b, opened.get(b.id), n.chapter, n.page, null, { block: n.start.verse, endBlock: n.end.verse }) : null; }));
+    if (state.notesTab !== 'friends') return;
+    sub.textContent = notesCount(notes.length, only ? only.title : tr('Shelf'), !!only);
+    list.replaceChildren(...(notes.length ? notes.map((n, i) => {
+      const b = mineOf(n);
+      return noteCard(n, { friend: true, title: places[i]?.main || (n.page ? pageLabel(n.page) : undefined), over: only ? null : b?.title || n.libBook?.title, under: b ? places[i].sub : tr('Not on your shelf'),
+        onClick: b ? () => open(b, n) : null });
+    }) : [h('p', { class: 'empty-inline' }, "Nothing here yet. Friends' notes appear once they turn on “Can see my notes” for you.")]));
+  };
+  readerPage('Notes', sub, (c) => { close = c; return h('div', { class: 'toc-list b-notes-list' }, seg, banner, list); });
+  draw();
 }
 // The shelf books' bookmarks (or one book's), each with its book, chapter (or printed page), opening the book there.
 async function shelfBookmarksPage(only = null, { go = null } = {}) {
@@ -7801,12 +7882,16 @@ async function openLibraryBookNow(b) {
       ...bookmarkItems(pdfPlace,
         () => shelfBookmarksPage(b, { go: (x) => ctl?.goTo(x.chapter + 1) })),
       { id: 'pdf-notes', label: 'Notes', icon: ICONS.notes, action: () => shelfNotesPage(b, { go: (n) => ctl?.goTo(n.chapter + 1) }) },
+      { id: 'pdf-friends', label: "Friends' notes", icon: ICONS.friendsNotes, toggle: { get: () => state.showFriends, set: (on) => {
+        state.showFriends = on; store.set('showFriends', on); onBookNotesChanged?.(); if (on) loadFriendBookNotes(b.id, () => onBookNotesChanged?.());
+      } } },
       { id: 'pdf-trim', label: 'Trim edges', icon: ICONS.crop, toggle: { get: () => !!ctl?.trim, set: (on) => ctl?.setTrim(on) } },
       { id: 'pdf-show-text', label: 'Show where the text is', icon: ICONS.serifAa, toggle: { get: () => !!ctl?.showText, set: (on) => ctl?.setShowText(on) } },
       { id: 'pdf-info', label: 'Book info', icon: ICONS.info, action: async () => bookInfoSheet(await pdfInfo(doc), b) },
       gesturesItem('pdf'),
     ], { lang: false });
     try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
+    loadFriendBookNotes(b.id, () => onBookNotesChanged?.());
     state.openPdf = b.id; saveScreen();
     const at = lib.openAt?.book === b.id ? lib.openAt : null; lib.openAt = null; // (from the shelf's notes or bookmarks)
     openPdfPages(b.title, doc, (at ? at.chapter : b.position?.chapter ?? 0) + 1, { onPage: save, menu, actions: [markBtn],
@@ -7846,6 +7931,10 @@ async function renderBookReader() {
       { id: 'bk-contents', label: 'Contents', icon: ICONS.contents, action: () => showContents() },
       { id: 'bk-goto', label: 'Go to chapter…', icon: ICONS.read, action: () => goToChapter() },
       { id: 'bk-notes', label: 'Notes', icon: ICONS.notes, action: () => showBookNotes() },
+      { id: 'bk-friends', label: "Friends' notes", icon: ICONS.friendsNotes, toggle: { get: () => state.showFriends, set: (on) => {
+        state.showFriends = on; store.set('showFriends', on); paint();
+        if (on) loadFriendBookNotes(b.id, () => { if (lib.current === b) { for (const n of pageNotes().friends) for (let v = n.start.verse; v <= n.end.verse; v++) wrapBookBlock(lib.blocks[v - 1]); paint(); } });
+      } } },
       ...bookmarkItems(bookPlace,
         () => shelfBookmarksPage(b, { go: (x) => show(x.chapter, { frac: x.frac || 0 }) })),
       bibleOnShelf(b) ? { id: 'bk-bible', label: 'Open as Bible', icon: ICONS.read, action: () => { saveBookPosition(true); openAsBible(b); } } : null,
@@ -7876,6 +7965,7 @@ async function renderBookReader() {
   // The selection bubble works here as on the Bible text: the same word selection, highlights and notes.
   try { lib.notes.set(b.id, (await api('GET', `/api/library/${b.id}/notes`)).notes); } catch { if (!lib.notes.has(b.id)) lib.notes.set(b.id, []); }
   if (state.tab !== 'book' || lib.current !== b) return stopLoading();
+  loadFriendBookNotes(b.id, () => { if (lib.current === b && reader.mode === 'book') { for (const n of pageNotes().friends) for (let v = n.start.verse; v <= n.end.verse; v++) wrapBookBlock(lib.blocks[v - 1]); paint(); } });
   Object.assign(reader, { mode: 'book', body, scroller, words: [], gaps: [], verseEls: [], handles: null, toolbar: null });
   body.addEventListener('pointerdown', (e) => { const blk = bookBlockAt(e.target); if (blk) wrapBookBlock(blk); }, { capture: true });
   attachReaderGestures(body);
@@ -7897,7 +7987,7 @@ async function renderBookReader() {
     body.replaceChildren(content, nav);
     reader.words = []; reader.gaps = []; reader.handles = null;
     indexBookBlocks(body);
-    for (const n of bookChapterNotes()) for (let v = n.start.verse; v <= n.end.verse; v++) wrapBookBlock(lib.blocks[v - 1]); // so highlights show
+    for (const n of [...bookChapterNotes(), ...pageNotes().friends]) for (let v = n.start.verse; v <= n.end.verse; v++) wrapBookBlock(lib.blocks[v - 1]); // so highlights show
     paint();
     const ct = book.chapterTitle(chapter);
     info.set({ title: ct && ct !== b.title ? `${b.title} · ${ct}` : b.title, at: partOfWhole(book.kind === 'pdf', chapter + 1, book.chapters.length) });
@@ -8005,8 +8095,10 @@ async function copyText(text) {
   try { await navigator.clipboard.writeText(text); toast('Copied'); return true; } catch { toast("Couldn't copy"); return false; }
 }
 // A book's (an EPUB's or a PDF's) bubble: highlighting and notes are kept with the book (draft(colour) gives the note).
-function bookBubble({ draft = null, quote, done, noteFirstDone = false, ...rest }) {
-  return selectionBubble({ ...rest, copy: quote, done,
+function bookBubble({ draft = null, quote, done, noteFirstDone = false, extra = [], ...rest }) {
+  // (Share to chat: the passage, from its book — as a verse is from the Bible.)
+  const share = draft && bubbleBtn('Share to chat', ICONS.message, () => { const d = draft('yellow'); done(); shareBookNote(d, 'book'); });
+  return selectionBubble({ ...rest, copy: quote, done, extra: [...(share ? [share] : []), ...extra],
     swatch: draft && ((c) => { saveBookNote(draft(c)); done(); toast('Highlighted'); }),
     note: draft && (() => { const d = draft('yellow'); if (noteFirstDone) done(); noteEditor(d, { isNew: true }); }) });
 }
@@ -8255,6 +8347,12 @@ document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !state.auth) return;
   flush().catch(() => {});
   if (state.tab === 'read' && state.showFriends) { await refreshChapterFriendNotes(); paint(); }
+  // (A shelf book open: its friends' notes again too.)
+  if (state.showFriends && state.tab === 'book' && reader.mode === 'book' && lib.current) {
+    const b = lib.current;
+    loadFriendBookNotes(b.id, () => { if (lib.current === b) { for (const n of pageNotes().friends) for (let v = n.start.verse; v <= n.end.verse; v++) wrapBookBlock(lib.blocks[v - 1]); paint(); } });
+  }
+  if (state.showFriends && state.openPdf) loadFriendBookNotes(state.openPdf, () => onBookNotesChanged?.());
   Promise.all([refreshFriends(), refreshChats()]).then(updateBadge);
 });
 // New messages show on the Chat tab's badge within a minute.

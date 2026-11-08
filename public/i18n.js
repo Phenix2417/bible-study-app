@@ -56,7 +56,7 @@ const ZH = {
   'Tap the red button to record (up to 1 minute).': '点红色按钮开始录制（最长 1 分钟）。', 'Tap the red button to record a voice message (up to 1 minute).': '点红色按钮录语音（最长 1 分钟）。',
   'Recording… tap again to stop.': '录制中…再点一下停止。', 'Play it back, then send it or record again.': '可以先回放，再发送或重录。',
   "Couldn't start recording on this device.": '这台设备无法开始录制。', "This browser can't record here.": '这个浏览器无法在这里录制。', "Couldn't play this voice message.": '无法播放这条语音。', Quote: '引用', 'Forward to': '转发给',
-  'Delete this message?': '删除这条消息？', 'Everyone in the chat will see “This message was deleted”.': '聊天中的每个人都会看到“此消息已删除”。', Message: '消息', 'That message was deleted': '这条消息已被删除', 'Message not found': '找不到这条消息', 'Add a comment (optional)': '添加留言（可选）', 'Shared note': '分享笔记', 'Shared a note': '分享了笔记', 'Open in Bible →': '在圣经中打开 →',
+  'Delete this message?': '删除这条消息？', 'Everyone in the chat will see “This message was deleted”.': '聊天中的每个人都会看到“此消息已删除”。', Message: '消息', 'That message was deleted': '这条消息已被删除', 'Message not found': '找不到这条消息', 'Add a comment (optional)': '添加留言（可选）', 'Shared note': '分享笔记', 'Shared passage': '分享段落', 'Not on your shelf': '不在你的书架上', 'Open in book →': '在书中打开 →', 'This book isn’t on your shelf.': '你的书架上没有这本书。', "This book can't be shared yet. Try again in a moment.": '这本书暂时还不能分享，请稍后再试。', 'Shared a note': '分享了笔记', 'Open in Bible →': '在圣经中打开 →',
   'Share to chat': '分享到聊天', 'Share a verse': '分享经文', 'Say something…': '说点什么…', 'Back to Chat': '返回聊天', members: '位成员',
   'Group name': '群名称', 'Add members': '添加成员', Create: '创建', Members: '成员', 'Rename group': '修改群名称', 'Leave group': '退出群聊', Leave: '退出',
   'Remove friend': '移除好友', 'Go to Bible': '去圣经', 'Select the verses to share': '请选中要分享的经文', 'Nothing found.': '没有找到。',

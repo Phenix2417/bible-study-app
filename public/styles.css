@@ -1111,6 +1111,11 @@ text-shadow: 0 0 3px var(--bg), 0 0 6px var(--bg), 0 0 10px var(--bg); }
 /* A PDF highlight with a note: the Bible's pencil, just after its last word. */
 .fp-page .pdf-note-mark { position: absolute; z-index: 2; margin: 0; padding: 0; border: 0; box-shadow: 0 1px 3px rgba(0,0,0,.25);
 transform: translate(-55%, -40%); } /* (on the highlight's top right corner: a PDF's words can't move aside for it) */
+/* A friend's note on a PDF: underlined in their colour (as in the Bible), their initial at its end. */
+.fp-page .pdf-friend { position: absolute; z-index: 1; pointer-events: none; border-bottom: 3px solid #d9b44a; box-sizing: border-box; }
+.fp-page .pdf-friend[data-f="green"] { border-color: #5fbf80; } .fp-page .pdf-friend[data-f="blue"] { border-color: #6c9de0; }
+.fp-page .pdf-friend[data-f="pink"] { border-color: #e27aa9; } .fp-page .pdf-friend[data-f="purple"] { border-color: #a78be6; }
+.fp-page .pdf-friend-mark { position: absolute; z-index: 2; margin: 0; transform: translate(-20%, -40%); }
 
 /* Like an app, not a web page: nothing on screen is selected by holding it (the readers have their own selection, with
 their bubble), no long-press picture menu, no tap flash. Typing boxes still select and edit as usual. */

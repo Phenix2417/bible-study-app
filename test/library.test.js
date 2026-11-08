@@ -163,6 +163,40 @@ test("notes in a person's own Bible reach friends, in their copy when they have 
   assert.deepEqual(seen.map((n) => [n.body, n.version]).sort(), [['esv note', danEsv.id], ['web note', 'web']]);
 });
 
+test("notes in shelf books reach friends who have the same book, as in the Bible", async () => {
+  const eve = await register('eve_b'), fay = await register('fay_b'), gus = await register('gus_b');
+  const me = async (t) => (await json('GET', '/api/me', t)).data.user;
+  const [eveId, fayId] = [(await me(eve)).id, (await me(fay)).id];
+  const befriend = async (a, b, bName, aId) => { await json('POST', '/api/friends/requests', a, { username: bName }); await json('POST', `/api/friends/${aId}/accept`, b); };
+  await befriend(eve, fay, 'fay_b', eveId); await befriend(eve, gus, 'gus_b', eveId);
+  await json('PUT', `/api/friends/${fayId}/sharing`, eve, { enabled: true }); // (Eve shares with Fay, not Gus)
+  const text = Buffer.from('Chapter 1\nPlaceholder words of a shared book.\nChapter 2\nMore placeholder words.');
+  const add = async (t, bytes, title) => (await (await upload(`/api/library?format=txt&title=${title}`, t, bytes)).json()).book;
+  const eveBook = await add(eve, text, 'Book'), fayBook = await add(fay, text, 'Same%20book'), fayOther = await add(fay, Buffer.from('Something else entirely.'), 'Other');
+  await add(gus, text, 'Book');
+  const n = { lib: eveBook.id, chapter: 1, start: { verse: 1, word: 0 }, end: { verse: 1, word: 2 }, color: 'green', quote: 'Placeholder words of', body: 'a note' };
+  assert.equal((await json('PUT', '/api/library-notes/libnote-eve-1', eve, n)).status, 200);
+
+  // Fay, with the same file, sees it in her copy; in another book, nothing.
+  let seen = (await json('GET', `/api/friends/library-notes?lib=${fayBook.id}`, fay)).data.notes;
+  assert.deepEqual(seen.map((x) => [x.body, x.lib, x.chapter, x.start.verse, x.author.username, x.libBook.title]), [['a note', fayBook.id, 1, 1, 'eve_b', 'Book']]);
+  assert.deepEqual((await json('GET', `/api/friends/library-notes?lib=${fayOther.id}`, fay)).data.notes, []);
+  // All of them (her Notes, Friends), each with her copy when she has the book.
+  seen = (await json('GET', '/api/friends/library-notes', fay)).data.notes;
+  assert.deepEqual(seen.map((x) => [x.body, x.lib]), [['a note', fayBook.id]]);
+  // Gus has the book but Eve doesn't share with him; a book that isn't hers is refused.
+  assert.deepEqual((await json('GET', '/api/friends/library-notes', gus)).data.notes, []);
+  assert.equal((await json('GET', `/api/friends/library-notes?lib=${eveBook.id}`, fay)).status, 404);
+  // A passage or a note from the book, sent in chat: its book (which file), where in it, the words.
+  const passage = { kind: 'booknote', title: 'Book', author: 'Someone', where: 'Chapter 1', chapter: 1, start: n.start, end: n.end, text: n.quote, sha256: eveBook.sha256 };
+  assert.equal((await json('POST', `/api/messages/${fayId}`, eve, { ref: passage, body: 'a note' })).status, 201);
+  assert.equal((await json('POST', `/api/messages/${fayId}`, eve, { ref: { ...passage, sha256: 'nope' } })).status, 400);
+  assert.equal((await json('POST', `/api/messages/${fayId}`, eve, { ref: { ...passage, start: { verse: -1, word: 0 } } })).status, 400);
+  const msgs = (await json('GET', `/api/messages/${eveId}`, fay)).data.messages;
+  assert.deepEqual(msgs.at(-1).ref, passage);
+  assert.equal(msgs.at(-1).body, 'a note');
+});
+
 test('each file is stored once: chat files, forwards and shelf books share one copy', async () => {
   const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
   const { openDb } = await import('../server/db.js');
