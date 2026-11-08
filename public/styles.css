@@ -569,6 +569,7 @@ body.bars-hidden .b-size-panel { display: none; }
 /* Book reader: the book's notes page */
 .b-notes-list { display: grid; align-content: start; gap: 12px; padding: 14px max(16px, env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
 .book-body .flash { animation: flash 1.6s ease-out; border-radius: 4px; }
+.c-list .commentary-text .flash, .dict .dict-head.flash { animation: flash 1.6s ease-out; border-radius: 4px; } /* (where a link went, lit up for a moment) */
 .b-notes-list .card { margin: 0; }
 .b-notes-cards { display: grid; gap: 12px; }
 

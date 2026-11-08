@@ -1109,6 +1109,8 @@ function followBookLinks(el, book, go) {
     if (i >= 0) go(i, link.dataset.anchor);
   });
 }
+// Light something up for a moment (the place a link went to), starting again if it's already lit.
+function flashEl(el) { if (!el) return; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
 // A page coming in from the side it was turned towards (dir > 0: from the right).
 function slideIn(el, dir) {
   el.classList.remove('slide-from-right', 'slide-from-left'); void el.offsetWidth;
@@ -2350,12 +2352,13 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     for (const m of String(text).matchAll(/[A-Za-z][A-Za-z'-]{2,}/g)) {
       const key = dictKey(m[0]);
       if (!key || key === self || /^(sth|sb)$/.test(key)) continue;
-      out.push(text.slice(last, m.index), h('button', { class: 'xref', type: 'button', title: `Look up ${m[0]}`, onclick: (e) => { e.stopPropagation(); body.closest('.dict')?.scrollTo({ top: 0 }); show(key); } }, m[0]));
+      out.push(text.slice(last, m.index), h('button', { class: 'xref', type: 'button', title: `Look up ${m[0]}`, onclick: (e) => { e.stopPropagation(); body.closest('.dict')?.scrollTo({ top: 0 }); byLink = true; show(key); } }, m[0]));
       last = m.index + m[0].length;
     }
     out.push(text.slice(last));
     return out.filter((x) => x !== '');
   };
+  let byLink = false; // (opened from a link in an entry: the new entry lights up)
   const show = async (w, openSrc = null) => {
     trans?.querySelectorAll('.tw').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.w === w)));
     trans?.querySelector('.g-btn')?.setAttribute('aria-pressed', 'false');
@@ -2380,6 +2383,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
       namePronRow(w),
       h('p', { class: 'dict-muted' }, 'Not in the English dictionary.'), bibleSlot, wikiSlot);
     else body.replaceChildren(...[...block(e, !e.base), ...(e.base ? [h('div', { class: 'dict-base' }, `Base form: ${e.base.word}`), ...block(e.base, true)] : []), bibleSlot, wikiSlot].filter(Boolean));
+    if (byLink || openSrc) { byLink = false; flashEl(body.querySelector('.dict-head')); }
     // A word English took straight from a language of the Bible's world: say which, under the pronunciations.
     const tokenText = (all.find((t) => dictKey(t) === w) || w).replace(/[’']s$/, '').replace(/^[^A-Za-z]+|[^A-Za-z'-]+$/g, '');
     originFor(tokenText, w).then((o) => {
@@ -3152,7 +3156,7 @@ async function loadCommentaryPage() {
     const target = sections.find((el) => +el.dataset.from <= v && v <= +el.dataset.to);
     if (target) {
       requestAnimationFrame(() => {
-        cm.scroller.scrollTop = target.offsetTop - cm.scroller.offsetTop - 8; target.classList.add('flash');
+        cm.scroller.scrollTop = target.offsetTop - cm.scroller.offsetTop - 8; flashEl(target);
         cm.homeTop = cm.scroller.scrollTop; // where the page opened; the arrow brings you back here
       });
     } else { toast(`No comment on verse ${v} in ${meta.name}. Showing the whole chapter.`); cm.homeTop = cm.scroller.scrollTop; }
@@ -3282,11 +3286,14 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
       // (The room under the title bar first — otherwise added a moment later, moving the text down after it's placed.)
       const head = document.querySelector('.c-head');
       if (head) cm.scroller.style.paddingTop = `${head.offsetHeight + 10}px`;
-      const el = at[1] != null && leavesIn(first)[at[1]];
+      const leaves = leavesIn(first), el = at[1] != null && leaves[at[1]];
       if (back) cm.scroller.scrollTop = posIn(first) + back.offset;
       else if (el) {
         cm.scroller.scrollTop += el.getBoundingClientRect().top - cm.scroller.getBoundingClientRect().top - (document.querySelector('.c-head')?.offsetHeight || 0) - 8;
-        el.classList.add('flash');
+        // (The whole comment it went to lights up for a moment: its paragraphs on this page.)
+        const ranges = (target ? target.at : (data.introductionAt || entries[0]?.at || [])).filter(([i]) => i === at[0]);
+        for (const [, a, z] of ranges) for (let k = a; k <= z; k++) flashEl(leaves[k]);
+        flashEl(el);
       }
       cm.homeTop = cm.scroller.scrollTop; // where the page opened; the arrow brings you back here
       cm.scroller.addEventListener('scroll', function onScroll() {
@@ -3825,7 +3832,9 @@ function goTo(pos, verse, select) {
   render().then(() => {
     if (verse && reader.verseEls[verse]) {
       reader.verseEls[verse].scrollIntoView({ block: 'center' });
-      if (!select) reader.verseEls[verse].classList.add('flash');
+      // (Every verse it went to lights up for a moment, selected or not.)
+      const last = Math.min(reader.verseEls.length - 1, Math.max(verse, (Array.isArray(select) ? select[1] : select?.end?.v) || verse));
+      for (let v = verse; v <= last; v++) flashEl(reader.verseEls[v]);
     } else if (reader.scroller) reader.scroller.scrollTop = 0;
     // Or reselect exact words {start, end}, e.g. the selection a commentary was opened from.
     if (select?.start) {
@@ -7344,7 +7353,8 @@ async function renderBookReader() {
     if (slide) slideIn(body, slide);
     requestAnimationFrame(() => {
       const target = (anchor && body.querySelector(`#${CSS.escape(ANCHOR_PREFIX + anchor)}`)) || (block && lib.blocks[block - 1]);
-      if (block && target) { target.classList.remove('flash'); void target.offsetWidth; target.classList.add('flash'); }
+      // (Where a link, a note or a bookmark went: lit up for a moment — for an anchor, its paragraph.)
+      if (target) flashEl(block ? target : target.closest(BOOK_BLOCKS) || (target.textContent.trim() ? target : target.nextElementSibling));
       if (target) scroller.scrollTop += target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 56;
       else scroller.scrollTop = frac * Math.max(0, scroller.scrollHeight - scroller.clientHeight);
       saveBookPosition();
