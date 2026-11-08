@@ -6536,6 +6536,14 @@ async function openShelfBook(b) {
 const shelfOpenError = (e) => (e instanceof OfflineError ? tr("You're offline. Books on your shelf need a connection to open.") : `${tr("This book couldn't be opened.").replace(/[.。]$/, '')} (${e.message})`);
 // A shelf book, in its reader: an EPUB always as an ebook (even one added as a Bible: Open as Bible opens that).
 async function openLibraryBook(b) {
+  // From the tap, a loading circle until the reader is up (and a second tap while it opens does nothing).
+  if (lib.opening) return;
+  const stop = loading();
+  lib.opening = () => { stop(); lib.opening = null; };
+  setTimeout(() => lib.opening?.(), 30000);
+  try { await openLibraryBookNow(b); } finally { if (b.format === 'pdf') lib.opening?.(); }
+}
+async function openLibraryBookNow(b) {
   // A PDF is read as it is: its pages as printed, from the page where you left off (kept as you read).
   if (b.format === 'pdf') {
     let doc;
@@ -6610,6 +6618,7 @@ async function renderBookReader() {
 );
   const screen = h('main', { class: 'screen commentary-page book-page' }, info.top, scroller, info.bottom, topBar, sizePanel, toolbar);
   mount(screen);
+  lib.opening?.(); // (the reader is up: its own circle shows while the book loads)
 
   let book;
   try {
