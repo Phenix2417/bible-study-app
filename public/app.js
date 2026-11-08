@@ -4961,7 +4961,9 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
     for (const it of tc.items) {
       const str = it.str || '';
       if (!str.trim()) continue;
-      const m = Util.transform(vp.transform, it.transform), size = Math.hypot(m[2], m[3]) || 10;
+      // (Its size: from how it's scaled, or the height pdf.js gives it, whichever is more — big display type is often
+      // scaled inside its font, and would come out tiny, leaving its words a sliver at their foot to press on.)
+      const m = Util.transform(vp.transform, it.transform), size = Math.max(Math.hypot(m[2], m[3]), (it.height || 0) * vp.scale) || 10;
       if (Math.abs(m[1]) > Math.abs(m[0])) continue; // (turned text)
       // Words: letters and numbers (a Chinese or Japanese character each); text in characters that aren't letters — a
       // PDF that keeps its text in codes of its own — by what's between its spaces, so it can still be selected.
