@@ -2534,7 +2534,12 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     onclick: () => dictBox.scrollTo({ top: 0, behavior: 'smooth' }) }, svg(ICONS.arrowUp));
   dictBox.addEventListener('scroll', () => { toTop.hidden = dictBox.scrollTop < 40; }, { passive: true });
   bar.append(dictBox, toTop);
-  if (multi) body.replaceChildren(h('p', { class: 'dict-muted' }, 'Tap any word above for its definition, or Grammar to analyse the passage.'));
+  // (The hint says only what can be done: no Grammar for Chinese, and nothing if no word in it can be looked up.)
+  if (multi) {
+    const lookable = all.some((t) => dictKey(t));
+    body.replaceChildren(...(chinese ? (lookable ? [h('p', { class: 'dict-muted' }, 'Tap any word above for its definition.')] : [])
+      : [h('p', { class: 'dict-muted' }, 'Tap any word above for its definition, or Grammar to analyse the passage.')]));
+  }
   else show(words[0]);
 }
 

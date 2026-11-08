@@ -74,7 +74,7 @@ const ZH = {
   'Translating…': '翻译中…', 'Tap a word for its definition': '点一个词查看释义', 'Analysing…': '分析中…', 'Looking up…': '查询中…',
   'Translation needs a connection.': '翻译需要网络连接。', "Couldn't load the dictionary. Check your connection.": '无法载入词典，请检查网络连接。',
   'Not in the English dictionary.': '英文词典中没有这个词。', 'Pronunciation needs a connection.': '发音需要网络连接。',
-  'Tap any word above for its definition, or Grammar to analyse the passage.': '点上面任意一个词查看释义，或点“语法”分析这段经文。',
+  'Tap any word above for its definition, or Grammar to analyse the passage.': '点上面任意一个词查看释义，或点“语法”分析这段经文。', 'Tap any word above for its definition.': '点上面任意一个词查看释义。',
   'The topical Bible needs a connection.': '主题查经需要网络连接。', 'Show the English topical Bible entry': '显示英文主题查经条目', 'Topical Bible': '主题查经', '‹ Back to commentary': '‹ 返回注释',
   "Couldn't load the grammar tool. Check your connection and try again.": '无法载入语法工具，请检查网络连接后再试。',
   'Tap a part to see what it does. Automatic analysis (compromise) · may be wrong for unusual word order': '点一个部分查看它的作用。自动分析（compromise）· 语序特殊时可能不准',
