@@ -2528,14 +2528,15 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     // themselves — or, if none of them has the word, the first in the order that has it.
     const settle = {};
     const ready = Object.fromEntries(DICT_SOURCES.map((k) => [k, new Promise((r) => { settle[k] = (b) => r(b?.length ? b : null); })]));
-    // English: its definition, behind a button like the others (shown straight away if it's switched on).
+    // English: its definition — shown straight away if it's switched on (no button then), else behind a button like the
+    // others, in its place in the order.
     const auto = dictPrefs().auto;
     if (enEl) {
       enEl.hidden = !auto.has('english');
       const enBtn = h('button', { class: 'bd-jump src-english', type: 'button', dataset: { key: 'english' }, 'aria-label': 'Show the English definition',
         onclick: () => { enEl.hidden = false; reveal(enEl); } }, 'English');
       (enRes ? enRes.catch(() => null).then(() => enEl.isConnected) : Promise.resolve(true)).then((has) => {
-        if (has && bibleSlot.isConnected) addButtons(enBtn);
+        if (has && enEl.hidden && bibleSlot.isConnected) addButtons(enBtn);
         settle.english(has ? [enBtn] : null);
       });
     } else settle.english(null);
