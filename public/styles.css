@@ -1101,3 +1101,12 @@ border: 0; color: inherit; font: inherit; font-size: 16px; text-align: left; tou
 .chat-bubble.flash { animation: msg-flash 1.2s ease; }
 @keyframes msg-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--primary); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .forward-note { width: 100%; box-sizing: border-box; resize: vertical; }
+
+/* Loading: a circle in the middle of the screen, fading in only when it takes a moment. */
+.page-loading { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 60;
+  opacity: 0; animation: loading-in .2s ease .35s forwards; }
+.page-loading .spinner { width: 44px; height: 44px; border-radius: 50%; border: 4px solid color-mix(in srgb, var(--primary) 22%, transparent);
+  border-top-color: var(--primary); animation: spin .8s linear infinite; }
+@keyframes loading-in { to { opacity: 1; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .page-loading .spinner { animation-duration: 2.4s; } }

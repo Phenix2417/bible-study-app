@@ -396,6 +396,10 @@ function toast(msg) {
 
 // A notice sliding down from the top, on whatever page is open: an upload finished. A tap does `onTap` (e.g. opens
 // where the file went); it goes after a few seconds, or when swiped up. Several stack.
+// A loading circle in the middle of the screen, for an ebook, a chapter or a file that's slow to come (it fades in only
+// after a moment, so a quick load shows nothing). loading(): shows one until the returned stop() is called.
+const loadingCircle = () => h('div', { class: 'page-loading', role: 'status', 'aria-label': tr('Loading…') }, h('span', { class: 'spinner' }));
+function loading() { const el = loadingCircle(); document.body.append(el); return () => el.remove(); }
 function notifyTop({ title, body = '', icon = ICONS.check, onTap = null }) {
   let box = document.querySelector('.top-notes');
   if (!box) { box = h('div', { class: 'top-notes', 'aria-live': 'polite' }); document.body.append(box); }
@@ -3965,7 +3969,7 @@ async function previewChatFile(f) {
   }
   const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name), isText = /\.(txt|md|text)$/i.test(f.name);
   if (!isEpubFile(f) && !isPdf && !isText) return fail(tr("This kind of file can't be shown here. Save it to open it with another app."));
-  body.append(h('p', { class: 'empty-inline' }, 'Opening…'));
+  body.append(loadingCircle());
   let buf;
   try { const res = await fetch(url); if (!res.ok) throw new Error(); buf = await res.arrayBuffer(); }
   catch { return box.isConnected && fail(tr("Couldn't load this file. Check your connection and try again.")); }
@@ -3991,7 +3995,8 @@ async function previewChatFile(f) {
     if (shown) viewBars(body, false);
     shown = true;
     at = Math.max(0, Math.min(book.chapters.length - 1, i));
-    try { page.replaceChildren(await book.render(at)); } catch { page.replaceChildren(h('p', { class: 'error' }, "Couldn't show this part of the book.")); }
+    const stop = loading();
+    try { page.replaceChildren(await book.render(at).finally(stop)); } catch { page.replaceChildren(h('p', { class: 'error' }, "Couldn't show this part of the book.")); }
     const target = anchor && page.querySelector(`#${CSS.escape(ANCHOR_PREFIX + anchor)}`);
     if (target) target.scrollIntoView({ block: 'start' }); else scroller.scrollTop = 0;
     where.textContent = `${book.chapterTitle(at) || chapterLabel(at)} · ${at + 1}/${book.chapters.length}`;
@@ -4825,7 +4830,7 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
 // A PDF's pages as printed, full screen, from a given page. menu: a button for the top bar; onClose: when it's closed.
 function openPdfPages(title, doc, start = 1, { onPage = null, menu = null, actions = [], onClose = null, view = {}, onReady = null } = {}) {
   const cleanups = onClose ? [onClose] : [];
-  const body = h('div', { class: 'fp-body' }, h('p', { class: 'empty-inline' }, 'Opening…'));
+  const body = h('div', { class: 'fp-body' }, loadingCircle());
   fullScreenView({ title, titleClass: 'lib-title', menu, actions, body, cleanups });
   previewPdf(doc, body, cleanups, start, onPage, view).then((ctl) => onReady?.(ctl)).catch(() => body.replaceChildren(h('p', { class: 'error' }, "This PDF couldn't be shown.")));
 }
@@ -6576,7 +6581,7 @@ async function renderBookReader() {
   const info = readerInfo();
   info.set({ title: b.title });
   lib.info = info;
-  const body = h('div', { class: 'book-body', style: `--verse-size:${state.fontSize}px` }, h('p', { class: 'empty-inline' }, 'Opening…'));
+  const body = h('div', { class: 'book-body', style: `--verse-size:${state.fontSize}px` }, loadingCircle());
   const scroller = h('div', { class: 'c-scroll b-scroll', tabindex: 0 }, body);
   // Reader bars: shown on opening and on a tap, slid away while reading.
   const toLibrary = () => { clearSelection(); saveBookPosition(true); state.tab = 'books'; render(); };
@@ -6631,7 +6636,8 @@ async function renderBookReader() {
     opened = true;
     chapter = Math.max(0, Math.min(book.chapters.length - 1, i));
     clearSelection();
-    const content = await book.render(chapter);
+    const stop = loading();
+    const content = await book.render(chapter).finally(stop);
     if (state.tab !== 'book' || lib.current !== b) return;
     lib.chapter = chapter;
     const nav = h('div', { class: 'b-nav' },
