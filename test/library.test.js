@@ -267,7 +267,7 @@ test('shelf folders: made, renamed, holding books, deleted with their books kept
   assert.equal((await json('GET', '/api/library-folders', dee)).data.folders.length, 0);
 });
 
-test('a book sent in chat is kept past its month while it is on someone\'s shelf, and goes once it is on none', async () => {
+test('a book sent in chat expires from the chat after a month (its card keeps its cover); its one copy stays while on a shelf', async () => {
   const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
   const { openDb } = await import('../server/db.js');
   const { createServer } = await import('../server/app.js');
@@ -285,25 +285,29 @@ test('a book sent in chat is kept past its month while it is on someone\'s shelf
   const b = await json('POST', '/api/register', null, { username: 'keep_b', password: 'password1' });
   await json('POST', '/api/friends/requests', a.token, { username: 'keep_b' });
   await json('POST', `/api/friends/${a.user.id}/accept`, b.token);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const cover = (await json('POST', '/api/chat-files?name=cover.png', a.token, null, png)).file;
   const epub = Buffer.concat([Buffer.from('PK\u0003\u0004'), Buffer.alloc(26), Buffer.from('mimetypeapplication/epub+zip'), Buffer.alloc(6000, 7)]);
-  const book = (await json('POST', '/api/chat-files?name=kept.epub', a.token, null, epub)).file;
-  const other = (await json('POST', '/api/chat-files?name=note.bin', a.token, null, Buffer.from('a plain file, on no shelf'))).file;
+  const book = (await json('POST', `/api/chat-files?name=kept.epub&title=Kept%20Book&cover=${cover.id}`, a.token, null, epub)).file;
+  assert.equal(book.book.cover, cover.id);
   await json('POST', `/api/messages/${b.user.id}`, a.token, { body: '', file: { id: book.id } });
-  await json('POST', `/api/messages/${b.user.id}`, a.token, { body: '', file: { id: other.id } });
   const { book: onShelf } = await json('POST', '/api/library/from-chat', b.token, { file: book.id });
-  // A month and more later: the book stays (it's on b's shelf), the plain file goes.
+  const blobCount = () => fs.readdirSync(path.join(root, 'blobs')).filter((d) => !d.startsWith('.')).flatMap((d) => fs.readdirSync(path.join(root, 'blobs', d))).length;
+  const before = blobCount();
+  // A month and more later: the chat's book has expired (not downloadable), even though it's on b's shelf…
   db.prepare('UPDATE chat_files SET created_at = ?').run(Date.now() - 40 * 86400000);
-  await srv.purgeChatFiles();
-  let msgs = (await json('GET', `/api/messages/${a.user.id}`, b.token)).messages;
-  const fileOf = (id) => msgs.find((m) => m.file?.id === id)?.file;
-  assert.ok(!fileOf(book.id).expired);
-  assert.equal(fileOf(book.id).expiresAt, null);
-  assert.equal(fileOf(other.id).expired, true);
-  assert.equal((await fetch(`${base}/api/chat-file/${book.id}`)).status, 200);
-  // Off every shelf: it goes like any other.
+  await srv.purgeChatFiles(); await srv.sweepOrphans(); await blobs.sweep();
+  const msg = (await json('GET', `/api/messages/${a.user.id}`, b.token)).messages.find((m) => m.file?.id === book.id);
+  assert.equal(msg.file.expired, true);
+  assert.equal(msg.file.book.title, 'Kept Book'); // (its card keeps its title…)
+  assert.equal((await fetch(`${base}/api/chat-file/${cover.id}`)).status, 200); // (…and its cover)
+  assert.equal((await fetch(`${base}/api/chat-file/${book.id}`)).status, 404);
+  // …while the shelf's book, the same single copy, is still there.
+  assert.equal((await fetch(`${base}/api/library/${onShelf.id}/file`, { headers: { Authorization: `Bearer ${b.token}` } })).status, 200);
+  assert.equal(blobCount(), before);
+  // Off the shelf too: the copy goes.
   await json('DELETE', `/api/library/${onShelf.id}`, b.token);
-  await srv.purgeChatFiles();
-  msgs = (await json('GET', `/api/messages/${a.user.id}`, b.token)).messages;
-  assert.equal(fileOf(book.id).expired, true);
+  await srv.sweepOrphans(); await blobs.sweep();
+  assert.equal(blobCount(), before - 1);
   srv.close(); fs.rmSync(root, { recursive: true, force: true });
 });

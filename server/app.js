@@ -82,6 +82,10 @@ export function seedTestUsers(db, users) {
   return created;
 }
 
+// A chat picture that's the cover of a book some message still shows (its card keeps the cover after the book expires).
+const COVER_SHOWN = `cf.kind = 'image' AND (
+  EXISTS (SELECT 1 FROM messages m WHERE m.file IS NOT NULL AND json_extract(m.file, '$.book.cover') = cf.id)
+  OR EXISTS (SELECT 1 FROM chat_group_messages g WHERE g.file IS NOT NULL AND json_extract(g.file, '$.book.cover') = cf.id))`;
 export function createApp(db, { publicDir, trustProxy = false, commentary = null, pronounce = null, phonetics = null, translate = null, bibleDict = null, library = null, freeDict = null, versions = null, wiki = null, encyclopedias = null, chatFiles = null, uploadsDir = path.join(os.tmpdir(), 'bible-study-uploads') } = {}) {
   const q = (sql) => db.prepare(sql);
   const stmt = {
@@ -121,10 +125,10 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     addMessage: q('INSERT INTO messages (from_id, to_id, body, created_at, ref, file) VALUES (?, ?, ?, ?, ?, ?)'),
     addChatFile: q('INSERT INTO chat_files (id, user_id, name, type, kind, size, duration, created_at, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
     chatFile: q('SELECT * FROM chat_files WHERE id = ?'),
-    // (A book someone keeps on their shelf — the same file, by its content — isn't deleted with its chat message's month.)
-    oldChatFiles: q(`SELECT id FROM chat_files cf WHERE created_at < ?
-      AND NOT (cf.sha256 IS NOT NULL AND EXISTS (SELECT 1 FROM library_books lb WHERE lb.sha256 = cf.sha256)) LIMIT 500`),
-    onSomeShelf: q('SELECT 1 FROM library_books WHERE sha256 = ? LIMIT 1'),
+    // A month after it's sent, a chat file goes (the one copy of its bytes stays while a shelf has the same book) — but not
+    // a book's cover a message still shows: the expired book keeps its cover and title.
+    oldChatFiles: q(`SELECT id FROM chat_files cf WHERE created_at < ? AND NOT (${COVER_SHOWN}) LIMIT 500`),
+    coverShown: q(`SELECT 1 FROM chat_files cf WHERE cf.id = ? AND (${COVER_SHOWN})`),
     deleteChatFile: q('DELETE FROM chat_files WHERE id = ?'),
     setChatFileMeta: q('UPDATE chat_files SET meta = ? WHERE id = ?'),
     myChatFileBySha: q('SELECT * FROM chat_files WHERE user_id = ? AND sha256 = ? AND size = ? ORDER BY created_at DESC LIMIT 1'),
@@ -133,7 +137,8 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     unusedChatFiles: q(`SELECT id FROM chat_files cf WHERE created_at < ?
       AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.file IS NOT NULL AND json_extract(m.file, '$.id') = cf.id)
       AND NOT EXISTS (SELECT 1 FROM chat_group_messages g WHERE g.file IS NOT NULL AND json_extract(g.file, '$.id') = cf.id)
-      AND NOT EXISTS (SELECT 1 FROM chat_files b WHERE b.meta IS NOT NULL AND json_extract(b.meta, '$.cover') = cf.id) LIMIT 500`),
+      AND NOT EXISTS (SELECT 1 FROM chat_files b WHERE b.meta IS NOT NULL AND json_extract(b.meta, '$.cover') = cf.id)
+      AND NOT (${COVER_SHOWN}) LIMIT 500`),
     chatBytes: q('SELECT COALESCE(SUM(size), 0) AS total FROM chat_files WHERE user_id = ?'),
     lastMessage: q(`SELECT * FROM messages WHERE (from_id = :me AND to_id = :other) OR (from_id = :other AND to_id = :me) ORDER BY id DESC LIMIT 1`),
     // Group chats
@@ -349,7 +354,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
   // A file sent with a message: one uploaded to chat (by anyone: forwarding sends the same file on). Its id is its key.
   // (expiresAt: when it's deleted, CHAT_FILE_DAYS after it was sent.)
   const fileOut = (f) => ({ id: f.id, name: f.name, type: f.type, kind: f.kind, size: f.size, ...(f.duration ? { duration: f.duration } : {}),
-    expiresAt: onShelf(f) ? null : f.created_at + CHAT_FILE_DAYS * 86400000, // (kept while it's on someone's shelf)
+    expiresAt: f.created_at + CHAT_FILE_DAYS * 86400000,
     ...(f.meta ? { book: JSON.parse(f.meta) } : {}) });
   // A book's details for its card: title, author, and its cover (a picture this person sent to chat).
   // bible: whether it holds a Bible (so the app offers to add it as a Bible version).
@@ -361,10 +366,9 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
   // A message's file, marked expired once it's been deleted (a month after it was sent).
   const fingerprintFile = async (file) => { const h = crypto.createHash('sha256'); for await (const c of fs.createReadStream(file)) h.update(c); return h.digest('hex'); };
   const fileState = (f) => { const row = stmt.chatFile.get(f.id); return row ? fileOut(row) : { ...f, expired: true }; };
-  // A chat file stays while it's under a month old, or as long as someone has the same book on their shelf.
-  const onShelf = (f) => !!(f.sha256 && stmt.onSomeShelf.get(f.sha256));
-  const chatFileAlive = (f) => f.created_at >= now() - CHAT_FILE_DAYS * 86400000 || onShelf(f);
-  // Delete chat files more than CHAT_FILE_DAYS old (unless on a shelf): on start, then every hour.
+  // A chat file can be had for a month after it's sent (a book's cover, as long as a message shows the book).
+  const chatFileAlive = (f) => f.created_at >= now() - CHAT_FILE_DAYS * 86400000 || !!stmt.coverShown.get(f.id);
+  // Delete chat files more than CHAT_FILE_DAYS old: on start, then every hour.
   async function purgeChatFiles(at = now()) {
     let gone = 0;
     for (;;) {
