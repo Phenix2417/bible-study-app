@@ -3353,7 +3353,7 @@ function bibleRefPatterns() {
 }
 // Wrap the references in an element's text in tappable links (tapping one: that passage in the Bible, with a way back).
 // A Chinese one with no book name is in the same book as the one just before it (，十二29～31), or with 章 in the book
-// being read (六章31～46节); bare verse marks like a comment's own 十六42 stay as they are.
+// being read (六章31～46节, or after a "see": 见九27); bare verse marks like a comment's own 十六42 stay as they are.
 function linkBibleRefs(root, book = state.pos.book) {
   const p = bibleRefPatterns();
   if (!p) return;
@@ -3372,7 +3372,9 @@ function linkBibleRefs(root, book = state.pos.book) {
       let i = name ? p.zh.get(name) : -1;
       if (!name) {
         const joined = last && /^\s*[，,、；;及和与]\s*$/.test(text.slice(last.end, m.index));
-        if (joined) i = last.i; else if (zhang && v1) i = here; else { last = null; continue; }
+        // (after a "see" — 见九27, 参看十一章, 见第九章 — one in the book being read)
+        const see = /(见|参看|参阅|参照|参考|对照|比较|参|cf\.?)\s*第?\s*$/i.test(text.slice(Math.max(0, m.index - 6), m.index));
+        if (joined) i = last.i; else if ((zhang && v1) || (see && (zhang || v1))) i = here; else { last = null; continue; }
       } else if (!zhang && !v1) { last = null; continue; }
       const meta = state.books[i], ch = numberOfZh(cn);
       if (!meta || !(ch >= 1 && ch <= meta.chapters)) { last = null; continue; }
