@@ -910,7 +910,36 @@ function buildVerses(verses, alt = null, altVersion = null) {
   if (state.version !== 'web') frag.append(h('p', { class: 'version-credit' }, versionInfo().credit || versionInfo().name));
   reader.body.lang = isChineseVersion() ? versionInfo().lang : 'en';
   reader.body.append(frag);
+  fitHighlightRows(reader.body);
   attachReaderGestures(reader.body);
+}
+// Highlighted and selected words are coloured one line high exactly: each word's colour reaches up and down to the
+// middle of the space between lines, so the rows of a highlight meet — no gap, and no overlap (where it would show
+// darker). How far that is depends on the font and the line spacing, so it's measured, once for each kind of text
+// (as a share of the text size, which then fits at any size), and given to the words as --hl-pad.
+const hlPads = new Map();
+function fitHighlightRows(root) {
+  if (!root) return;
+  for (const host of new Set([...root.querySelectorAll('.w')].map((w) => w.parentElement))) {
+    if (host.style.getPropertyValue('--hl-pad')) continue;
+    const cs = getComputedStyle(host);
+    const fs = parseFloat(cs.fontSize), lh = parseFloat(cs.lineHeight);
+    if (!fs || !lh) continue; // (line-height: normal: the default padding)
+    const key = `${cs.fontFamily}|${cs.fontWeight}|${cs.fontStyle}|${(lh / fs).toFixed(4)}|${host.closest('[lang]')?.lang || ''}`;
+    let pad = hlPads.get(key);
+    if (pad == null) {
+      const probe = document.createElement('span');
+      probe.style.cssText = 'padding:0;border:0;margin:0;font:inherit';
+      probe.textContent = /^zh/.test(host.closest('[lang]')?.lang || '') ? '国g' : 'Hg';
+      host.append(probe);
+      const ch = probe.getBoundingClientRect().height;
+      probe.remove();
+      if (!ch) continue;
+      pad = Math.max(0, (lh - ch) / 2) / fs;
+      hlPads.set(key, pad);
+    }
+    host.style.setProperty('--hl-pad', `${pad.toFixed(4)}em`);
+  }
 }
 
 function chapterNotes() {
@@ -970,6 +999,9 @@ function paint() {
     const p = { v, w };
     const m = top(mine, p), f = top(friends, p);
     setAttr(el, 'data-c', m?.color); setAttr(el, 'data-f', f?.color);
+    // (A highlight's first and last words: the marker stroke's rough ends.)
+    const [ms, me] = m ? noteRange(m) : [];
+    el.classList.toggle('hl-s', !!m && !cmp(p, ms)); el.classList.toggle('hl-e', !!m && !cmp(p, me));
     el.classList.toggle('sel', !!sel && inRange(p, sel.start, sel.end));
   }
   for (const { v, w, el } of reader.gaps) {
@@ -3469,6 +3501,7 @@ function wrapCommentaryWords(textEl) {
     }
     t.replaceWith(frag);
   }
+  fitHighlightRows(textEl);
   reader.words = []; reader.gaps = [];
   for (const el of cm.listEl.querySelectorAll('.commentary-text[data-wrapped] .w, .commentary-text[data-wrapped] .g')) {
     (el.classList.contains('w') ? reader.words : reader.gaps).push({ v: +el.dataset.v, w: +el.dataset.w, el });
@@ -7428,6 +7461,7 @@ function wrapBookBlock(blk) {
     }
     t.replaceWith(frag);
   }
+  fitHighlightRows(blk);
   reader.words = []; reader.gaps = [];
   for (const el of reader.body.querySelectorAll('[data-wrapped] .w, [data-wrapped] .g')) (el.classList.contains('w') ? reader.words : reader.gaps).push({ v: +el.dataset.v, w: +el.dataset.w, el });
 }

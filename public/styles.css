@@ -10,7 +10,7 @@
   --error: #ffb4ab; --on-error: #690005;
   --divider: #2c3533;
   --handle: #f2a63b;
-  --sel: rgba(242, 166, 59, 0.32);
+  --sel: color-mix(in srgb, #f2a63b 32%, var(--bg)); --sel-over: rgba(242, 166, 59, 0.32);
   --hl-yellow: #857027;
   --hl-green: #2f6b45;
   --hl-blue: #33547d;
@@ -26,7 +26,7 @@ color-scheme: dark;
 :root {
     --bg: #f6faf8; --surface: #e6eeeb; --surface-2: #eef3f1; --pill: #cde8e0;
     --on-bg: #171d1c; --muted: #4f5a57; --primary: #006b58; --on-primary: #fff;
-    --error: #ba1a1a; --on-error: #fff; --divider: #d4dedb; --handle: #e08a10; --sel: rgba(242, 166, 59, 0.28);
+    --error: #ba1a1a; --on-error: #fff; --divider: #d4dedb; --handle: #e08a10; --sel: color-mix(in srgb, #f2a63b 28%, var(--bg)); --sel-over: rgba(242, 166, 59, 0.28);
     --hl-yellow: #f6e08e; --hl-green: #b9e4c6; --hl-blue: #bdd6f5; --hl-pink: #f3c3d9; --hl-purple: #dacbf5;
     --scrim: rgba(0, 0, 0, 0.35);
     --mark-bd: #006b58; --mark-easton: #9a5600; --mark-isbe: #1d5fbf; --mark-wiki: #6a3fc1;
@@ -80,13 +80,27 @@ user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch
 @keyframes flash { from { background: color-mix(in srgb, var(--primary) 25%, transparent); } to { background: transparent; } }
 .vnum { position: absolute; left: 0; top: 0; width: 1.4em; font: 400 .62em/calc(var(--verse-size) * 1.9) "Noto Serif", Georgia, serif;
 color: var(--muted); cursor: pointer; font-variant-numeric: tabular-nums; }
-.w, .g { padding: .3em 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+/* A word's colour fills its line exactly (--hl-pad, measured for each kind of text): the rows of a highlight meet,
+   with no gap and no overlap. Colours are solid, so even a hairline where rows meet never shows darker. */
+.w, .g { padding: var(--hl-pad, .3em) 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .w[data-c], .g[data-c] { color: var(--on-bg); }
 [data-c="yellow"] { background: var(--hl-yellow); }
 [data-c="green"] { background: var(--hl-green); }
 [data-c="blue"] { background: var(--hl-blue); }
 [data-c="pink"] { background: var(--hl-pink); }
 [data-c="purple"] { background: var(--hl-purple); }
+/* Highlights look drawn with a highlighter: one even band along each line (no seams between its words, nothing
+   darker where its rows meet), a faint felt-tip streak in the ink, and rough slanted ends where the stroke starts and
+   stops (reaching a little past the first and last letters, as a real stroke does). */
+.w[data-c], .g[data-c], .fp-page .pdf-mark {
+  background-image: repeating-linear-gradient(to bottom, transparent 0 .19em, rgb(0 0 0 / .022) .19em .24em, transparent .24em .41em, rgb(255 255 255 / .05) .41em .45em);
+}
+/* (Each word's colour reaches 1px into its neighbours' — the text doesn't move — so no hairline shows between them.) */
+.w[data-c], .g[data-c], .w.sel, .g.sel, .c-list .w.quoted, .c-list .g.quoted { padding-inline: 1px; margin-inline: -1px; }
+.w[data-c].hl-s { padding-left: .22em; margin-left: -.22em; clip-path: polygon(.16em -1px, calc(100% + 2px) -1px, calc(100% + 2px) calc(100% + 1px), .04em calc(100% + 1px), 0 72%, .1em 40%, .02em 14%); }
+.w[data-c].hl-e { padding-right: .26em; margin-right: -.26em; clip-path: polygon(-2px -1px, calc(100% - .08em) -1px, 100% 22%, calc(100% - .05em) 58%, calc(100% - .14em) calc(100% + 1px), -2px calc(100% + 1px)); }
+.w[data-c].hl-s.hl-e { clip-path: polygon(.16em -1px, calc(100% - .08em) -1px, 100% 22%, calc(100% - .05em) 58%, calc(100% - .14em) calc(100% + 1px), .04em calc(100% + 1px), 0 72%, .1em 40%, .02em 14%); }
+.fp-page .pdf-mark { border-radius: 0; clip-path: polygon(.6% 0, 99.4% 0, 100% 30%, 99.6% 100%, .3% 100%, 0 60%); }
 /* How many Bible dictionaries have this word: a small number after it (Read ⋯ → Dictionary counts). */
 /* Takes no room and touches nothing: an empty inline marker after the word's letters (no line break there), with the
 number raised above the end of the word, in the space between lines. */
@@ -101,7 +115,7 @@ body.no-word-marks .w .dn { display: none; }
 .w[data-f="pink"], .g[data-f="pink"] { text-decoration-color: #e27aa9; }
 .w[data-f="purple"], .g[data-f="purple"] { text-decoration-color: #a78be6; }
 .w.sel, .g.sel { background: var(--sel); }
-.w.sel[data-c], .g.sel[data-c] { box-shadow: inset 0 0 0 100px var(--sel); }
+.w.sel[data-c], .g.sel[data-c] { box-shadow: inset 0 0 0 100px var(--sel-over); } /* (over a highlight: its colour shows through) */
 
 .mark { display: inline-grid; place-items: center; width: 1.05em; height: 1.05em; margin: 0 .15em; border-radius: 50%;
 font: 600 .55em/1 Roboto, system-ui, sans-serif; vertical-align: .35em; border: 0; padding: 0; color: #fff; }
@@ -478,7 +492,7 @@ body.bars-hidden .to-top.page-top { bottom: calc(20px + env(safe-area-inset-bott
 .qref { text-align: left; }
 .quote-links { margin: -4px 0 14px; }
 .quote-links p { margin: 6px 0; font-size: 15px; color: var(--muted); }
-.c-list .w.quoted, .c-list .g.quoted { background: color-mix(in srgb, var(--primary) 20%, transparent); }
+.c-list .w.quoted, .c-list .g.quoted { background: color-mix(in srgb, var(--primary) 20%, var(--bg)); }
 .c-list .w.quoted.sel, .c-list .g.quoted.sel { background: var(--sel); }
 
 /* Reading a note: the pencil opens the editor */
