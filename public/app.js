@@ -92,6 +92,7 @@ const ICONS = {
   refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   speaker: '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/>',
   arrowUp: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  sort: '<path d="M7 4v16"/><path d="m3 16 4 4 4-4"/><path d="M17 20V4"/><path d="m13 8 4-4 4 4"/>',
   arrowDown: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   grip: '<circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/>',
@@ -5702,12 +5703,12 @@ function localStore(name, mode = 'readonly') {
 }
 const idb = (req) => new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
 const localBooks = async () => { try { return await idb((await localStore('books')).getAll()); } catch { return []; } };
-async function addLocalBook({ title, author, format, size, sha256, data, cover }) {
+async function addLocalBook({ title, author, format, size, sha256, data, cover, year = null }) {
   const id = `local-${newId().slice(0, 10)}`, now = Date.now();
   navigator.storage?.persist?.().catch(() => {}); // ask the browser not to clear it when space runs low
   await idb((await localStore('files', 'readwrite')).put(new Blob([data]), id));
   if (cover) await idb((await localStore('files', 'readwrite')).put(cover, `${id}.cover`));
-  const book = { id, local: true, title, author, format, size, sha256, hasCover: !!cover, position: null, createdAt: now, openedAt: null };
+  const book = { id, local: true, title, author, format, size, sha256, hasCover: !!cover, position: null, createdAt: now, openedAt: null, year, opens: 0 };
   await idb((await localStore('books', 'readwrite')).put(book));
   return book;
 }
@@ -5739,7 +5740,8 @@ async function localLibrary(method, path, body) {
   if (part === 'notes') return reply({ notes: (await idb((await localStore('notes')).getAll())).filter((n) => n.lib === id) });
   if (part === 'link') return reply({ url: URL.createObjectURL(await idb((await localStore('files')).get(id))) });
   if (method === 'PUT') {
-    const b = json(), next = { ...book, ...(b.title ? { title: String(b.title).trim().slice(0, 200) || book.title } : {}), ...(b.position ? { position: b.position, openedAt: Date.now() } : {}) };
+    const b = json(), next = { ...book, ...(b.title ? { title: String(b.title).trim().slice(0, 200) || book.title } : {}), ...(b.position ? { position: b.position, openedAt: Date.now() } : {}),
+      ...('year' in b ? { year: b.year } : {}), ...(b.opened ? { opens: (book.opens || 0) + 1, openedAt: Date.now() } : {}) };
     await idb((await localStore('books', 'readwrite')).put(next));
     return reply({ book: next });
   }
@@ -5754,6 +5756,42 @@ async function localLibrary(method, path, body) {
   return reply(book);
 }
 
+// Sorting the shelf (its ⋯ → Sort by…), kept on this phone: [key, name, value, newest/largest first by default, the
+// two directions' names]. Books without a value (no year yet, never opened…) go last either way.
+const SHELF_SORTS = [
+  ['recent', 'Recently opened', (b) => Math.max(b.openedAt || 0, b.createdAt || 0), true, ['Oldest first', 'Latest first']],
+  ['name', 'Name', (b) => b.title.toLocaleLowerCase(), false, ['A–Z', 'Z–A']],
+  ['author', 'Author', (b) => (b.author || '').toLocaleLowerCase() || null, false, ['A–Z', 'Z–A']],
+  ['year', 'Year', (b) => b.year ?? null, true, ['Oldest first', 'Newest first']],
+  ['progress', 'Progress', (b) => b.position?.progress ?? null, true, ['Least read first', 'Most read first']],
+  ['opens', 'Times opened', (b) => b.opens || 0, true, ['Least opened first', 'Most opened first']],
+  ['added', 'Date added', (b) => b.createdAt || 0, true, ['Oldest first', 'Latest first']],
+  ['size', 'Size', (b) => b.size || 0, true, ['Smallest first', 'Largest first']],
+  ['format', 'Format', (b) => b.format, false, ['A–Z', 'Z–A']],
+];
+const shelfSort = () => { const { key, desc } = store.get('shelfSort', {}); const s = SHELF_SORTS.find((x) => x[0] === key) || SHELF_SORTS[0]; return { s, desc: desc ?? s[3] }; };
+function sortShelf(books) {
+  const { s, desc } = shelfSort(), val = s[2], locale = LANG === 'zh' ? 'zh-CN' : undefined;
+  const byName = (a, b) => a.title.localeCompare(b.title, locale, { numeric: true });
+  return [...books].sort((a, b) => {
+    const x = val(a), y = val(b);
+    if (x == null || y == null) return (x == null) - (y == null) || byName(a, b);
+    const c = typeof x === 'string' ? x.localeCompare(y, locale, { numeric: true }) : x - y;
+    return (desc ? -c : c) || byName(a, b);
+  });
+}
+function shelfSortSheet(redraw) {
+  openSheet((close) => {
+    const { s: now, desc } = shelfSort();
+    return [h('h2', {}, 'Sort by'), h('div', { class: 'sort-list' }, ...SHELF_SORTS.map((s) => {
+      const on = s === now, d = on ? desc : s[3];
+      return h('button', { class: `option-row sort-row${on ? ' on' : ''}`, type: 'button', 'aria-pressed': String(on),
+        // (The one already chosen: tapped again, the other way round.)
+        onclick: () => { store.set('shelfSort', { key: s[0], desc: on ? !desc : s[3] }); close(); redraw(); } },
+        svg(on ? ICONS.check : ICONS.sort), h('span', { class: 'sort-name' }, s[1]), h('span', { class: 'sort-dir' }, tr(s[4][d ? 1 : 0])));
+    }))];
+  }, { label: 'Sort by' });
+}
 async function loadLibrary() {
   const { books: inAccount } = await api('GET', '/api/library');
   const recent = (b) => Math.max(b.openedAt || 0, b.createdAt || 0);
@@ -5774,18 +5812,19 @@ async function renderLibrary() {
   mount(h('main', { class: 'screen library-page' },
     h('div', { class: 'title-row' }, h('h1', {}, 'Shelf'), moreMenu([{ id: 'side-add-book', label: 'Add a book', icon: ICONS.addBook, action: pick },
       { id: 'shelf-notes', label: 'Notes', icon: ICONS.notes, action: () => shelfNotesPage() },
-      { id: 'shelf-bookmarks', label: 'Bookmarks', icon: ICONS.bookmarks, action: () => shelfBookmarksPage() }])),
+      { id: 'shelf-bookmarks', label: 'Bookmarks', icon: ICONS.bookmarks, action: () => shelfBookmarksPage() },
+      { id: 'shelf-sort', label: 'Sort by…', icon: ICONS.sort, action: () => shelfSortSheet(() => draw(lib.books || store.get(`library.${uid()}`, null))) }])),
     uploads, status, grid, input));
   drawUploads();
   const draw = (books, failed) => {
     status.replaceChildren(failed ? h('p', { class: 'error' }, "Couldn't refresh your shelf. Showing the saved list.") : '');
     if (!books?.length) {
       grid.replaceChildren(h('div', { class: 'lib-empty' },
-        h('p', {}, 'Add EPUB, PDF or text books from your phone, Google Drive or Dropbox. They’re kept in your account, so they open on any device you sign in on.'),
+        h('p', {}, 'Add EPUB, MOBI, PDF or text books from your phone, Google Drive or Dropbox. They’re kept in your account, so they open on any device you sign in on.'),
         h('button', { class: 'filled-btn', onclick: pick }, 'Add a book')));
       return;
     }
-    grid.replaceChildren(...books.map((b) => {
+    grid.replaceChildren(...sortShelf(books).map((b) => {
       const open = h('button', { class: 'lib-open', type: 'button', 'aria-label': `Open ${b.title}`, onclick: () => openLibraryBook(b) },
         coverImg(b),
         h('span', { class: 'lib-title' }, b.title),
@@ -5842,27 +5881,27 @@ async function addOneBook(file, j, onProgress) {
   {
     if (j.cancelled) return;
     const format = formatOf(file);
-    if (!format) { toast(`${file.name}: only EPUB, PDF and text files can be added.`); return; }
+    if (!format) { toast(`${file.name}: only EPUB, MOBI, PDF and text files can be added.`); return; }
     const onPhone = file.size > SHELF_MAX; // kept on this phone only
     // Read the file once; everything below uses these bytes.
     let bytes;
     // (A real File has its own bytes() method, so the already-read copy goes under `data`.)
     try { bytes = file instanceof Blob ? await file.arrayBuffer() : file.data; } catch { toast(`${file.name} couldn't be read. Try choosing it again.`); return; }
-    let title = cleanBookTitle(file.name.replace(/\.[^.]+$/, '')) || file.name, author = '', cover = null;
-    if (format === 'pdf') { try { const doc = await openPdfBytes(bytes); cover = await pdfPageCover(doc); doc.destroy(); } catch { /* no cover then */ } }
+    let title = cleanBookTitle(file.name.replace(/\.[^.]+$/, '')) || file.name, author = '', cover = null, year = null;
+    if (format === 'pdf') { try { const doc = await openPdfBytes(bytes); cover = await pdfPageCover(doc); year = yearOf((await pdfInfo(doc)).date); doc.destroy(); } catch { /* no cover then */ } }
     if (format === 'epub' || format === 'mobi') {
       try {
         const book = await openEbook(bytes);
-        title = cleanBookTitle(book.title || '') || title; author = book.author || '';
+        title = cleanBookTitle(book.title || '') || title; author = book.author || ''; year = yearOf(book.info?.date);
         if (book.coverPath) cover = await coverOf(book);
-      } catch (e) { toast(`${file.name} couldn't be opened as an EPUB book (${e.message}).`); return; }
+      } catch (e) { toast(`${file.name} couldn't be opened as a book (${e.message}).`); return; }
     }
     if (onPhone) {
       try {
         const sha = await fingerprint(bytes);
         const same = (await localBooks()).find((x) => sha && x.sha256 === sha);
         if (same) { toast(`“${same.title}” is already on your shelf`); return; }
-        await addLocalBook({ title, author, format, size: bytes.byteLength, sha256: sha, data: bytes, cover });
+        await addLocalBook({ title, author, format, size: bytes.byteLength, sha256: sha, data: bytes, cover, year });
         notifyTop({ title, body: `${LANG === 'zh' ? '已加入书架' : 'Added to your shelf'} · ${tr('over 100 MB, so it stays on this phone only')}`, icon: ICONS.phone,
           onTap: () => { if (state.tab !== 'books') { state.tab = 'books'; render(); } } });
       } catch (e) { toast(`${title}: ${tr("couldn't be kept on this phone")} (${e.message})`); }
@@ -5878,6 +5917,7 @@ async function addOneBook(file, j, onProgress) {
         const r = await api('POST', '/api/library/same', { sha256: sha, size: bytes.byteLength, format, title, author }).catch(() => null);
         if (r?.book) {
           if (cover && !r.duplicate) await authFetch(`/api/library/${r.book.id}/cover`, { method: 'PUT', body: cover }).catch(() => {});
+          if (year && !r.duplicate) api('PUT', `/api/library/${r.book.id}`, { year }).catch(() => {});
           j.setProgress(1);
           notifyTop({ title: r.book.title, body: LANG === 'zh' ? '已加入书架' : 'Added to your shelf', icon: ICONS.books, onTap: () => { if (state.tab !== 'books') { state.tab = 'books'; render(); } } });
           return;
@@ -5892,12 +5932,15 @@ async function addOneBook(file, j, onProgress) {
       const { book, duplicate } = await job.promise;
       if (duplicate) { toast(`“${book.title}” is already on your shelf`); return; } // same file, whatever its name
       if (cover) await authFetch(`/api/library/${book.id}/cover`, { method: 'PUT', body: cover }).catch((e) => console.warn('cover not saved', e));
+      if (year) await api('PUT', `/api/library/${book.id}`, { year }).catch(() => {});
       notifyTop({ title: book.title, body: LANG === 'zh' ? '已加入书架' : 'Added to your shelf', icon: ICONS.books,
         onTap: () => { if (state.tab !== 'books') { state.tab = 'books'; render(); } } });
     } catch (e) { if (!e.cancelled) toast(e instanceof OfflineError ? "You're offline. Try again when you're connected." : `${title}: ${e.message}`); }
   }
 }
 // The cover for the shelf: a small JPEG, or the book's own picture when the phone can't shrink it.
+// A book's year, from the date it gives ("2009-04-01", "c. 1859"…): 1000–2199, else none.
+const yearOf = (date) => { const m = /\b(1\d{3}|2[01]\d{2})\b/.exec(String(date || '')); return m ? Number(m[1]) : null; };
 async function coverOf(book) {
   try {
     const img = await book.zip.read(book.coverPath);
@@ -6564,6 +6607,9 @@ async function openLibraryBook(b) {
   const stop = loading();
   lib.opening = () => { stop(); lib.opening = null; };
   setTimeout(() => lib.opening?.(), 30000);
+  // (One more time it's been opened, for sorting the shelf by it.)
+  b.opens = (b.opens || 0) + 1; b.openedAt = Date.now();
+  api('PUT', `/api/library/${b.id}`, { opened: true }).catch(() => {});
   try { await openLibraryBookNow(b); } finally { if (b.format === 'pdf') lib.opening?.(); }
 }
 async function openLibraryBookNow(b) {
@@ -6571,6 +6617,7 @@ async function openLibraryBookNow(b) {
   if (b.format === 'pdf') {
     let doc;
     try { doc = await openShelfPdf(b); } catch (e) { toast(shelfOpenError(e)); return; }
+    if (b.year == null) pdfInfo(doc).then((i) => { const year = yearOf(i.date); if (year) { b.year = year; api('PUT', `/api/library/${b.id}`, { year }).catch(() => {}); } }).catch(() => {}); // (a book added before years were kept)
     let timer = null;
     const save = (n) => {
       b.position = { chapter: n - 1, frac: 0, progress: n / doc.numPages };
@@ -6653,6 +6700,7 @@ async function renderBookReader() {
     return;
   }
   if (!b.hasCover && book.coverPath) saveCover(b, book); // a book added without its cover gets it now
+  if (b.year == null && yearOf(book.info?.date)) { b.year = yearOf(book.info.date); api('PUT', `/api/library/${b.id}`, { year: b.year }).catch(() => {}); } // (or its year)
   if (state.tab !== 'book' || lib.current !== b) return stopLoading();
 
   let chapter = Math.min(b.position?.chapter ?? 0, book.chapters.length - 1);

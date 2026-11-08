@@ -221,3 +221,22 @@ test('each file is stored once: chat files, forwards and shelf books share one c
   assert.equal(await blobs.sweep(), 1);
   srv.close();
 });
+
+test('a book keeps its year and how often it has been opened (for sorting the shelf); a MOBI book goes on the shelf', async () => {
+  const cy = await register('cyril');
+  const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(3000, 32)]);
+  const up = await upload('/api/library?format=pdf&title=Dated', cy, pdf); const upBody = await up.json(); assert.equal(up.status, 201, JSON.stringify(upBody)); const { book } = upBody;
+  assert.equal(book.year, null);
+  assert.equal(book.opens, 0);
+  let res = await json('PUT', `/api/library/${book.id}`, cy, { year: 1859 });
+  assert.equal(res.data.book.year, 1859);
+  assert.equal((await json('PUT', `/api/library/${book.id}`, cy, { year: 99 })).status, 400);
+  await json('PUT', `/api/library/${book.id}`, cy, { opened: true });
+  res = await json('PUT', `/api/library/${book.id}`, cy, { opened: true });
+  assert.equal(res.data.book.opens, 2);
+  assert.ok(res.data.book.openedAt > 0);
+  const { makeMobi } = await import('./fixtures/mobi.mjs');
+  res = await upload('/api/library?format=mobi&title=Kindle', cy, Buffer.from(makeMobi()));
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).book.format, 'mobi');
+});

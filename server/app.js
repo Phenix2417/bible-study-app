@@ -188,6 +188,8 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     setLibraryTitle: q('UPDATE library_books SET title = ?, updated_at = ? WHERE id = ? AND user_id = ?'),
     setLibraryPosition: q('UPDATE library_books SET position = ?, opened_at = ? WHERE id = ? AND user_id = ?'),
     setLibraryCover: q('UPDATE library_books SET has_cover = 1 WHERE id = ? AND user_id = ?'),
+    setLibraryYear: q('UPDATE library_books SET year = ? WHERE id = ? AND user_id = ?'),
+    countLibraryOpen: q('UPDATE library_books SET open_count = open_count + 1, opened_at = ? WHERE id = ? AND user_id = ?'),
     deleteLibraryBook: q('DELETE FROM library_books WHERE id = ? AND user_id = ?'),
     libraryNotes: q('SELECT * FROM library_notes WHERE user_id = ? AND book_id = ? ORDER BY created_at'),
     libraryNote: q('SELECT * FROM library_notes WHERE id = ?'),
@@ -210,7 +212,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
   const libraryNoteOut = (n) => ({ id: n.id, lib: n.book_id, chapter: n.chapter, start: { verse: n.block_start, word: n.word_start },
     end: { verse: n.block_end, word: n.word_end }, color: n.color, quote: n.quote, body: n.body, ...(n.page_label ? { page: n.page_label } : {}), createdAt: n.created_at, updatedAt: n.updated_at });
   const libraryOut = (b) => ({ id: b.id, title: b.title, author: b.author, format: b.format, size: b.size, hasCover: !!b.has_cover, sha256: b.sha256 || null,
-    position: b.position ? JSON.parse(b.position) : null, createdAt: b.created_at, openedAt: b.opened_at });
+    position: b.position ? JSON.parse(b.position) : null, createdAt: b.created_at, openedAt: b.opened_at, year: b.year ?? null, opens: b.open_count || 0 });
   const cleanText = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
   function myBook(me, id) {
     const b = stmt.libraryBook.get(id, me.id);
@@ -601,6 +603,13 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
           || (p.progress != null && !(p.progress >= 0 && p.progress <= 1))) throw new HttpError(400, 'Invalid position');
         stmt.setLibraryPosition.run(JSON.stringify({ chapter: p.chapter, frac: p.frac, progress: p.progress ?? null }), now(), id, me.id);
       }
+      // (For sorting: the year the book gives, and one more time it's been opened.)
+      if ('year' in body) {
+        const y = body.year;
+        if (y !== null && !(Number.isInteger(y) && y >= 1000 && y <= 2200)) throw new HttpError(400, 'Invalid year');
+        stmt.setLibraryYear.run(y, id, me.id);
+      }
+      if (body.opened === true) stmt.countLibraryOpen.run(now(), id, me.id);
       return { book: libraryOut(myBook(me, id)) };
     }, true],
     // Highlights and notes in a book (private, like the book).

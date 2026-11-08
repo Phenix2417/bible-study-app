@@ -1110,3 +1110,8 @@ border: 0; color: inherit; font: inherit; font-size: 16px; text-align: left; tou
 /* A shelf book's format, small in its cover's bottom-right corner. */
 .lib-fmt { position: absolute; right: 4px; bottom: 4px; padding: 2px 5px; border-radius: 4px; background: rgba(0,0,0,.55); color: #fff;
   font: 600 9px/1.2 Roboto, system-ui, sans-serif; letter-spacing: .06em; pointer-events: none; }
+
+/* Shelf ⋯ → Sort by: the one chosen ticked, each with which way round it goes. */
+.sort-row .sort-name { flex: 1; }
+.sort-row .sort-dir { color: var(--muted); font-size: 14px; }
+.sort-row.on .sort-name { font-weight: 600; color: var(--primary); }

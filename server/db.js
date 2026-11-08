@@ -186,6 +186,10 @@ export function openDb(file) {
   if (!db.prepare('PRAGMA table_info(notes)').all().some((c) => c.name === 'version')) db.exec("ALTER TABLE notes ADD COLUMN version TEXT NOT NULL DEFAULT 'web'");
   // A note in a PDF keeps the page's number as printed in the book (its place in the file can differ).
   if (!db.prepare('PRAGMA table_info(library_notes)').all().some((c) => c.name === 'page_label')) db.exec('ALTER TABLE library_notes ADD COLUMN page_label TEXT');
+  // For sorting the shelf: a book's year (as the book gives it) and how often it's been opened.
+  { const cols = db.prepare('PRAGMA table_info(library_books)').all().map((c) => c.name);
+    if (!cols.includes('year')) db.exec('ALTER TABLE library_books ADD COLUMN year INTEGER');
+    if (!cols.includes('open_count')) db.exec('ALTER TABLE library_books ADD COLUMN open_count INTEGER NOT NULL DEFAULT 0'); }
   // Kindle books (MOBI) on the shelf: the format's check is part of the table, so the table is rebuilt with it (once,
   // keeping every book and column as it is).
   const shelfSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'library_books'").get()?.sql || '';
