@@ -6976,7 +6976,11 @@ function bookOptions(b, { onSaved = renderLibrary, onDeleted = renderLibrary } =
           const message = `${tr(`“${b.title}” and its highlights and notes will be removed from your shelf.`)}${fromIt.length ? ` ${tr(`The commentary read from it goes too: ${fromIt.map((c) => c.name).join(', ')}.`)}` : ''}`;
           if (!await confirmSheet({ title: 'Delete this book?', message })) return;
           try {
-            await api('DELETE', `/api/library/${b.id}`); close(); toast('Book deleted'); onDeleted();
+            await api('DELETE', `/api/library/${b.id}`); close(); toast('Book deleted');
+            // (Off the shelf at once: the list it's drawn from, and its cover.)
+            lib.books = (lib.books || []).filter((x) => x.id !== b.id); store.set(`library.${uid()}`, lib.books);
+            const cover = lib.covers.get(b.id); if (cover) { URL.revokeObjectURL(cover); lib.covers.delete(b.id); }
+            onDeleted();
             forgetKeptBook(b.id); lib.opened.delete(b.id);
             if (fromIt.length) {
               const saved = state.auth?.user.commentaries;
