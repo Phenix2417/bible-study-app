@@ -2492,6 +2492,27 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
         place();
       }).catch(() => { /* no article, or Wikipedia unreachable: no buttons */ });
     }
+    // Theology (its names in the Bible's languages and others, related names, origin, definition) and, for a doctrine,
+    // Doctrine (what it teaches, how it was defined, the main views): buttons like the others, for the terms this app knows.
+    theologyFor(w).then((t) => {
+      if (!t || !bibleSlot.isConnected) return;
+      const head = body.querySelector('.dict-head');
+      const sec = (kind) => {
+        let section = null;
+        return () => {
+          section ||= bibleSlot.insertBefore(kind === 'doctrine' ? doctrineSection(t) : theologySection(t), bibleSlot.firstChild);
+          place();
+          const box = body.closest('.dict');
+          if (box) box.scrollBy({ top: section.getBoundingClientRect().top - box.getBoundingClientRect().top - 6, behavior: 'smooth' });
+          flashEl(section);
+        };
+      };
+      const btns = [h('button', { class: 'bd-jump src-theology', type: 'button', 'aria-label': `Theology: ${t.title.en}`, onclick: sec('theology') }, 'Theology'),
+        t.doctrine ? h('button', { class: 'bd-jump src-doctrine', type: 'button', 'aria-label': `Doctrine: ${t.title.en}`, onclick: sec('doctrine') }, 'Doctrine') : null].filter(Boolean);
+      const first = head?.querySelector('.bd-jump');
+      if (first) first.before(...btns); else head?.append(...btns);
+      place();
+    }).catch(() => { /* not loaded: no buttons */ });
     // The Greek or Hebrew behind the word (Strong's words the KJV renders with it: Hebrew when the Old Testament is being
     // read, Greek for the New; both elsewhere), as a button like the others — only if there are any.
     originalWordsFor(w).then((langs) => {
@@ -2560,7 +2581,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     place();
   };
   const dictBox = h('div', { class: 'dict' }, trans, body,
-    h('p', { class: 'dict-credit' }, multi ? 'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA)' : 'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA)'));
+    h('p', { class: 'dict-credit' }, multi ? 'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA) · Theology & doctrine: this app' : 'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA) · Theology & doctrine: this app'));
   // An ↑ button appears once the panel is scrolled down, and takes it back to the top.
   const toTop = h('button', { class: 'to-top', type: 'button', hidden: true, 'aria-label': 'Back to top', title: 'Back to top',
     onclick: () => dictBox.scrollTo({ top: 0, behavior: 'smooth' }) }, svg(ICONS.arrowUp));
@@ -3622,6 +3643,51 @@ async function showStrongs(root) {
     t.replaceWith(frag);
   }
 }
+/* ----- Theology and doctrine (public/theology.json): core terms, their names, origin, definition; doctrines' teaching ----- */
+let theology = null;
+function theologyFor(word) {
+  theology ||= fetch('/theology.json').then((r) => r.json()).then((d) => {
+    const by = new Map();
+    for (const e of d.entries) for (const t of e.terms) by.set(t, e);
+    return by;
+  }).catch((e) => { theology = null; throw e; });
+  const w = String(word || '').toLowerCase();
+  return theology.then((by) => by.get(w) || by.get(w.replace(/ies$/, 'y')) || by.get(w.replace(/es$/, '')) || by.get(w.replace(/s$/, '')) || null);
+}
+const LANG_NAMES = { he: ['Hebrew', '希伯来文'], arc: ['Aramaic', '亚兰文'], grc: ['Greek', '希腊文'], la: ['Latin', '拉丁文'], zh: ['Chinese', '中文'], en: ['English', '英文'] };
+const inLang = (x) => (x ? (LANG === 'zh' ? x.zh : x.en) || x.en || '' : '');
+const tn = (x) => document.createTextNode(x);
+// Its key verses, as links (to the Bible).
+function versesRow(verses) {
+  if (!verses?.length) return null;
+  const p = h('p', { class: 'bd-text th-verses' }, tn(verses.join('; ')));
+  linkBibleRefs(p, null);
+  return h('div', {}, h('div', { class: 'th-label' }, 'Key verses'), p);
+}
+function theologySection(t) {
+  return h('section', { class: 'bd src-theology', lang: LANG === 'zh' ? 'zh-Hans' : 'en' },
+    h('div', { class: 'bd-head' }, 'Theology', h('span', { class: 'bd-src' }, tn(` · ${inLang(t.title)}`))),
+    h('p', { class: 'bd-text' }, tn(inLang(t.definition))),
+    h('div', { class: 'th-label' }, 'Names'),
+    h('div', { class: 'th-names' }, ...t.names.map((n) => h('div', { class: 'th-name' },
+      h('span', { class: 'th-lang' }, tn(LANG_NAMES[n.lang]?.[LANG === 'zh' ? 1 : 0] || n.lang)),
+      h('span', { class: 'th-word', lang: n.lang === 'zh' ? 'zh-Hans' : n.lang, dir: n.lang === 'he' || n.lang === 'arc' ? 'rtl' : 'ltr' }, tn(n.text)),
+      n.tr ? h('span', { class: 'th-tr' }, tn(n.tr)) : null,
+      n.note ? h('span', { class: 'th-note' }, tn(inLang(n.note))) : null))),
+    t.related?.length ? h('div', {}, h('div', { class: 'th-label' }, 'Related names'), h('ul', { class: 'th-list' }, ...t.related.map((r) => h('li', {}, tn(inLang(r)))))) : null,
+    t.origin ? h('div', {}, h('div', { class: 'th-label' }, 'Origin'), h('p', { class: 'bd-text' }, tn(inLang(t.origin)))) : null,
+    versesRow(t.verses));
+}
+function doctrineSection(t) {
+  const d = t.doctrine;
+  return h('section', { class: 'bd src-doctrine', lang: LANG === 'zh' ? 'zh-Hans' : 'en' },
+    h('div', { class: 'bd-head' }, 'Doctrine', h('span', { class: 'bd-src' }, tn(` · ${inLang(t.title)}`))),
+    h('p', { class: 'bd-text' }, tn(inLang(d.summary))),
+    d.history ? h('div', {}, h('div', { class: 'th-label' }, 'How it was defined'), h('p', { class: 'bd-text' }, tn(inLang(d.history)))) : null,
+    d.views?.length ? h('div', {}, h('div', { class: 'th-label' }, 'Views'), h('ul', { class: 'th-list' }, ...d.views.map((v) => h('li', {}, tn(inLang(v)))))) : null,
+    versesRow(t.verses));
+}
+
 // The Greek or Hebrew words the KJV renders with an English word (see the dictionary bubble), kept for the session.
 const originalWords = new Map();
 // Both, each on its own (so neither crowds the other out): [{ which: 'G' | 'H', words }], the language of the testament

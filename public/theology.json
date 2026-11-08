@@ -1,0 +1,3177 @@
+{
+ "about": "Core theological terms: their names in the Bible's languages and others, related names and titles, origin, a short definition and key verses; for doctrines, a summary, how they were defined, and the main views. Written for this app from standard reference knowledge.",
+ "entries": [
+  {
+   "id": "god",
+   "terms": [
+    "god",
+    "gods",
+    "elohim",
+    "deity",
+    "godhead"
+   ],
+   "title": {
+    "en": "God",
+    "zh": "神（上帝）"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "אֱלֹהִים",
+     "tr": "Elohim",
+     "note": {
+      "en": "God (a plural of majesty)",
+      "zh": "神（尊荣的复数）"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "אֵל",
+     "tr": "El",
+     "note": {
+      "en": "God, the Mighty One",
+      "zh": "神，大能者"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "יהוה",
+     "tr": "YHWH (Yahweh)",
+     "note": {
+      "en": "God's personal name; “LORD” in most English Bibles",
+      "zh": "神的名字；和合本作“耶和华”"
+     }
+    },
+    {
+     "lang": "arc",
+     "text": "אֱלָהּ",
+     "tr": "Elah",
+     "note": {
+      "en": "God (in Daniel and Ezra)",
+      "zh": "神（但以理书、以斯拉记）"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "Θεός",
+     "tr": "Theos"
+    },
+    {
+     "lang": "la",
+     "text": "Deus"
+    },
+    {
+     "lang": "zh",
+     "text": "神 / 上帝",
+     "note": {
+      "en": "both used in the Chinese Union Version (神版, 上帝版)",
+      "zh": "和合本有“神版”和“上帝版”"
+     }
+    },
+    {
+     "lang": "en",
+     "text": "God"
+    }
+   ],
+   "related": [
+    {
+     "en": "El Shaddai (אֵל שַׁדַּי) — God Almighty",
+     "zh": "伊勒沙代——全能的神"
+    },
+    {
+     "en": "El Elyon (אֵל עֶלְיוֹן) — God Most High",
+     "zh": "伊勒以利昂——至高的神"
+    },
+    {
+     "en": "El Olam (אֵל עוֹלָם) — the Everlasting God",
+     "zh": "伊勒俄拉姆——永生的神"
+    },
+    {
+     "en": "El Roi (אֵל רֳאִי) — the God who sees",
+     "zh": "伊勒罗伊——看顾人的神"
+    },
+    {
+     "en": "YHWH Tsevaot (יהוה צְבָאוֹת) — the LORD of hosts",
+     "zh": "万军之耶和华"
+    },
+    {
+     "en": "Ehyeh asher ehyeh (אֶהְיֶה אֲשֶׁר אֶהְיֶה) — I AM WHO I AM",
+     "zh": "我是自有永有的"
+    },
+    {
+     "en": "Father, Creator, the Almighty",
+     "zh": "父、创造主、全能者"
+    }
+   ],
+   "origin": {
+    "en": "English “God” is from Old English god (Proto-Germanic *gudą). Hebrew Elohim is the plural of Eloah, used with singular verbs for the one God; El is the common Semitic word for god. Greek Theos and Latin Deus are the words of the Septuagint and the Vulgate.",
+    "zh": "英文 God 源自古英语 god（原始日耳曼语 *gudą）。希伯来文 Elohim 是 Eloah 的复数，指独一真神时配单数动词；El 是闪族语通用的“神”字。希腊文 Theos、拉丁文 Deus 分别是七十士译本和武加大译本的用词。"
+   },
+   "definition": {
+    "en": "The one eternal, almighty Creator and Lord of all, who has made himself known in creation, in Israel’s history and Scriptures, and — in Christian belief — in Jesus Christ; one God in three persons, Father, Son and Holy Spirit.",
+    "zh": "独一、永恒、全能的创造主和万有之主，借着创造、以色列的历史和圣经启示自己；基督教相信祂在耶稣基督里完全显明，是圣父、圣子、圣灵三位一体的独一真神。"
+   },
+   "verses": [
+    "Genesis 1:1",
+    "Exodus 3:14",
+    "Deuteronomy 6:4",
+    "John 4:24"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "There is one living and true God: eternal, almighty, all-knowing, everywhere present, holy, just and loving, the Creator and sustainer of all things, who is not made but makes.",
+     "zh": "只有一位又真又活的神：永恒、全能、全知、无所不在、圣洁、公义、慈爱，是万物的创造者和维持者，非受造，乃创造万有。"
+    },
+    "history": {
+     "en": "Israel’s confession “Hear, O Israel: the LORD our God, the LORD is one” (the Shema) underlies Jewish and Christian faith; the early creeds (Apostles’, Nicene) begin “I believe in one God, the Father Almighty, maker of heaven and earth”.",
+     "zh": "以色列的认信“以色列啊，你要听：耶和华我们神是独一的主”（示玛）是犹太教和基督教信仰的根基；早期信经（使徒信经、尼西亚信经）都以“我信独一的神，全能的父，创造天地的主”开始。"
+    },
+    "views": [
+     {
+      "en": "Classical theism: God is unchanging, timeless and without parts (Augustine, Aquinas, the Reformers).",
+      "zh": "古典有神论：神不改变、超越时间、纯一不可分（奥古斯丁、阿奎那、宗教改革家）。"
+     },
+     {
+      "en": "Open theism and process theology (modern minority views) see God as changing with or limited by time and creatures.",
+      "zh": "开放神论和进程神学（现代少数观点）认为神会随时间或受造物而改变或受其限制。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "jesus",
+   "terms": [
+    "jesus",
+    "yeshua",
+    "joshua"
+   ],
+   "title": {
+    "en": "Jesus",
+    "zh": "耶稣"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "יֵשׁוּעַ",
+     "tr": "Yeshua",
+     "note": {
+      "en": "short form of Yehoshua (Joshua), “Yahweh saves”",
+      "zh": "约书亚（Yehoshua）的简称，意为“耶和华拯救”"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "יְהוֹשֻׁעַ",
+     "tr": "Yehoshua"
+    },
+    {
+     "lang": "grc",
+     "text": "Ἰησοῦς",
+     "tr": "Iēsous"
+    },
+    {
+     "lang": "la",
+     "text": "Iesus"
+    },
+    {
+     "lang": "zh",
+     "text": "耶稣"
+    },
+    {
+     "lang": "en",
+     "text": "Jesus"
+    }
+   ],
+   "related": [
+    {
+     "en": "Christ / Messiah — the Anointed One",
+     "zh": "基督 / 弥赛亚——受膏者"
+    },
+    {
+     "en": "Immanuel — God with us",
+     "zh": "以马内利——神与我们同在"
+    },
+    {
+     "en": "Son of God; Son of Man; Son of David",
+     "zh": "神的儿子；人子；大卫的子孙"
+    },
+    {
+     "en": "Lord (Kyrios)",
+     "zh": "主"
+    },
+    {
+     "en": "the Word (Logos)",
+     "zh": "道"
+    },
+    {
+     "en": "Lamb of God; the Good Shepherd; the Bread of Life; the Light of the World",
+     "zh": "神的羔羊；好牧人；生命的粮；世界的光"
+    },
+    {
+     "en": "Alpha and Omega; King of kings and Lord of lords",
+     "zh": "阿拉法和俄梅戛；万王之王、万主之主"
+    },
+    {
+     "en": "Rabbi / Teacher; Jesus of Nazareth",
+     "zh": "拉比 / 夫子；拿撒勒人耶稣"
+    }
+   ],
+   "origin": {
+    "en": "Greek Iēsous renders Hebrew/Aramaic Yeshua, a short form of Yehoshua (Joshua), “Yahweh is salvation”; English Jesus came through Latin Iesus.",
+    "zh": "希腊文 Iēsous 音译希伯来/亚兰文 Yeshua，即 Yehoshua（约书亚）的简称，意为“耶和华是拯救”；英文 Jesus 经由拉丁文 Iesus 而来。"
+   },
+   "definition": {
+    "en": "Jesus of Nazareth, the central figure of Christianity: born of Mary, crucified under Pontius Pilate and, Christians believe, risen from the dead — the Messiah and the Son of God, fully God and fully man.",
+    "zh": "拿撒勒人耶稣，基督教的中心：由马利亚所生，在本丢彼拉多手下被钉十字架，基督徒相信祂从死里复活，是弥赛亚、神的儿子，完全的神，也是完全的人。"
+   },
+   "verses": [
+    "Matthew 1:21",
+    "Luke 2:11",
+    "John 1:14",
+    "Philippians 2:9-11"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "Jesus Christ is one person with two natures, fully God and fully man; he was born of the virgin Mary, lived without sin, died for sins, rose bodily, ascended, and will come again to judge.",
+     "zh": "耶稣基督是一个位格、两个本性，完全是神，也完全是人；祂由童贞女马利亚所生，无罪，为罪而死，身体复活，升天，将来要再来审判。"
+    },
+    "history": {
+     "en": "The Council of Chalcedon (451) defined Christ as one person “in two natures, without confusion, without change, without division, without separation”.",
+     "zh": "迦克墩会议（451）界定基督是一个位格“具有二性，不相混乱、不相交换、不相分开、不相离散”。"
+    },
+    "views": [
+     {
+      "en": "Rejected views: Arianism (not fully God), Apollinarianism (not fully human), Nestorianism (two persons), Eutychianism (one mixed nature).",
+      "zh": "被拒绝的观点：亚流主义（不完全是神）、亚波里拿留主义（不完全是人）、聂斯脱利主义（两个位格）、欧迪奇主义（二性混成一性）。"
+     },
+     {
+      "en": "The Oriental Orthodox churches (Coptic, Armenian, Ethiopian) did not accept Chalcedon’s wording (miaphysitism).",
+      "zh": "东方正统教会（科普特、亚美尼亚、埃塞俄比亚）不接受迦克墩的表述（合一性论）。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "christ",
+   "terms": [
+    "christ",
+    "messiah",
+    "anointed",
+    "messias"
+   ],
+   "title": {
+    "en": "Christ / Messiah",
+    "zh": "基督 / 弥赛亚"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "מָשִׁיחַ",
+     "tr": "Mashiach",
+     "note": {
+      "en": "anointed one",
+      "zh": "受膏者"
+     }
+    },
+    {
+     "lang": "arc",
+     "text": "מְשִׁיחָא",
+     "tr": "Meshiha"
+    },
+    {
+     "lang": "grc",
+     "text": "Χριστός",
+     "tr": "Christos"
+    },
+    {
+     "lang": "grc",
+     "text": "Μεσσίας",
+     "tr": "Messias"
+    },
+    {
+     "lang": "la",
+     "text": "Christus"
+    },
+    {
+     "lang": "zh",
+     "text": "基督 / 弥赛亚 / 受膏者"
+    },
+    {
+     "lang": "en",
+     "text": "Christ, Messiah"
+    }
+   ],
+   "related": [
+    {
+     "en": "the Anointed One; Son of David; King of Israel",
+     "zh": "受膏者；大卫的子孙；以色列的王"
+    },
+    {
+     "en": "prophet, priest and king (the three anointed offices)",
+     "zh": "先知、祭司、君王（三种受膏的职分）"
+    }
+   ],
+   "origin": {
+    "en": "Greek Christos, “anointed”, from chriō “to anoint”, translates Hebrew Mashiach; Messias is the Greek spelling of the Aramaic form.",
+    "zh": "希腊文 Christos 意为“受膏的”，源自 chriō（抹油），翻译希伯来文 Mashiach；Messias 是亚兰文形式的希腊拼法。"
+   },
+   "definition": {
+    "en": "The promised anointed King and Deliverer of Israel; in the New Testament, the title of Jesus.",
+    "zh": "神所应许、受膏的以色列君王和拯救者；新约中是耶稣的称号。"
+   },
+   "verses": [
+    "Psalm 2:2",
+    "John 1:41",
+    "Matthew 16:16",
+    "Acts 2:36"
+   ]
+  },
+  {
+   "id": "holy-spirit",
+   "terms": [
+    "spirit",
+    "ghost",
+    "paraclete",
+    "comforter",
+    "advocate"
+   ],
+   "title": {
+    "en": "Holy Spirit",
+    "zh": "圣灵"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "רוּחַ הַקֹּדֶשׁ",
+     "tr": "Ruach HaKodesh"
+    },
+    {
+     "lang": "he",
+     "text": "רוּחַ",
+     "tr": "ruach",
+     "note": {
+      "en": "wind, breath, spirit",
+      "zh": "风、气息、灵"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "Πνεῦμα Ἅγιον",
+     "tr": "Pneuma Hagion"
+    },
+    {
+     "lang": "grc",
+     "text": "Παράκλητος",
+     "tr": "Paraklētos",
+     "note": {
+      "en": "Comforter, Helper, Advocate",
+      "zh": "保惠师、训慰师"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "Spiritus Sanctus"
+    },
+    {
+     "lang": "zh",
+     "text": "圣灵 / 保惠师"
+    },
+    {
+     "lang": "en",
+     "text": "Holy Spirit, Holy Ghost"
+    }
+   ],
+   "related": [
+    {
+     "en": "Spirit of God; Spirit of Christ; Spirit of truth",
+     "zh": "神的灵；基督的灵；真理的圣灵"
+    },
+    {
+     "en": "the Comforter / Helper (Paraclete)",
+     "zh": "保惠师"
+    }
+   ],
+   "origin": {
+    "en": "Hebrew ruach and Greek pneuma both mean wind, breath and spirit; “Ghost” is from Old English gāst, “spirit”.",
+    "zh": "希伯来文 ruach 和希腊文 pneuma 都有“风、气息、灵”的意思；英文 Ghost 源自古英语 gāst（灵）。"
+   },
+   "definition": {
+    "en": "The Spirit of God, in Christian belief the third person of the Trinity, who gives life, inspired the Scriptures, and dwells in believers to guide, comfort and make them holy.",
+    "zh": "神的灵，基督教信仰中三位一体的第三位：赐生命、默示圣经，并住在信徒心里引导、安慰、使人成圣。"
+   },
+   "verses": [
+    "Genesis 1:2",
+    "John 14:26",
+    "Acts 2:4",
+    "Romans 8:26"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "The Holy Spirit is the third person of the Trinity, fully God: he gives life, inspired the Scriptures, convicts of sin, gives new birth, indwells believers, gives gifts, and makes them holy.",
+     "zh": "圣灵是三位一体的第三位格，完全是神：赐生命、默示圣经、叫人知罪、使人重生、内住信徒、赐下恩赐、使人成圣。"
+    },
+    "history": {
+     "en": "Confessed as “the Lord and giver of life” at Constantinople (381) against those who denied his divinity (the Pneumatomachians).",
+     "zh": "君士坦丁堡会议（381）认信祂是“主，赐生命者”，驳斥否认圣灵神性的人（反圣灵派）。"
+    },
+    "views": [
+     {
+      "en": "Cessationists hold that the miraculous gifts (tongues, prophecy, healing) ceased with the apostles; continuationists and Pentecostals hold they continue today.",
+      "zh": "终止论认为神迹性恩赐（方言、预言、医治）随使徒时代结束；延续论和五旬节派认为至今仍然延续。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "trinity",
+   "terms": [
+    "trinity",
+    "triune",
+    "trinitarian"
+   ],
+   "title": {
+    "en": "Trinity",
+    "zh": "三位一体"
+   },
+   "names": [
+    {
+     "lang": "grc",
+     "text": "Τριάς",
+     "tr": "Trias",
+     "note": {
+      "en": "first used by Theophilus of Antioch (c. 180)",
+      "zh": "最早见于安提阿的提阿非罗（约公元180年）"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "Trinitas",
+     "note": {
+      "en": "first used by Tertullian (c. 200)",
+      "zh": "最早见于特土良（约公元200年）"
+     }
+    },
+    {
+     "lang": "zh",
+     "text": "三位一体"
+    },
+    {
+     "lang": "en",
+     "text": "Trinity, Holy Trinity, Godhead"
+    }
+   ],
+   "related": [
+    {
+     "en": "Father, Son and Holy Spirit",
+     "zh": "圣父、圣子、圣灵"
+    },
+    {
+     "en": "homoousios (ὁμοούσιος) — “of one substance” (Council of Nicaea, 325)",
+     "zh": "同质（ὁμοούσιος，尼西亚会议，公元325年）"
+    },
+    {
+     "en": "hypostasis (ὑπόστασις) / persona — “person”",
+     "zh": "位格（ὑπόστασις / persona）"
+    },
+    {
+     "en": "ousia (οὐσία) / substantia — “being, substance”",
+     "zh": "本质（οὐσία / substantia）"
+    },
+    {
+     "en": "perichoresis (περιχώρησις) — mutual indwelling",
+     "zh": "互渗互存（περιχώρησις）"
+    }
+   ],
+   "origin": {
+    "en": "Latin trinitas, “threeness”, from trinus “threefold”. The word is not in the Bible; the doctrine was set out at the Councils of Nicaea (325) and Constantinople (381).",
+    "zh": "拉丁文 trinitas（“三而为一”），源自 trinus（三重的）。这个词不在圣经中；教义在尼西亚会议（325）和君士坦丁堡会议（381）中得到表述。"
+   },
+   "definition": {
+    "en": "The Christian doctrine that the one God exists eternally as three persons — Father, Son and Holy Spirit — distinct, co-equal and co-eternal, one in being.",
+    "zh": "基督教教义：独一的神永远以三个位格存在——圣父、圣子、圣灵，各有分别，同等、同永恒，本质为一。"
+   },
+   "verses": [
+    "Matthew 28:19",
+    "2 Corinthians 13:14",
+    "John 1:1",
+    "Matthew 3:16-17"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "One God in three persons — Father, Son and Holy Spirit. Each person is fully God; they are not three gods, nor one person in three roles; they are distinct in their relations (the Father begets, the Son is begotten, the Spirit proceeds).",
+     "zh": "一位神，三个位格——圣父、圣子、圣灵。每一位格都完全是神；不是三位神，也不是一位神扮演三种角色；三位格在彼此关系中有分别（父生子，子为父所生，圣灵由父［和子］而出）。"
+    },
+    "history": {
+     "en": "Defined against Arianism at the Council of Nicaea (325: the Son is homoousios, “of one substance”, with the Father) and the Council of Constantinople (381: the Spirit is “Lord and giver of life… worshipped and glorified together”); summed up in the Athanasian Creed. The Western addition “and the Son” (filioque) to the Creed remains a difference with the Eastern churches.",
+     "zh": "为驳斥亚流主义，在尼西亚会议（325年：子与父“同质”）和君士坦丁堡会议（381年：圣灵是“主，赐生命者……同受敬拜、同得荣耀”）中界定；亚他那修信经作了总结。西方教会在信经中加入“和子”（filioque），至今仍是与东方教会的分歧。"
+    },
+    "views": [
+     {
+      "en": "Errors the Church rejected: Arianism (the Son created), modalism / Sabellianism (one person in three modes), tritheism (three gods).",
+      "zh": "教会所拒绝的错误：亚流主义（子是受造的）、形态论 / 撒伯流主义（一个位格三种形态）、三神论（三位神）。"
+     },
+     {
+      "en": "Non-Trinitarian groups today include Jehovah’s Witnesses, Oneness Pentecostals and Unitarians.",
+      "zh": "今日不信三位一体的群体有耶和华见证人、独一神格五旬节派和一位论派。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "father",
+   "terms": [
+    "father",
+    "abba"
+   ],
+   "title": {
+    "en": "God the Father",
+    "zh": "父神（天父）"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "אָב",
+     "tr": "Av"
+    },
+    {
+     "lang": "arc",
+     "text": "אַבָּא",
+     "tr": "Abba",
+     "note": {
+      "en": "Father (as a child says it)",
+      "zh": "父啊（亲切的称呼）"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "Πατήρ",
+     "tr": "Patēr"
+    },
+    {
+     "lang": "la",
+     "text": "Pater"
+    },
+    {
+     "lang": "zh",
+     "text": "父 / 天父 / 阿爸"
+    },
+    {
+     "lang": "en",
+     "text": "Father"
+    }
+   ],
+   "related": [
+    {
+     "en": "Our Father in heaven; the Father of lights; the first person of the Trinity",
+     "zh": "我们在天上的父；众光之父；三位一体的第一位"
+    }
+   ],
+   "origin": {
+    "en": "Aramaic Abba, kept untranslated in the New Testament, was the word Jesus used in prayer.",
+    "zh": "亚兰文 Abba 在新约中保留原文，是耶稣祷告时所用的称呼。"
+   },
+   "definition": {
+    "en": "God as Father: of Israel, of Jesus his Son, and of all who believe in him; the first person of the Trinity.",
+    "zh": "神作为父：以色列的父、祂儿子耶稣的父，也是一切信祂之人的父；三位一体的第一位。"
+   },
+   "verses": [
+    "Matthew 6:9",
+    "Mark 14:36",
+    "Romans 8:15"
+   ]
+  },
+  {
+   "id": "lord",
+   "terms": [
+    "lord",
+    "adonai",
+    "kyrios"
+   ],
+   "title": {
+    "en": "Lord",
+    "zh": "主"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "אֲדֹנָי",
+     "tr": "Adonai",
+     "note": {
+      "en": "my Lord; read aloud in place of YHWH",
+      "zh": "我的主；诵读时用来代替 YHWH"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "יהוה",
+     "tr": "YHWH",
+     "note": {
+      "en": "printed “LORD” in capitals in English Bibles",
+      "zh": "英文圣经印作大写 LORD，和合本作“耶和华”"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "Κύριος",
+     "tr": "Kyrios"
+    },
+    {
+     "lang": "la",
+     "text": "Dominus"
+    },
+    {
+     "lang": "zh",
+     "text": "主 / 耶和华"
+    },
+    {
+     "lang": "en",
+     "text": "Lord, LORD"
+    }
+   ],
+   "related": [
+    {
+     "en": "Jesus is Lord (Kyrios Iēsous); Lord of lords",
+     "zh": "耶稣是主；万主之主"
+    }
+   ],
+   "origin": {
+    "en": "English lord is from Old English hlāford, “loaf-keeper”. The Septuagint put Kyrios where the Hebrew has YHWH, and the New Testament gives that title to Jesus.",
+    "zh": "英文 lord 源自古英语 hlāford（“守护面包的人”）。七十士译本以 Kyrios 翻译 YHWH，新约也以此称呼耶稣。"
+   },
+   "definition": {
+    "en": "Master and ruler; in the Bible, God himself, and in the New Testament also Jesus.",
+    "zh": "主人、统治者；圣经中指神自己，新约中也称耶稣为主。"
+   },
+   "verses": [
+    "Psalm 110:1",
+    "Romans 10:9",
+    "Philippians 2:11"
+   ]
+  },
+  {
+   "id": "yahweh",
+   "terms": [
+    "yahweh",
+    "jehovah",
+    "yhwh",
+    "tetragrammaton"
+   ],
+   "title": {
+    "en": "Yahweh (the LORD)",
+    "zh": "耶和华"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "יהוה",
+     "tr": "YHWH",
+     "note": {
+      "en": "the Tetragrammaton, God’s personal name",
+      "zh": "四字神名，神的名字"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "יָהּ",
+     "tr": "Yah",
+     "note": {
+      "en": "short form, as in Hallelu-Yah",
+      "zh": "简写，如“哈利路亚”中的 Yah"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "Κύριος",
+     "tr": "Kyrios",
+     "note": {
+      "en": "in the Septuagint",
+      "zh": "七十士译本的译法"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "Dominus",
+     "note": {
+      "en": "in the Vulgate",
+      "zh": "武加大译本的译法"
+     }
+    },
+    {
+     "lang": "zh",
+     "text": "耶和华"
+    },
+    {
+     "lang": "en",
+     "text": "Yahweh, Jehovah, the LORD"
+    }
+   ],
+   "related": [
+    {
+     "en": "I AM WHO I AM (Exodus 3:14)",
+     "zh": "我是自有永有的（出埃及记3:14）"
+    },
+    {
+     "en": "YHWH Yireh — the LORD will provide; YHWH Rapha — the LORD who heals",
+     "zh": "耶和华以勒——耶和华必预备；耶和华拉法——医治你的耶和华"
+    },
+    {
+     "en": "YHWH Nissi — the LORD is my banner; YHWH Shalom — the LORD is peace",
+     "zh": "耶和华尼西——耶和华是我的旌旗；耶和华沙龙——耶和华赐平安"
+    },
+    {
+     "en": "YHWH Ro’i — the LORD is my shepherd; YHWH Tsidkenu — the LORD our righteousness",
+     "zh": "耶和华罗伊——耶和华是我的牧者；耶和华齐根努——耶和华我们的义"
+    }
+   ],
+   "origin": {
+    "en": "Related to Hebrew hayah, “to be” (Exodus 3:14). Out of reverence it was read aloud as Adonai; “Jehovah” came from reading YHWH with Adonai’s vowels.",
+    "zh": "与希伯来文 hayah（“是”、“存在”）有关（出埃及记3:14）。犹太人出于敬畏诵读为 Adonai；Jehovah（耶和华）是把 YHWH 配上 Adonai 的元音而来。"
+   },
+   "definition": {
+    "en": "The personal, covenant name of the God of Israel, used about 6,800 times in the Old Testament.",
+    "zh": "以色列神的名字，立约的名，旧约中出现约6800次。"
+   },
+   "verses": [
+    "Exodus 3:14-15",
+    "Exodus 6:3",
+    "Psalm 83:18"
+   ]
+  },
+  {
+   "id": "immanuel",
+   "terms": [
+    "immanuel",
+    "emmanuel"
+   ],
+   "title": {
+    "en": "Immanuel",
+    "zh": "以马内利"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "עִמָּנוּאֵל",
+     "tr": "Immanu-El",
+     "note": {
+      "en": "“God with us”",
+      "zh": "“神与我们同在”"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "Ἐμμανουήλ",
+     "tr": "Emmanouēl"
+    },
+    {
+     "lang": "la",
+     "text": "Emmanuel"
+    },
+    {
+     "lang": "zh",
+     "text": "以马内利"
+    },
+    {
+     "lang": "en",
+     "text": "Immanuel, Emmanuel"
+    }
+   ],
+   "related": [
+    {
+     "en": "a name of Jesus",
+     "zh": "耶稣的名号之一"
+    }
+   ],
+   "origin": {
+    "en": "Hebrew immanu “with us” + El “God”.",
+    "zh": "希伯来文 immanu（与我们）+ El（神）。"
+   },
+   "definition": {
+    "en": "The name in Isaiah’s sign of a child to be born, applied in Matthew to Jesus: God with us.",
+    "zh": "以赛亚预言中所生孩子的名字，马太福音用来指耶稣：神与我们同在。"
+   },
+   "verses": [
+    "Isaiah 7:14",
+    "Matthew 1:23"
+   ]
+  },
+  {
+   "id": "logos",
+   "terms": [
+    "logos",
+    "word"
+   ],
+   "title": {
+    "en": "The Word (Logos)",
+    "zh": "道"
+   },
+   "names": [
+    {
+     "lang": "grc",
+     "text": "Λόγος",
+     "tr": "Logos"
+    },
+    {
+     "lang": "he",
+     "text": "דָּבָר",
+     "tr": "davar"
+    },
+    {
+     "lang": "la",
+     "text": "Verbum"
+    },
+    {
+     "lang": "zh",
+     "text": "道"
+    },
+    {
+     "lang": "en",
+     "text": "the Word"
+    }
+   ],
+   "related": [
+    {
+     "en": "a name of Jesus (John 1); the Word of God; the Word of life",
+     "zh": "耶稣的名号（约翰福音第一章）；神的道；生命之道"
+    }
+   ],
+   "origin": {
+    "en": "Greek logos, “word, speech, reason”; John uses it of the Son, echoing God creating by his word (Hebrew davar).",
+    "zh": "希腊文 logos 意为“话语、言说、理性”；约翰用来指圣子，呼应神用话语（希伯来文 davar）创造。"
+   },
+   "definition": {
+    "en": "In John’s Gospel, the eternal Son of God, who was with God and was God, through whom all things were made, and who became flesh as Jesus.",
+    "zh": "约翰福音中指永恒的神子：太初与神同在，就是神，万物借着祂造成，并成了肉身就是耶稣。"
+   },
+   "verses": [
+    "John 1:1",
+    "John 1:14",
+    "Revelation 19:13"
+   ]
+  },
+  {
+   "id": "lamb-of-god",
+   "terms": [
+    "lamb"
+   ],
+   "title": {
+    "en": "Lamb of God",
+    "zh": "神的羔羊"
+   },
+   "names": [
+    {
+     "lang": "grc",
+     "text": "ὁ Ἀμνὸς τοῦ Θεοῦ",
+     "tr": "ho Amnos tou Theou"
+    },
+    {
+     "lang": "grc",
+     "text": "Ἀρνίον",
+     "tr": "Arnion",
+     "note": {
+      "en": "the Lamb, in Revelation",
+      "zh": "启示录中的“羔羊”"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "שֶׂה",
+     "tr": "seh",
+     "note": {
+      "en": "lamb (the Passover lamb)",
+      "zh": "羔羊（逾越节的羊羔）"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "Agnus Dei"
+    },
+    {
+     "lang": "zh",
+     "text": "神的羔羊"
+    },
+    {
+     "lang": "en",
+     "text": "Lamb of God"
+    }
+   ],
+   "related": [
+    {
+     "en": "the Passover lamb; the suffering Servant led like a lamb",
+     "zh": "逾越节的羔羊；像羊羔被牵去宰杀的受苦仆人"
+    }
+   ],
+   "origin": {
+    "en": "John the Baptist’s title for Jesus, drawing on the Passover lamb and the sacrifices.",
+    "zh": "施洗约翰对耶稣的称呼，取自逾越节的羔羊和献祭。"
+   },
+   "definition": {
+    "en": "Jesus as the sacrifice that takes away the sin of the world.",
+    "zh": "耶稣作为除去世人罪孽的祭物。"
+   },
+   "verses": [
+    "Exodus 12:3-7",
+    "Isaiah 53:7",
+    "John 1:29",
+    "Revelation 5:6"
+   ]
+  },
+  {
+   "id": "grace",
+   "terms": [
+    "grace",
+    "gracious",
+    "favour",
+    "favor",
+    "lovingkindness"
+   ],
+   "title": {
+    "en": "Grace",
+    "zh": "恩典"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "חֵן",
+     "tr": "chen",
+     "note": {
+      "en": "favour",
+      "zh": "恩惠"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "חֶסֶד",
+     "tr": "chesed",
+     "note": {
+      "en": "steadfast love, lovingkindness",
+      "zh": "慈爱、坚定的爱"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "χάρις",
+     "tr": "charis"
+    },
+    {
+     "lang": "la",
+     "text": "gratia"
+    },
+    {
+     "lang": "zh",
+     "text": "恩典 / 恩惠 / 慈爱"
+    },
+    {
+     "lang": "en",
+     "text": "grace"
+    }
+   ],
+   "related": [
+    {
+     "en": "mercy; gift (charisma); unmerited favour",
+     "zh": "怜悯；恩赐（charisma）；不配得的恩宠"
+    }
+   ],
+   "origin": {
+    "en": "English grace from Latin gratia, “favour, thanks”, translating Greek charis.",
+    "zh": "英文 grace 源自拉丁文 gratia（恩宠、感谢），翻译希腊文 charis。"
+   },
+   "definition": {
+    "en": "God’s free and undeserved favour and kindness, above all in saving sinners through Christ.",
+    "zh": "神白白赐下、人不配得的恩宠和慈爱，特别是借着基督拯救罪人。"
+   },
+   "verses": [
+    "Exodus 34:6",
+    "John 1:16-17",
+    "Ephesians 2:8-9"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "Salvation is God’s free gift, not earned: God takes the initiative, and grace both forgives and transforms.",
+     "zh": "救恩是神白白的恩赐，不是赚取的：神主动施恩，恩典既赦免人，也改变人。"
+    },
+    "history": {
+     "en": "Augustine’s teaching against Pelagius (5th century: people cannot save themselves without grace) shaped the Western church; the Reformation stressed sola gratia, “by grace alone”.",
+     "zh": "奥古斯丁驳斥伯拉纠的教导（5世纪：人离了恩典不能自救）塑造了西方教会；宗教改革强调“唯独恩典”（sola gratia）。"
+    },
+    "views": [
+     {
+      "en": "Calvinism: grace is effectual for the elect (irresistible grace). Arminianism: prevenient grace enables all to respond, and it can be resisted.",
+      "zh": "加尔文主义：恩典对选民必然有效（不可抗拒的恩典）。阿米念主义：先在恩典使人人能回应，但人可以拒绝。"
+     },
+     {
+      "en": "Roman Catholic and Orthodox teaching speaks of grace given through the sacraments and cooperating with human freedom (synergy).",
+      "zh": "天主教和东正教的教导强调恩典借圣礼赐下，并与人的自由合作（神人合作）。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "faith",
+   "terms": [
+    "faith",
+    "believe",
+    "believed",
+    "believes",
+    "belief",
+    "faithful"
+   ],
+   "title": {
+    "en": "Faith",
+    "zh": "信心"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "אֱמוּנָה",
+     "tr": "emunah",
+     "note": {
+      "en": "faithfulness, firmness",
+      "zh": "信实、坚定"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "πίστις",
+     "tr": "pistis"
+    },
+    {
+     "lang": "grc",
+     "text": "πιστεύω",
+     "tr": "pisteuō",
+     "note": {
+      "en": "to believe",
+      "zh": "信"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "fides"
+    },
+    {
+     "lang": "zh",
+     "text": "信心 / 信"
+    },
+    {
+     "lang": "en",
+     "text": "faith, belief"
+    }
+   ],
+   "related": [
+    {
+     "en": "trust; faithfulness; amen (the same Hebrew root)",
+     "zh": "信靠；信实；阿们（同一希伯来字根）"
+    }
+   ],
+   "origin": {
+    "en": "English faith from Old French feid, from Latin fides “trust”. Hebrew emunah shares its root with amen, “firm, sure”.",
+    "zh": "英文 faith 源自古法语 feid、拉丁文 fides（信任）。希伯来文 emunah 与 amen（坚定、确实）同字根。"
+   },
+   "definition": {
+    "en": "Trust in God and in his promises, above all in Jesus Christ, through which a person is saved.",
+    "zh": "信靠神和祂的应许，特别是信靠耶稣基督，人因此得救。"
+   },
+   "verses": [
+    "Genesis 15:6",
+    "Habakkuk 2:4",
+    "Hebrews 11:1",
+    "Romans 1:17"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "Faith is trust in God and his promises in Christ — not only agreeing that something is true, but relying on him; it is the means by which salvation is received.",
+     "zh": "信心是信靠神和祂在基督里的应许——不仅是认同某事为真，更是倚靠祂；是领受救恩的途径。"
+    },
+    "history": {
+     "en": "The Reformers taught sola fide, “by faith alone”; the Council of Trent (1547) taught faith working together with hope and love.",
+     "zh": "宗教改革家教导“唯独信心”（sola fide）；天特会议（1547）教导信心与望、爱一同运行。"
+    },
+    "views": [
+     {
+      "en": "Faith described in three parts: knowledge (notitia), assent (assensus) and trust (fiducia).",
+      "zh": "信心的三要素：认识（notitia）、认同（assensus）、信靠（fiducia）。"
+     },
+     {
+      "en": "Whether faith alone justifies (Protestant) or faith formed by love (Roman Catholic) is the classic difference.",
+      "zh": "唯独信心称义（新教）还是由爱成全的信心（天主教），是经典的分歧。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "salvation",
+   "terms": [
+    "salvation",
+    "save",
+    "saved",
+    "saves",
+    "saviour",
+    "savior"
+   ],
+   "title": {
+    "en": "Salvation",
+    "zh": "救恩"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "יְשׁוּעָה",
+     "tr": "yeshuah",
+     "note": {
+      "en": "salvation (the root of the name Jesus)",
+      "zh": "拯救（耶稣之名的字根）"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "σωτηρία",
+     "tr": "sōtēria"
+    },
+    {
+     "lang": "grc",
+     "text": "Σωτήρ",
+     "tr": "Sōtēr",
+     "note": {
+      "en": "Saviour",
+      "zh": "救主"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "salus; Salvator"
+    },
+    {
+     "lang": "zh",
+     "text": "救恩 / 拯救 / 救主"
+    },
+    {
+     "lang": "en",
+     "text": "salvation, Saviour"
+    }
+   ],
+   "related": [
+    {
+     "en": "redemption; reconciliation; eternal life",
+     "zh": "救赎；和好；永生"
+    }
+   ],
+   "origin": {
+    "en": "From Latin salvatio, from salvare “to save” (salvus, “safe, whole”).",
+    "zh": "源自拉丁文 salvatio，来自 salvare（拯救；salvus 意为“安全、完整”）。"
+   },
+   "definition": {
+    "en": "God’s rescue of people from sin, death and judgement, bringing them into new and eternal life through Jesus Christ.",
+    "zh": "神借着耶稣基督把人从罪、死亡和审判中拯救出来，使人进入新的、永远的生命。"
+   },
+   "verses": [
+    "Exodus 15:2",
+    "Acts 4:12",
+    "Romans 10:9",
+    "Ephesians 2:8"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "God saves sinners through Jesus Christ: forgiving sin, giving new life, adopting them as children and bringing them to eternal life — begun now and completed at Christ’s return.",
+     "zh": "神借着耶稣基督拯救罪人：赦免罪、赐新生命、收纳为儿女、领进永生——现在已经开始，在基督再来时完成。"
+    },
+    "history": {
+     "en": "Often described in stages (the order of salvation): calling, regeneration, faith and repentance, justification, adoption, sanctification, perseverance, glorification.",
+     "zh": "常按救恩次序描述：呼召、重生、信心与悔改、称义、儿子的名分、成圣、坚忍、得荣耀。"
+    },
+    "views": [
+     {
+      "en": "Calvinism: God chooses and keeps those he saves (unconditional election, perseverance of the saints). Arminianism: election is based on foreseen faith; believers can fall away.",
+      "zh": "加尔文主义：神拣选并保守祂所救的人（无条件拣选、圣徒蒙保守）。阿米念主义：拣选基于预知的信心；信徒可能离弃信仰。"
+     },
+     {
+      "en": "Orthodox theology describes salvation as theosis — being made partakers of the divine nature (2 Peter 1:4).",
+      "zh": "东正教神学把救恩描述为“成神”（theosis）——与神的性情有分（彼得后书1:4）。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "redemption",
+   "terms": [
+    "redemption",
+    "redeem",
+    "redeemed",
+    "redeemer",
+    "ransom"
+   ],
+   "title": {
+    "en": "Redemption",
+    "zh": "救赎"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "גָּאַל",
+     "tr": "ga’al",
+     "note": {
+      "en": "to redeem as next of kin (go’el, kinsman-redeemer)",
+      "zh": "作至近亲属赎回（go’el，至近的亲属）"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "פָּדָה",
+     "tr": "padah",
+     "note": {
+      "en": "to ransom",
+      "zh": "赎回"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "ἀπολύτρωσις",
+     "tr": "apolytrōsis"
+    },
+    {
+     "lang": "grc",
+     "text": "λύτρον",
+     "tr": "lytron",
+     "note": {
+      "en": "ransom",
+      "zh": "赎价"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "redemptio; Redemptor"
+    },
+    {
+     "lang": "zh",
+     "text": "救赎 / 赎价 / 救赎主"
+    },
+    {
+     "lang": "en",
+     "text": "redemption, Redeemer"
+    }
+   ],
+   "related": [
+    {
+     "en": "ransom; the exodus from Egypt; Boaz the kinsman-redeemer",
+     "zh": "赎价；出埃及；至近亲属波阿斯"
+    }
+   ],
+   "origin": {
+    "en": "Latin redimere, “to buy back”.",
+    "zh": "拉丁文 redimere（买回）。"
+   },
+   "definition": {
+    "en": "Setting free by paying a price: God freeing his people, ultimately through the death of Christ.",
+    "zh": "付上代价使人得自由：神救赎祂的子民，终极是借着基督的死。"
+   },
+   "verses": [
+    "Ruth 4:14",
+    "Job 19:25",
+    "Mark 10:45",
+    "Ephesians 1:7"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "Christ’s death is the ransom price that sets people free from slavery to sin and death, so that they belong to God.",
+     "zh": "基督的死是赎价，使人脱离罪和死亡的捆绑，归属于神。"
+    },
+    "history": {
+     "en": "The early “ransom theory” (Origen, Gregory of Nyssa) asked to whom the ransom was paid; later theologies focused on what Christ’s death accomplished before God.",
+     "zh": "早期的“赎价论”（俄利根、尼撒的贵格利）探讨赎价付给谁；后来的神学侧重基督的死在神面前成就了什么。"
+    },
+    "views": [
+     {
+      "en": "See Atonement for the main theories of how Christ’s death saves.",
+      "zh": "关于基督的死如何拯救的主要理论，见“赎罪”。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "atonement",
+   "terms": [
+    "atonement",
+    "atone",
+    "propitiation",
+    "expiation",
+    "reconciliation",
+    "reconcile"
+   ],
+   "title": {
+    "en": "Atonement",
+    "zh": "赎罪"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "כִּפֻּרִים",
+     "tr": "kippurim",
+     "note": {
+      "en": "atonement (Yom Kippur, the Day of Atonement)",
+      "zh": "赎罪（Yom Kippur，赎罪日）"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "כָּפַר",
+     "tr": "kaphar",
+     "note": {
+      "en": "to cover, make atonement",
+      "zh": "遮盖、赎罪"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "ἱλασμός",
+     "tr": "hilasmos",
+     "note": {
+      "en": "propitiation",
+      "zh": "挽回祭"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "ἱλαστήριον",
+     "tr": "hilastērion",
+     "note": {
+      "en": "mercy seat; place of atonement",
+      "zh": "施恩座；挽回祭"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "καταλλαγή",
+     "tr": "katallagē",
+     "note": {
+      "en": "reconciliation",
+      "zh": "和好"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "propitiatio; reconciliatio"
+    },
+    {
+     "lang": "zh",
+     "text": "赎罪 / 挽回祭 / 和好"
+    },
+    {
+     "lang": "en",
+     "text": "atonement, propitiation"
+    }
+   ],
+   "related": [
+    {
+     "en": "the Day of Atonement; the mercy seat; the scapegoat",
+     "zh": "赎罪日；施恩座；代罪羊"
+    }
+   ],
+   "origin": {
+    "en": "English at-one-ment, “being made at one”, a word given currency by William Tyndale (1526).",
+    "zh": "英文 at-one-ment（“使合而为一”），由丁道尔（1526年）推广使用。"
+   },
+   "definition": {
+    "en": "The removing of sin and restoring of fellowship between God and people, through sacrifice — fulfilled in the death of Christ.",
+    "zh": "借着献祭除去罪、恢复神与人之间的相交——在基督的死里得以成全。"
+   },
+   "verses": [
+    "Leviticus 16:30",
+    "Romans 3:25",
+    "1 John 2:2",
+    "2 Corinthians 5:18-19"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "Through Christ’s death sin is dealt with and sinners are reconciled to God; he died “for our sins” as a sacrifice.",
+     "zh": "借着基督的死，罪得以解决，罪人与神和好；祂作为祭物“为我们的罪”而死。"
+    },
+    "history": {
+     "en": "No single theory was defined by an ecumenical council. Anselm’s Cur Deus Homo (1098) set out satisfaction; the Reformers developed penal substitution.",
+     "zh": "没有大公会议界定单一理论。安瑟伦《神为何成为人》（1098）提出补偿论；宗教改革家发展出刑罚代赎论。"
+    },
+    "views": [
+     {
+      "en": "Penal substitution: Christ bore the penalty for sin in our place (Reformed, evangelical).",
+      "zh": "刑罚代赎论：基督代替我们承担罪的刑罚（改革宗、福音派）。"
+     },
+     {
+      "en": "Satisfaction (Anselm): Christ’s death restores the honour due to God.",
+      "zh": "补偿论（安瑟伦）：基督的死补偿了神当得的荣耀。"
+     },
+     {
+      "en": "Christus Victor: Christ defeats sin, death and the devil (the early Church; Aulén).",
+      "zh": "基督得胜论：基督战胜罪、死亡和魔鬼（早期教会；奥伦）。"
+     },
+     {
+      "en": "Moral influence (Abelard): Christ’s love moves us to repentance.",
+      "zh": "道德感化论（阿伯拉尔）：基督的爱感动我们悔改。"
+     },
+     {
+      "en": "Governmental (Grotius): Christ’s death upholds God’s moral government.",
+      "zh": "治理论（格劳秀斯）：基督的死维护神的道德治理。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "justification",
+   "terms": [
+    "justification",
+    "justify",
+    "justified",
+    "righteousness",
+    "righteous"
+   ],
+   "title": {
+    "en": "Justification / Righteousness",
+    "zh": "称义 / 义"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "צְדָקָה",
+     "tr": "tsedaqah",
+     "note": {
+      "en": "righteousness",
+      "zh": "公义"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "צַדִּיק",
+     "tr": "tsaddiq",
+     "note": {
+      "en": "righteous",
+      "zh": "义人"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "δικαιοσύνη",
+     "tr": "dikaiosynē"
+    },
+    {
+     "lang": "grc",
+     "text": "δικαιόω",
+     "tr": "dikaioō",
+     "note": {
+      "en": "to justify, declare righteous",
+      "zh": "称义、宣告为义"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "iustificatio; iustitia"
+    },
+    {
+     "lang": "zh",
+     "text": "称义 / 义 / 公义"
+    },
+    {
+     "lang": "en",
+     "text": "justification, righteousness"
+    }
+   ],
+   "related": [
+    {
+     "en": "justification by faith; imputed righteousness",
+     "zh": "因信称义；归算的义"
+    }
+   ],
+   "origin": {
+    "en": "Latin iustificare, “to make or declare just”, translating Greek dikaioō.",
+    "zh": "拉丁文 iustificare（使成为义、宣告为义），翻译希腊文 dikaioō。"
+   },
+   "definition": {
+    "en": "God declaring a sinner righteous in his sight, not by works but by grace through faith in Christ.",
+    "zh": "神宣告罪人在祂面前为义，不是因行为，而是本乎恩、借着信基督。"
+   },
+   "verses": [
+    "Genesis 15:6",
+    "Romans 3:24",
+    "Romans 5:1",
+    "Galatians 2:16"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "God declares sinners righteous for Christ’s sake — forgiving their sins and accepting them as righteous — received through faith.",
+     "zh": "神因基督的缘故宣告罪人为义——赦免他们的罪，接纳他们为义——借信心领受。"
+    },
+    "history": {
+     "en": "Central to the Reformation: Luther called it “the article by which the church stands or falls”. The Council of Trent (1547) rejected justification by faith alone; the Joint Declaration on the Doctrine of Justification (1999) between Lutherans and Roman Catholics found much common ground.",
+     "zh": "宗教改革的核心：路德称之为“教会站立或倒下的信条”。天特会议（1547）拒绝唯独因信称义；信义宗与天主教的《因信称义联合声明》（1999）找到许多共识。"
+    },
+    "views": [
+     {
+      "en": "Protestant: justification is a legal declaration, by faith alone, on the basis of Christ’s righteousness credited (imputed).",
+      "zh": "新教：称义是法庭式的宣告，唯独因信，基于基督的义被归算给人。"
+     },
+     {
+      "en": "Roman Catholic: justification includes inner renewal, by grace infused through faith and the sacraments.",
+      "zh": "天主教：称义包括内在更新，恩典借信心和圣礼注入。"
+     },
+     {
+      "en": "The “New Perspective on Paul” (Sanders, Dunn, Wright) reads justification in terms of who belongs to God’s covenant people.",
+      "zh": "“保罗新观”（桑德斯、邓雅各、赖特）从谁属于神的立约子民来理解称义。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "holiness",
+   "terms": [
+    "holy",
+    "holiness",
+    "sanctify",
+    "sanctified",
+    "sanctification",
+    "saint",
+    "saints"
+   ],
+   "title": {
+    "en": "Holiness / Sanctification",
+    "zh": "圣洁 / 成圣"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "קֹדֶשׁ",
+     "tr": "qodesh",
+     "note": {
+      "en": "holiness, set apart",
+      "zh": "圣洁、分别出来"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "קָדוֹשׁ",
+     "tr": "qadosh",
+     "note": {
+      "en": "holy",
+      "zh": "圣的"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "ἅγιος",
+     "tr": "hagios"
+    },
+    {
+     "lang": "grc",
+     "text": "ἁγιασμός",
+     "tr": "hagiasmos",
+     "note": {
+      "en": "sanctification",
+      "zh": "成圣"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "sanctus; sanctificatio"
+    },
+    {
+     "lang": "zh",
+     "text": "圣洁 / 成圣 / 圣徒"
+    },
+    {
+     "lang": "en",
+     "text": "holy, holiness, sanctification, saint"
+    }
+   ],
+   "related": [
+    {
+     "en": "Holy, holy, holy (the Trisagion); saints — those set apart for God",
+     "zh": "圣哉、圣哉、圣哉；圣徒——分别归神的人"
+    }
+   ],
+   "origin": {
+    "en": "The Hebrew root q-d-sh means “set apart”; English holy is from Old English hālig, “whole”.",
+    "zh": "希伯来字根 q-d-sh 意为“分别出来”；英文 holy 源自古英语 hālig（完整的）。"
+   },
+   "definition": {
+    "en": "God’s utter purity and otherness; and the work by which his people are set apart for him and made holy.",
+    "zh": "神完全的纯洁和超越；也指神使祂的子民分别为圣、归于祂的工作。"
+   },
+   "verses": [
+    "Isaiah 6:3",
+    "Leviticus 19:2",
+    "1 Thessalonians 4:3",
+    "1 Peter 1:15-16"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "God alone is holy; he calls his people to be holy. Sanctification is the Spirit’s work of making believers more like Christ, beginning at conversion and continuing through life.",
+     "zh": "唯有神是圣洁的；祂呼召祂的子民成为圣洁。成圣是圣灵使信徒越来越像基督的工作，从归信开始，持续一生。"
+    },
+    "history": {
+     "en": "Distinguished from justification by the Reformers; John Wesley (18th century) taught “entire sanctification” or Christian perfection.",
+     "zh": "宗教改革家将成圣与称义加以区分；约翰·卫斯理（18世纪）教导“完全成圣”或基督徒的完全。"
+    },
+    "views": [
+     {
+      "en": "Reformed: progressive, never complete in this life. Wesleyan / Holiness: a second work of grace bringing perfect love. Keswick: a deeper life of rest and victory by faith.",
+      "zh": "改革宗：渐进的，今生不会完全。卫斯理宗 / 圣洁运动：第二次恩典带来完全的爱。凯锡克：凭信心进入安息与得胜的更深生命。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "sin",
+   "terms": [
+    "sin",
+    "sins",
+    "sinned",
+    "sinner",
+    "sinners",
+    "transgression",
+    "iniquity"
+   ],
+   "title": {
+    "en": "Sin",
+    "zh": "罪"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "חַטָּאת",
+     "tr": "chatta’t",
+     "note": {
+      "en": "sin; missing the mark",
+      "zh": "罪；未中目标"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "עָוֺן",
+     "tr": "avon",
+     "note": {
+      "en": "iniquity",
+      "zh": "罪孽"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "פֶּשַׁע",
+     "tr": "pesha",
+     "note": {
+      "en": "transgression, rebellion",
+      "zh": "过犯、悖逆"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "ἁμαρτία",
+     "tr": "hamartia"
+    },
+    {
+     "lang": "la",
+     "text": "peccatum"
+    },
+    {
+     "lang": "zh",
+     "text": "罪 / 罪孽 / 过犯"
+    },
+    {
+     "lang": "en",
+     "text": "sin"
+    }
+   ],
+   "related": [
+    {
+     "en": "original sin; transgression; trespass",
+     "zh": "原罪；过犯；罪过"
+    }
+   ],
+   "origin": {
+    "en": "Hebrew chata and Greek hamartano both picture missing a mark; English sin is from Old English synn.",
+    "zh": "希伯来文 chata 和希腊文 hamartano 都有“射不中目标”的意象；英文 sin 源自古英语 synn。"
+   },
+   "definition": {
+    "en": "Any failure to conform to God’s will — in act, attitude or nature — which separates people from God.",
+    "zh": "在行为、心态或本性上不符合神的旨意，使人与神隔绝。"
+   },
+   "verses": [
+    "Psalm 51:4",
+    "Romans 3:23",
+    "Romans 6:23",
+    "1 John 1:9"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "Sin is any lack of conformity to, or transgression of, God’s law; since Adam all people are sinners by nature and by choice, and the wages of sin is death.",
+     "zh": "罪是任何不符合或违背神律法的事；自亚当以后，人人本性上和行为上都是罪人，罪的工价乃是死。"
+    },
+    "history": {
+     "en": "Augustine formulated original sin against Pelagius; the Reformers spoke of total depravity — sin affecting every part of human nature.",
+     "zh": "奥古斯丁在驳斥伯拉纠时阐述原罪；宗教改革家讲全然败坏——罪影响人性的每一部分。"
+    },
+    "views": [
+     {
+      "en": "Western churches: original guilt inherited from Adam. Eastern Orthodox: ancestral sin — inherited mortality and a tendency to sin, rather than guilt.",
+      "zh": "西方教会：从亚当继承原罪的罪责。东正教：祖先之罪——继承的是必死和犯罪的倾向，而非罪责。"
+     },
+     {
+      "en": "Roman Catholic teaching distinguishes mortal and venial sins.",
+      "zh": "天主教区分死罪和小罪。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "repentance",
+   "terms": [
+    "repent",
+    "repentance",
+    "repented",
+    "repenteth"
+   ],
+   "title": {
+    "en": "Repentance",
+    "zh": "悔改"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "שׁוּב",
+     "tr": "shuv",
+     "note": {
+      "en": "to turn back",
+      "zh": "回转"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "μετάνοια",
+     "tr": "metanoia",
+     "note": {
+      "en": "a change of mind",
+      "zh": "心意的改变"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "paenitentia"
+    },
+    {
+     "lang": "zh",
+     "text": "悔改 / 回转"
+    },
+    {
+     "lang": "en",
+     "text": "repentance"
+    }
+   ],
+   "related": [
+    {
+     "en": "conversion; confession",
+     "zh": "归正；认罪"
+    }
+   ],
+   "origin": {
+    "en": "Greek metanoia, from meta “change” + nous “mind”; Latin paenitentia gave English penitence and penance.",
+    "zh": "希腊文 metanoia，来自 meta（改变）+ nous（心思）；拉丁文 paenitentia 衍生出英文 penitence、penance。"
+   },
+   "definition": {
+    "en": "Turning from sin to God, with a changed mind and life.",
+    "zh": "离开罪、转向神，心意和生命都随之改变。"
+   },
+   "verses": [
+    "Ezekiel 18:30",
+    "Matthew 4:17",
+    "Acts 2:38",
+    "Acts 3:19"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "Repentance is turning from sin to God with sorrow for sin and a resolve to obey — together with faith, the response to the gospel.",
+     "zh": "悔改是带着为罪忧伤和顺服的决心，离开罪转向神——与信心一同是对福音的回应。"
+    },
+    "history": {
+     "en": "The Vulgate’s paenitentiam agite, “do penance”, was challenged by Erasmus and Luther from the Greek metanoeite, “repent” — the first of Luther’s 95 Theses (1517).",
+     "zh": "武加大译本作 paenitentiam agite（“行补赎”），伊拉斯谟和路德依希腊原文 metanoeite（“悔改”）提出质疑——这是路德《九十五条论纲》（1517）的第一条。"
+    },
+    "views": [
+     {
+      "en": "Roman Catholic and Orthodox churches practise repentance in the sacrament of confession (penance); Protestants confess directly to God, and to one another.",
+      "zh": "天主教和东正教在告解圣事（补赎）中实践悔改；新教直接向神认罪，也彼此认罪。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "gospel",
+   "terms": [
+    "gospel",
+    "gospels",
+    "evangelist",
+    "evangelism"
+   ],
+   "title": {
+    "en": "Gospel",
+    "zh": "福音"
+   },
+   "names": [
+    {
+     "lang": "grc",
+     "text": "εὐαγγέλιον",
+     "tr": "euangelion"
+    },
+    {
+     "lang": "he",
+     "text": "בְּשׂוֹרָה",
+     "tr": "besorah"
+    },
+    {
+     "lang": "la",
+     "text": "evangelium"
+    },
+    {
+     "lang": "zh",
+     "text": "福音"
+    },
+    {
+     "lang": "en",
+     "text": "gospel, good news"
+    }
+   ],
+   "related": [
+    {
+     "en": "the four Gospels; evangelist",
+     "zh": "四福音书；传福音的人"
+    }
+   ],
+   "origin": {
+    "en": "Old English gōdspel, “good news”, translating Greek euangelion (eu “good” + angelion “message”).",
+    "zh": "古英语 gōdspel（好消息），翻译希腊文 euangelion（eu“好”+ angelion“信息”）。"
+   },
+   "definition": {
+    "en": "The good news of God’s salvation through the life, death and resurrection of Jesus Christ.",
+    "zh": "神借着耶稣基督的生平、受死和复活所成就的救恩好消息。"
+   },
+   "verses": [
+    "Isaiah 52:7",
+    "Mark 1:1",
+    "Romans 1:16",
+    "1 Corinthians 15:1-4"
+   ]
+  },
+  {
+   "id": "kingdom",
+   "terms": [
+    "kingdom"
+   ],
+   "title": {
+    "en": "Kingdom of God",
+    "zh": "神的国"
+   },
+   "names": [
+    {
+     "lang": "grc",
+     "text": "βασιλεία τοῦ θεοῦ",
+     "tr": "basileia tou theou"
+    },
+    {
+     "lang": "grc",
+     "text": "βασιλεία τῶν οὐρανῶν",
+     "tr": "basileia tōn ouranōn",
+     "note": {
+      "en": "kingdom of heaven (Matthew)",
+      "zh": "天国（马太福音）"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "מַלְכוּת",
+     "tr": "malkhut"
+    },
+    {
+     "lang": "la",
+     "text": "regnum Dei"
+    },
+    {
+     "lang": "zh",
+     "text": "神的国 / 天国"
+    },
+    {
+     "lang": "en",
+     "text": "kingdom of God, kingdom of heaven"
+    }
+   ],
+   "related": [
+    {
+     "en": "the reign of God; the King",
+     "zh": "神的掌权；君王"
+    }
+   ],
+   "origin": {
+    "en": "Greek basileia means kingship and reign as much as a realm.",
+    "zh": "希腊文 basileia 既指国度，也指王权和掌权。"
+   },
+   "definition": {
+    "en": "God’s rule and reign, announced and begun in Jesus and to be completed when he returns.",
+    "zh": "神的统治和掌权，在耶稣里宣告并开始，将在祂再来时完全实现。"
+   },
+   "verses": [
+    "Mark 1:15",
+    "Matthew 6:10",
+    "Luke 17:21"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "The kingdom of God is God’s reign, present in Jesus’ ministry (“already”) and coming in fullness at his return (“not yet”).",
+     "zh": "神的国是神的掌权，在耶稣的事工中已经临到（“已然”），在祂再来时完全实现（“未然”）。"
+    },
+    "history": {
+     "en": "The centre of Jesus’ preaching (Mark 1:15); the “already and not yet” framework was set out by Geerhardus Vos and George Ladd in the 20th century.",
+     "zh": "耶稣讲道的中心（马可福音1:15）；“已然未然”的框架由霍志恒和赖德在20世纪提出。"
+    },
+    "views": [
+     {
+      "en": "On the millennium (Revelation 20): premillennial, postmillennial and amillennial views.",
+      "zh": "关于千禧年（启示录第20章）：前千禧年、后千禧年、无千禧年。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "covenant",
+   "terms": [
+    "covenant",
+    "covenants",
+    "testament"
+   ],
+   "title": {
+    "en": "Covenant",
+    "zh": "约 / 圣约"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "בְּרִית",
+     "tr": "berit"
+    },
+    {
+     "lang": "grc",
+     "text": "διαθήκη",
+     "tr": "diathēkē"
+    },
+    {
+     "lang": "la",
+     "text": "testamentum; foedus"
+    },
+    {
+     "lang": "zh",
+     "text": "约 / 圣约 / 新约 / 旧约"
+    },
+    {
+     "lang": "en",
+     "text": "covenant, testament"
+    }
+   ],
+   "related": [
+    {
+     "en": "the covenants with Noah, Abraham, Moses and David; the new covenant",
+     "zh": "与挪亚、亚伯拉罕、摩西、大卫所立的约；新约"
+    }
+   ],
+   "origin": {
+    "en": "Latin testamentum, used for Greek diathēkē, gave “Old and New Testament”.",
+    "zh": "拉丁文 testamentum 翻译希腊文 diathēkē，由此而有“旧约”、“新约”之称。"
+   },
+   "definition": {
+    "en": "A binding relationship God establishes with his people, with promises and obligations.",
+    "zh": "神与祂的子民建立的、有应许也有责任的约定关系。"
+   },
+   "verses": [
+    "Genesis 17:7",
+    "Jeremiah 31:31",
+    "Luke 22:20",
+    "Hebrews 8:6"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "God relates to his people through covenants — promises with obligations — from Noah, Abraham, Moses and David to the new covenant in Christ’s blood.",
+     "zh": "神借着约与祂的子民建立关系——有应许也有责任——从挪亚、亚伯拉罕、摩西、大卫，直到基督用血所立的新约。"
+    },
+    "history": {
+     "en": "Covenant theology developed in the Reformed tradition (Westminster Confession, 1646); dispensationalism (19th century, Darby) arose as another way of reading the Bible’s story.",
+     "zh": "圣约神学在改革宗传统中发展（威斯敏斯特信条，1646）；时代论（19世纪，达秘）是另一种解读圣经叙事的方式。"
+    },
+    "views": [
+     {
+      "en": "Covenant theology: one covenant of grace throughout Scripture, under different administrations.",
+      "zh": "圣约神学：全本圣经贯穿一个恩典之约，在不同时期有不同的施行方式。"
+     },
+     {
+      "en": "Dispensationalism: distinct periods, and a distinction between Israel and the Church.",
+      "zh": "时代论：不同的时代，并区分以色列和教会。"
+     },
+     {
+      "en": "New covenant theology and progressive covenantalism take middle positions.",
+      "zh": "新约神学和渐进圣约论持中间立场。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "baptism",
+   "terms": [
+    "baptism",
+    "baptize",
+    "baptized",
+    "baptizing",
+    "baptise",
+    "baptised",
+    "baptist"
+   ],
+   "title": {
+    "en": "Baptism",
+    "zh": "洗礼"
+   },
+   "names": [
+    {
+     "lang": "grc",
+     "text": "βάπτισμα",
+     "tr": "baptisma"
+    },
+    {
+     "lang": "grc",
+     "text": "βαπτίζω",
+     "tr": "baptizō",
+     "note": {
+      "en": "to dip, immerse",
+      "zh": "浸、蘸"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "baptismus"
+    },
+    {
+     "lang": "zh",
+     "text": "洗礼 / 施洗 / 浸礼"
+    },
+    {
+     "lang": "en",
+     "text": "baptism"
+    }
+   ],
+   "related": [
+    {
+     "en": "John the Baptist; baptism in the Holy Spirit",
+     "zh": "施洗约翰；圣灵的洗"
+    }
+   ],
+   "origin": {
+    "en": "Greek baptizō, “to dip, immerse”.",
+    "zh": "希腊文 baptizō（浸、蘸）。"
+   },
+   "definition": {
+    "en": "Washing with water in the name of the Father, the Son and the Holy Spirit: the sign of joining Christ and his people.",
+    "zh": "奉父、子、圣灵的名用水施洗：归入基督和祂子民的记号。"
+   },
+   "verses": [
+    "Matthew 3:13-17",
+    "Matthew 28:19",
+    "Romans 6:4",
+    "Acts 2:38"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "Baptism with water in the name of the Father, Son and Holy Spirit, commanded by Christ, marks entry into the Church and signifies union with Christ, washing from sin and new life.",
+     "zh": "奉父、子、圣灵的名用水施洗，是基督所吩咐的，标志进入教会，表明与基督联合、洗净罪恶、得着新生命。"
+    },
+    "history": {
+     "en": "Practised from the beginning (Acts 2); infant baptism is attested by the 3rd century; the Anabaptists (1525) revived believer’s baptism.",
+     "zh": "从起初就施行（使徒行传第二章）；婴儿洗礼至迟在3世纪已有记载；重洗派（1525）恢复信徒受洗。"
+    },
+    "views": [
+     {
+      "en": "Infant baptism (Catholic, Orthodox, Lutheran, Anglican, Reformed, Methodist): the children of believers are baptised.",
+      "zh": "婴儿洗（天主教、东正教、信义宗、圣公会、改革宗、循道宗）：信徒的儿女受洗。"
+     },
+     {
+      "en": "Believer’s baptism (Baptists, Pentecostals, many evangelicals): only those who profess faith, usually by immersion.",
+      "zh": "信徒洗（浸信会、五旬节派、许多福音派）：只为认信的人施洗，通常用浸礼。"
+     },
+     {
+      "en": "Whether baptism itself brings new birth (baptismal regeneration) or is a sign and seal of it is also debated.",
+      "zh": "洗礼本身是否带来重生（洗礼重生论），还是重生的记号和印证，也有争论。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "communion",
+   "terms": [
+    "communion",
+    "eucharist",
+    "supper"
+   ],
+   "title": {
+    "en": "The Lord’s Supper",
+    "zh": "圣餐"
+   },
+   "names": [
+    {
+     "lang": "grc",
+     "text": "εὐχαριστία",
+     "tr": "eucharistia",
+     "note": {
+      "en": "thanksgiving",
+      "zh": "感谢"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "κοινωνία",
+     "tr": "koinōnia",
+     "note": {
+      "en": "fellowship, communion",
+      "zh": "相交、团契"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "κυριακὸν δεῖπνον",
+     "tr": "kyriakon deipnon",
+     "note": {
+      "en": "the Lord’s Supper",
+      "zh": "主的晚餐"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "cena Domini; communio"
+    },
+    {
+     "lang": "zh",
+     "text": "圣餐 / 主的晚餐"
+    },
+    {
+     "lang": "en",
+     "text": "Lord’s Supper, Communion, Eucharist"
+    }
+   ],
+   "related": [
+    {
+     "en": "the breaking of bread; the Last Supper; Passover",
+     "zh": "擘饼；最后的晚餐；逾越节"
+    }
+   ],
+   "origin": {
+    "en": "Eucharist from Greek eucharistia, “thanksgiving”; Communion from Latin communio, translating koinōnia.",
+    "zh": "Eucharist 源自希腊文 eucharistia（感谢）；Communion 源自拉丁文 communio，翻译 koinōnia。"
+   },
+   "definition": {
+    "en": "The meal of bread and wine Jesus gave at the Last Supper, in remembrance of his death.",
+    "zh": "耶稣在最后的晚餐设立的饼和杯，为要记念祂的死。"
+   },
+   "verses": [
+    "Luke 22:19-20",
+    "1 Corinthians 10:16",
+    "1 Corinthians 11:23-26"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "The Lord’s Supper is the meal of bread and wine instituted by Jesus, in which the Church remembers his death, receives him by faith, and looks for his coming.",
+     "zh": "圣餐是耶稣设立的饼和杯，教会借此记念祂的死，凭信心领受祂，并盼望祂再来。"
+    },
+    "history": {
+     "en": "The Fourth Lateran Council (1215) defined transubstantiation; at the Marburg Colloquy (1529) Luther and Zwingli could not agree on Christ’s presence.",
+     "zh": "第四次拉特兰会议（1215）界定变质说；马堡会谈（1529）中路德与慈运理在基督的临在问题上未能达成一致。"
+    },
+    "views": [
+     {
+      "en": "Roman Catholic: transubstantiation — the bread and wine become Christ’s body and blood.",
+      "zh": "天主教：变质说——饼和酒变成基督的身体和血。"
+     },
+     {
+      "en": "Orthodox: a real change, held as a mystery without defining how.",
+      "zh": "东正教：真实的改变，视为奥秘而不界定其方式。"
+     },
+     {
+      "en": "Lutheran: sacramental union — Christ’s body and blood are truly present “in, with and under” the bread and wine.",
+      "zh": "信义宗：圣礼性联合——基督的身体和血真实地“在、与、同”饼和酒同在。"
+     },
+     {
+      "en": "Reformed (Calvin): a real spiritual presence, received by faith.",
+      "zh": "改革宗（加尔文）：真实的属灵临在，凭信心领受。"
+     },
+     {
+      "en": "Memorial (Zwingli; many Baptists): a remembrance of Christ’s death.",
+      "zh": "纪念说（慈运理；许多浸信会）：记念基督的死。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "church",
+   "terms": [
+    "church",
+    "churches",
+    "ecclesia"
+   ],
+   "title": {
+    "en": "Church",
+    "zh": "教会"
+   },
+   "names": [
+    {
+     "lang": "grc",
+     "text": "ἐκκλησία",
+     "tr": "ekklēsia",
+     "note": {
+      "en": "assembly, those called out",
+      "zh": "会众，被召出来的人"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "קָהָל",
+     "tr": "qahal",
+     "note": {
+      "en": "assembly, congregation",
+      "zh": "会众"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "ecclesia"
+    },
+    {
+     "lang": "zh",
+     "text": "教会"
+    },
+    {
+     "lang": "en",
+     "text": "church"
+    }
+   ],
+   "related": [
+    {
+     "en": "the body of Christ; the bride of Christ; the people of God",
+     "zh": "基督的身体；基督的新妇；神的子民"
+    }
+   ],
+   "origin": {
+    "en": "English church is from Greek kyriakon (dōma), “the Lord’s (house)”; ekklēsia is the word the New Testament uses.",
+    "zh": "英文 church 源自希腊文 kyriakon（主的［殿］）；新约用的是 ekklēsia。"
+   },
+   "definition": {
+    "en": "The community of all who belong to Christ, and their local gatherings.",
+    "zh": "所有属基督之人的群体，以及他们在各地的聚会。"
+   },
+   "verses": [
+    "Matthew 16:18",
+    "Acts 2:42-47",
+    "Ephesians 1:22-23"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "The Church is the people of God gathered by Christ, his body, “one, holy, catholic and apostolic” (the Nicene Creed), visible in local congregations.",
+     "zh": "教会是基督所召聚的神的子民，是祂的身体，“独一、神圣、大公、使徒的”（尼西亚信经），在各地会众中显明。"
+    },
+    "history": {
+     "en": "The Great Schism (1054) divided East and West; the Reformation (16th century) divided the Western church.",
+     "zh": "东西教会大分裂（1054）分开了东方和西方；宗教改革（16世纪）使西方教会分裂。"
+    },
+    "views": [
+     {
+      "en": "Church government: episcopal (by bishops), presbyterian (by elders), congregational (by the congregation).",
+      "zh": "教会治理：主教制、长老制、会众制。"
+     },
+     {
+      "en": "Marks of the true church (Reformation): the Word rightly preached, the sacraments rightly given, and (some add) discipline.",
+      "zh": "真教会的标记（宗教改革）：纯正传讲神的道、正确施行圣礼，（有人加上）执行纪律。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "resurrection",
+   "terms": [
+    "resurrection",
+    "risen",
+    "resurrected"
+   ],
+   "title": {
+    "en": "Resurrection",
+    "zh": "复活"
+   },
+   "names": [
+    {
+     "lang": "grc",
+     "text": "ἀνάστασις",
+     "tr": "anastasis"
+    },
+    {
+     "lang": "he",
+     "text": "תְּחִיַּת הַמֵּתִים",
+     "tr": "techiyat ha-metim",
+     "note": {
+      "en": "the reviving of the dead",
+      "zh": "死人复生"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "resurrectio"
+    },
+    {
+     "lang": "zh",
+     "text": "复活"
+    },
+    {
+     "lang": "en",
+     "text": "resurrection"
+    }
+   ],
+   "related": [
+    {
+     "en": "Easter; eternal life; the resurrection of the body",
+     "zh": "复活节；永生；身体复活"
+    }
+   ],
+   "origin": {
+    "en": "Latin resurgere, “to rise again”; Greek anastasis, “standing up”.",
+    "zh": "拉丁文 resurgere（再起来）；希腊文 anastasis（站起来）。"
+   },
+   "definition": {
+    "en": "Being raised from death to life — of Jesus on the third day, and of the dead at the end of the age.",
+    "zh": "从死里复活——耶稣第三天复活，以及末日死人复活。"
+   },
+   "verses": [
+    "Daniel 12:2",
+    "John 11:25",
+    "1 Corinthians 15:3-4",
+    "1 Corinthians 15:20"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "Jesus rose bodily from the dead on the third day; at the end of the age all the dead will be raised — believers to eternal life with resurrection bodies.",
+     "zh": "耶稣第三天身体从死里复活；到末世，所有死人都要复活——信徒复活得着复活的身体，进入永生。"
+    },
+    "history": {
+     "en": "Confessed in the earliest creed Paul passes on (1 Corinthians 15:3–5) and in the Apostles’ Creed: “the resurrection of the body”.",
+     "zh": "在保罗所传最早的信条（哥林多前书15:3–5）和使徒信经中认信：“我信身体复活”。"
+    },
+    "views": [
+     {
+      "en": "Bodily resurrection, rather than only the soul’s survival, is the historic Christian hope; some modern theologians read it differently.",
+      "zh": "身体复活（而不只是灵魂存续）是历史上基督教的盼望；一些现代神学家另有解读。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "incarnation",
+   "terms": [
+    "incarnation",
+    "incarnate"
+   ],
+   "title": {
+    "en": "Incarnation",
+    "zh": "道成肉身"
+   },
+   "names": [
+    {
+     "lang": "grc",
+     "text": "σὰρξ ἐγένετο",
+     "tr": "sarx egeneto",
+     "note": {
+      "en": "“became flesh” (John 1:14)",
+      "zh": "“成了肉身”（约翰福音1:14）"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "ἐνανθρώπησις",
+     "tr": "enanthrōpēsis",
+     "note": {
+      "en": "becoming human",
+      "zh": "成为人"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "incarnatio"
+    },
+    {
+     "lang": "zh",
+     "text": "道成肉身"
+    },
+    {
+     "lang": "en",
+     "text": "incarnation"
+    }
+   ],
+   "related": [
+    {
+     "en": "Immanuel; the hypostatic union — fully God and fully man",
+     "zh": "以马内利；神人二性的联合——完全的神，完全的人"
+    }
+   ],
+   "origin": {
+    "en": "Latin incarnatio, “being made flesh” (caro, carnis, “flesh”).",
+    "zh": "拉丁文 incarnatio（成为肉身；caro, carnis 意为“肉”）。"
+   },
+   "definition": {
+    "en": "The eternal Son of God becoming a human being in Jesus, without ceasing to be God.",
+    "zh": "永恒的神子在耶稣里成为人，同时仍然是神。"
+   },
+   "verses": [
+    "John 1:14",
+    "Philippians 2:6-8",
+    "Colossians 2:9"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "The eternal Son took to himself a full human nature — body and soul — and was born as Jesus, so that he is one person, truly God and truly man.",
+     "zh": "永恒的圣子取了完整的人性——身体和灵魂——降生为耶稣，因此祂是一个位格，真神也是真人。"
+    },
+    "history": {
+     "en": "Affirmed at Nicaea (325) and defined at Chalcedon (451); Mary was called Theotokos, “God-bearer”, at Ephesus (431).",
+     "zh": "在尼西亚会议（325）中确认，于迦克墩会议（451）中界定；以弗所会议（431）称马利亚为 Theotokos（“生神者”）。"
+    },
+    "views": [
+     {
+      "en": "Kenotic christology (19th century on) holds the Son “emptied himself” (Philippians 2:7) of some divine attributes in becoming man; classical christology holds he added humanity without losing deity.",
+      "zh": "虚己基督论（19世纪起）认为圣子成为人时“倒空自己”（腓立比书2:7）放下某些神性属性；古典基督论认为祂加上人性而未失去神性。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cross",
+   "terms": [
+    "cross",
+    "crucify",
+    "crucified",
+    "crucifixion"
+   ],
+   "title": {
+    "en": "The Cross",
+    "zh": "十字架"
+   },
+   "names": [
+    {
+     "lang": "grc",
+     "text": "σταυρός",
+     "tr": "stauros"
+    },
+    {
+     "lang": "grc",
+     "text": "σταυρόω",
+     "tr": "stauroō",
+     "note": {
+      "en": "to crucify",
+      "zh": "钉十字架"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "crux; crucifixio"
+    },
+    {
+     "lang": "zh",
+     "text": "十字架 / 钉十字架"
+    },
+    {
+     "lang": "en",
+     "text": "cross, crucifixion"
+    }
+   ],
+   "related": [
+    {
+     "en": "Golgotha (Calvary); the atonement",
+     "zh": "各各他（髑髅地）；赎罪"
+    }
+   ],
+   "origin": {
+    "en": "Latin crux; Greek stauros, an upright stake.",
+    "zh": "拉丁文 crux；希腊文 stauros，竖立的木桩。"
+   },
+   "definition": {
+    "en": "The Roman instrument of execution on which Jesus died; in Christian faith, the place of his saving sacrifice.",
+    "zh": "耶稣被钉死的罗马刑具；在基督教信仰中，是祂献上救赎之祭的地方。"
+   },
+   "verses": [
+    "Mark 15:24-25",
+    "1 Corinthians 1:18",
+    "Galatians 6:14"
+   ]
+  },
+  {
+   "id": "apostle",
+   "terms": [
+    "apostle",
+    "apostles"
+   ],
+   "title": {
+    "en": "Apostle",
+    "zh": "使徒"
+   },
+   "names": [
+    {
+     "lang": "grc",
+     "text": "ἀπόστολος",
+     "tr": "apostolos",
+     "note": {
+      "en": "one who is sent",
+      "zh": "被差遣的人"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "שָׁלִיחַ",
+     "tr": "shaliach"
+    },
+    {
+     "lang": "la",
+     "text": "apostolus"
+    },
+    {
+     "lang": "zh",
+     "text": "使徒"
+    },
+    {
+     "lang": "en",
+     "text": "apostle"
+    }
+   ],
+   "related": [
+    {
+     "en": "the Twelve; Paul, apostle to the Gentiles",
+     "zh": "十二使徒；外邦人的使徒保罗"
+    }
+   ],
+   "origin": {
+    "en": "Greek apostellō, “to send out”.",
+    "zh": "希腊文 apostellō（差出去）。"
+   },
+   "definition": {
+    "en": "One sent with authority — above all the Twelve and Paul, sent by Jesus to bear witness to him.",
+    "zh": "带着权柄被差遣的人——特指耶稣差遣为祂作见证的十二使徒和保罗。"
+   },
+   "verses": [
+    "Mark 3:14",
+    "Acts 1:8",
+    "Ephesians 2:20"
+   ]
+  },
+  {
+   "id": "prophet",
+   "terms": [
+    "prophet",
+    "prophets",
+    "prophecy",
+    "prophesy"
+   ],
+   "title": {
+    "en": "Prophet",
+    "zh": "先知"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "נָבִיא",
+     "tr": "navi"
+    },
+    {
+     "lang": "grc",
+     "text": "προφήτης",
+     "tr": "prophētēs",
+     "note": {
+      "en": "one who speaks forth",
+      "zh": "替神说话的人"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "propheta"
+    },
+    {
+     "lang": "zh",
+     "text": "先知"
+    },
+    {
+     "lang": "en",
+     "text": "prophet"
+    }
+   ],
+   "related": [
+    {
+     "en": "seer; the Law and the Prophets",
+     "zh": "先见；律法和先知"
+    }
+   ],
+   "origin": {
+    "en": "Greek pro “for, before” + phēmi “to speak”.",
+    "zh": "希腊文 pro（替、在前）+ phēmi（说）。"
+   },
+   "definition": {
+    "en": "One called to speak God’s word to his people.",
+    "zh": "蒙召向神的子民传讲神话语的人。"
+   },
+   "verses": [
+    "Deuteronomy 18:18",
+    "Amos 3:7",
+    "Hebrews 1:1-2"
+   ]
+  },
+  {
+   "id": "angel",
+   "terms": [
+    "angel",
+    "angels",
+    "archangel",
+    "cherub",
+    "cherubim",
+    "seraph",
+    "seraphim"
+   ],
+   "title": {
+    "en": "Angel",
+    "zh": "天使"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "מַלְאָךְ",
+     "tr": "mal’akh",
+     "note": {
+      "en": "messenger",
+      "zh": "使者"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "ἄγγελος",
+     "tr": "angelos"
+    },
+    {
+     "lang": "la",
+     "text": "angelus"
+    },
+    {
+     "lang": "zh",
+     "text": "天使 / 使者"
+    },
+    {
+     "lang": "en",
+     "text": "angel"
+    }
+   ],
+   "related": [
+    {
+     "en": "Michael and Gabriel; cherubim (כְּרוּבִים) and seraphim (שְׂרָפִים); the angel of the LORD",
+     "zh": "米迦勒和加百列；基路伯和撒拉弗；耶和华的使者"
+    }
+   ],
+   "origin": {
+    "en": "Greek angelos, “messenger”, translating Hebrew mal’akh.",
+    "zh": "希腊文 angelos（使者），翻译希伯来文 mal’akh。"
+   },
+   "definition": {
+    "en": "Spiritual beings created by God to serve him and carry his messages.",
+    "zh": "神所造、事奉祂并传达祂信息的灵体。"
+   },
+   "verses": [
+    "Isaiah 6:2",
+    "Luke 1:26",
+    "Hebrews 1:14"
+   ]
+  },
+  {
+   "id": "satan",
+   "terms": [
+    "satan",
+    "devil",
+    "devils",
+    "lucifer",
+    "beelzebub",
+    "beelzebul"
+   ],
+   "title": {
+    "en": "Satan",
+    "zh": "撒但"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "שָׂטָן",
+     "tr": "satan",
+     "note": {
+      "en": "adversary, accuser",
+      "zh": "敌对者、控告者"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "Σατανᾶς",
+     "tr": "Satanas"
+    },
+    {
+     "lang": "grc",
+     "text": "διάβολος",
+     "tr": "diabolos",
+     "note": {
+      "en": "slanderer",
+      "zh": "毁谤者"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "Satanas; diabolus"
+    },
+    {
+     "lang": "zh",
+     "text": "撒但 / 魔鬼"
+    },
+    {
+     "lang": "en",
+     "text": "Satan, the devil"
+    }
+   ],
+   "related": [
+    {
+     "en": "the serpent; the dragon; Beelzebul; the evil one; the tempter",
+     "zh": "蛇；大龙；别西卜；那恶者；试探人的"
+    },
+    {
+     "en": "Lucifer — the Vulgate’s word for “morning star” (הֵילֵל, Isaiah 14:12)",
+     "zh": "路西法——武加大译本对“明亮之星”（以赛亚书14:12）的译法"
+    }
+   ],
+   "origin": {
+    "en": "Hebrew satan, “adversary”; English devil is from Greek diabolos, “slanderer”.",
+    "zh": "希伯来文 satan（敌对者）；英文 devil 源自希腊文 diabolos（毁谤者）。"
+   },
+   "definition": {
+    "en": "The chief of the fallen spirits, who opposes God and accuses and tempts people.",
+    "zh": "堕落灵界的首领，与神为敌，控告并试探人。"
+   },
+   "verses": [
+    "Job 1:6",
+    "Matthew 4:1",
+    "1 Peter 5:8",
+    "Revelation 12:9"
+   ]
+  },
+  {
+   "id": "heaven",
+   "terms": [
+    "heaven",
+    "heavens",
+    "heavenly",
+    "paradise"
+   ],
+   "title": {
+    "en": "Heaven",
+    "zh": "天 / 天堂"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "שָׁמַיִם",
+     "tr": "shamayim"
+    },
+    {
+     "lang": "grc",
+     "text": "οὐρανός",
+     "tr": "ouranos"
+    },
+    {
+     "lang": "grc",
+     "text": "παράδεισος",
+     "tr": "paradeisos",
+     "note": {
+      "en": "paradise (a Persian word for a garden)",
+      "zh": "乐园（源自波斯语“园子”）"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "caelum; paradisus"
+    },
+    {
+     "lang": "zh",
+     "text": "天 / 天堂 / 乐园"
+    },
+    {
+     "lang": "en",
+     "text": "heaven, paradise"
+    }
+   ],
+   "related": [
+    {
+     "en": "the new heavens and new earth; the New Jerusalem",
+     "zh": "新天新地；新耶路撒冷"
+    }
+   ],
+   "origin": {
+    "en": "Hebrew shamayim is a plural, “the heavens”; English heaven is from Old English heofon.",
+    "zh": "希伯来文 shamayim 是复数（“诸天”）；英文 heaven 源自古英语 heofon。"
+   },
+   "definition": {
+    "en": "The sky; and God’s dwelling place, where his will is fully done and his people will be with him.",
+    "zh": "天空；也指神的居所，那里神的旨意完全成就，祂的子民将与祂同在。"
+   },
+   "verses": [
+    "Genesis 1:1",
+    "Matthew 6:9",
+    "Revelation 21:1-3"
+   ]
+  },
+  {
+   "id": "hell",
+   "terms": [
+    "hell",
+    "hades",
+    "sheol",
+    "gehenna",
+    "pit"
+   ],
+   "title": {
+    "en": "Hell / Sheol / Hades",
+    "zh": "阴间 / 地狱"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "שְׁאוֹל",
+     "tr": "Sheol",
+     "note": {
+      "en": "the realm of the dead",
+      "zh": "死人之处"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "ᾅδης",
+     "tr": "Hadēs",
+     "note": {
+      "en": "the realm of the dead",
+      "zh": "死人之处"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "γέεννα",
+     "tr": "Geenna",
+     "note": {
+      "en": "Gehenna, from Hebrew גֵּי הִנֹּם, the Valley of Hinnom",
+      "zh": "欣嫩子谷（希伯来文 גֵּי הִנֹּם）"
+     }
+    },
+    {
+     "lang": "la",
+     "text": "infernus"
+    },
+    {
+     "lang": "zh",
+     "text": "阴间 / 地狱 / 火湖"
+    },
+    {
+     "lang": "en",
+     "text": "hell, Sheol, Hades, Gehenna"
+    }
+   ],
+   "related": [
+    {
+     "en": "the lake of fire; outer darkness; the abyss",
+     "zh": "火湖；外面的黑暗；无底坑"
+    }
+   ],
+   "origin": {
+    "en": "English hell is from Old English hel, “the hidden place”; Gehenna names the valley south of Jerusalem.",
+    "zh": "英文 hell 源自古英语 hel（隐藏之处）；Gehenna 得名于耶路撒冷南面的欣嫩子谷。"
+   },
+   "definition": {
+    "en": "Sheol and Hades, the place of the dead; and Gehenna, the place of final judgement.",
+    "zh": "阴间（Sheol、Hades）指死人之处；地狱（Gehenna）指最终审判之处。"
+   },
+   "verses": [
+    "Psalm 16:10",
+    "Matthew 10:28",
+    "Luke 16:23",
+    "Revelation 20:14"
+   ]
+  },
+  {
+   "id": "sabbath",
+   "terms": [
+    "sabbath",
+    "sabbaths",
+    "shabbat"
+   ],
+   "title": {
+    "en": "Sabbath",
+    "zh": "安息日"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "שַׁבָּת",
+     "tr": "Shabbat",
+     "note": {
+      "en": "rest; ceasing",
+      "zh": "安息、停止"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "σάββατον",
+     "tr": "sabbaton"
+    },
+    {
+     "lang": "la",
+     "text": "sabbatum"
+    },
+    {
+     "lang": "zh",
+     "text": "安息日"
+    },
+    {
+     "lang": "en",
+     "text": "Sabbath"
+    }
+   ],
+   "related": [
+    {
+     "en": "the Lord’s Day; God’s rest",
+     "zh": "主日；神的安息"
+    }
+   ],
+   "origin": {
+    "en": "Hebrew shabat, “to cease, rest”.",
+    "zh": "希伯来文 shabat（停止、安息）。"
+   },
+   "definition": {
+    "en": "The seventh day, set apart for rest and worship, remembering creation and the exodus.",
+    "zh": "第七日，分别为圣用来安息和敬拜，记念创造和出埃及。"
+   },
+   "verses": [
+    "Genesis 2:2-3",
+    "Exodus 20:8-11",
+    "Mark 2:27"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "God rested on the seventh day and commanded the Sabbath for rest and worship; most Christians keep the first day, the Lord’s Day, for Christ’s resurrection.",
+     "zh": "神在第七日安息，并吩咐守安息日以安息和敬拜；多数基督徒因基督复活而在七日的第一日（主日）聚会。"
+    },
+    "history": {
+     "en": "Sunday worship is attested from the early second century (Didache, Justin Martyr); Constantine made Sunday a day of rest (321).",
+     "zh": "主日崇拜在二世纪初已有记载（《十二使徒遗训》、殉道者游斯丁）；君士坦丁于321年定主日为休息日。"
+    },
+    "views": [
+     {
+      "en": "Sabbatarian (Westminster): the Lord’s Day is the Christian Sabbath. Seventh-day Adventists and Seventh Day Baptists keep Saturday. Others see the Sabbath fulfilled in Christ’s rest.",
+      "zh": "守安息日派（威斯敏斯特）：主日就是基督徒的安息日。基督复临安息日会和第七日浸信会守星期六。也有人认为安息日在基督的安息里得以成全。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "law",
+   "terms": [
+    "law",
+    "torah",
+    "commandment",
+    "commandments"
+   ],
+   "title": {
+    "en": "Law (Torah)",
+    "zh": "律法"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "תּוֹרָה",
+     "tr": "Torah",
+     "note": {
+      "en": "instruction, teaching",
+      "zh": "教导、训诲"
+     }
+    },
+    {
+     "lang": "he",
+     "text": "מִצְוָה",
+     "tr": "mitzvah",
+     "note": {
+      "en": "commandment",
+      "zh": "诫命"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "νόμος",
+     "tr": "nomos"
+    },
+    {
+     "lang": "la",
+     "text": "lex"
+    },
+    {
+     "lang": "zh",
+     "text": "律法 / 诫命"
+    },
+    {
+     "lang": "en",
+     "text": "law, Torah, commandment"
+    }
+   ],
+   "related": [
+    {
+     "en": "the Ten Commandments (the Decalogue); the Pentateuch",
+     "zh": "十诫；摩西五经"
+    }
+   ],
+   "origin": {
+    "en": "Hebrew torah, from yarah, “to teach, point the way”.",
+    "zh": "希伯来文 torah，源自 yarah（教导、指引）。"
+   },
+   "definition": {
+    "en": "God’s instruction to his people, above all given through Moses; also the five books of Moses.",
+    "zh": "神给祂子民的教导，特指借摩西所颁布的；也指摩西五经。"
+   },
+   "verses": [
+    "Exodus 20:1-17",
+    "Psalm 119:97",
+    "Matthew 5:17",
+    "Romans 3:20"
+   ],
+   "doctrine": {
+    "summary": {
+     "en": "God’s law reveals his will and holiness; no one is justified by keeping it, yet it shows sin, restrains evil and guides those who are saved.",
+     "zh": "神的律法启示祂的旨意和圣洁；没有人能靠守律法称义，但律法显明罪、约束恶，并引导得救的人。"
+    },
+    "history": {
+     "en": "The Reformers spoke of three uses of the law (civil, pedagogical, normative); Reformed theology divides it into moral, ceremonial and civil law.",
+     "zh": "宗教改革家讲律法的三种功用（社会、训蒙、规范）；改革宗神学把律法分为道德律、礼仪律、民事律。"
+    },
+    "views": [
+     {
+      "en": "Law and gospel (Lutheran) stresses their contrast; Reformed theology stresses the law’s continuing role as a guide; antinomianism (rejected) denies it any role.",
+      "zh": "律法与福音（信义宗）强调两者的对比；改革宗强调律法作为生活指引的持续作用；反律主义（被拒绝）否认律法有任何作用。"
+     }
+    ]
+   }
+  },
+  {
+   "id": "amen",
+   "terms": [
+    "amen"
+   ],
+   "title": {
+    "en": "Amen",
+    "zh": "阿们"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "אָמֵן",
+     "tr": "amen",
+     "note": {
+      "en": "surely, truly; so be it",
+      "zh": "诚然、确实；愿是这样"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "ἀμήν",
+     "tr": "amēn"
+    },
+    {
+     "lang": "la",
+     "text": "amen"
+    },
+    {
+     "lang": "zh",
+     "text": "阿们 / 实实在在"
+    },
+    {
+     "lang": "en",
+     "text": "amen, truly"
+    }
+   ],
+   "related": [
+    {
+     "en": "“Truly, truly I say to you” (Jesus); the Amen — a title of Christ",
+     "zh": "“我实实在在地告诉你们”（耶稣）；“阿们”——基督的称号"
+    }
+   ],
+   "origin": {
+    "en": "Hebrew amen, from the root aman, “to be firm, sure” — the root of emunah, faith.",
+    "zh": "希伯来文 amen，字根 aman（坚定、确实），与 emunah（信）同根。"
+   },
+   "definition": {
+    "en": "A word of firm agreement: “so it is, so be it”.",
+    "zh": "表示坚定认同的话：“诚然如此，愿是这样”。"
+   },
+   "verses": [
+    "Deuteronomy 27:15",
+    "John 3:3",
+    "Revelation 3:14"
+   ]
+  },
+  {
+   "id": "hallelujah",
+   "terms": [
+    "hallelujah",
+    "alleluia",
+    "halleluiah"
+   ],
+   "title": {
+    "en": "Hallelujah",
+    "zh": "哈利路亚"
+   },
+   "names": [
+    {
+     "lang": "he",
+     "text": "הַלְלוּ־יָהּ",
+     "tr": "hallelu-Yah",
+     "note": {
+      "en": "“Praise Yah”",
+      "zh": "“你们要赞美耶和华”"
+     }
+    },
+    {
+     "lang": "grc",
+     "text": "ἁλληλουϊά",
+     "tr": "hallēlouia"
+    },
+    {
+     "lang": "la",
+     "text": "alleluia"
+    },
+    {
+     "lang": "zh",
+     "text": "哈利路亚"
+    },
+    {
+     "lang": "en",
+     "text": "hallelujah, alleluia"
+    }
+   ],
+   "related": [
+    {
+     "en": "the Hallel Psalms (113–118)",
+     "zh": "哈利路亚诗篇（113–118篇）"
+    }
+   ],
+   "origin": {
+    "en": "Hebrew hallelu, “praise (all of you)”, + Yah, the short form of God’s name.",
+    "zh": "希伯来文 hallelu（你们要赞美）+ Yah（神名的简写）。"
+   },
+   "definition": {
+    "en": "A call to praise the LORD.",
+    "zh": "呼召人赞美耶和华。"
+   },
+   "verses": [
+    "Psalm 150:6",
+    "Revelation 19:1-6"
+   ]
+  }
+ ]
+}

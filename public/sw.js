@@ -1,9 +1,9 @@
 // Offline support: app shell is network-first, Bible text is cache-first, API is never cached here
 // (the app keeps its own saved copy of notes).
-const CACHE = 'bible-study-v345';
+const CACHE = 'bible-study-v346';
 // Bible text saved for reading offline is kept across new versions of the app (its own cache, never cleared here).
 const TEXT_CACHE = 'bible-text';
-const SHELL = ['/', '/index.html', '/app.js', '/epub.js', '/mobi.js', '/i18n.js', '/video.js', '/booknames.js', '/styles.css', '/manifest.webmanifest', '/icon.svg'];
+const SHELL = ['/', '/index.html', '/app.js', '/epub.js', '/mobi.js', '/i18n.js', '/video.js', '/booknames.js', '/styles.css', '/manifest.webmanifest', '/icon.svg', '/theology.json'];
 
 // A new version takes over at once — unless the one running is sending files: then it waits until they're done.
 const channel = new BroadcastChannel('bs-uploads');
