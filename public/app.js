@@ -344,6 +344,12 @@ const verseWords = (text, version) => verseTokens(text, version).map((x) => x.t)
 
 const bookName = (id) => state.books?.find((b) => b.id === id)?.name || id;
 const enBookName = (id) => { const b = state.books?.find((x) => x.id === id); return b?.enName || b?.name || id; };
+// In the Bible reader, a book is named in the language of the translation being read (KJV: "2 Kings", 和合本: 列王纪下),
+// whatever the interface's language.
+const textBookName = (id, version = state.version) => {
+  const i = state.books?.findIndex((x) => x.id === id) ?? -1;
+  return isChineseVersion(version) && ZH_BOOKS[i] ? ZH_BOOKS[i] : enBookName(id);
+};
 const splitWords = (t) => t.split(/\s+/).filter(Boolean);
 
 function ref(n) {
@@ -725,7 +731,7 @@ async function renderReader() {
     h('header', { class: 'r-head' },
       // The book name opens the list of books; the chapter number opens this book's chapters.
       h('h1', { class: 'r-title' },
-        h('button', { type: 'button', onclick: () => openPicker(), 'aria-label': `${meta.name}. Choose a book` }, meta.name),
+        h('button', { type: 'button', onclick: () => openPicker(), 'aria-label': `${textBookName(meta.id)}. Choose a book` }, textBookName(meta.id)),
         h('button', { type: 'button', onclick: () => openPicker({ chapters: true }), 'aria-label': `Chapter ${chapter}. Choose a chapter` }, String(chapter)),
         h('button', { type: 'button', class: 'r-version', onclick: () => openVersionPicker(), 'aria-label': `${versionInfo().name}. Choose a Bible version` },
           versionsLabel())),
@@ -754,7 +760,7 @@ async function renderReader() {
   const info = readerInfo();
   const before = books.slice(0, idx).reduce((t, x) => t + (x.chapters || 0), 0), total = books.reduce((t, x) => t + (x.chapters || 0), 0) || 1;
   const showProgress = () => info.set({ progress: (before + chapter - 1 + scrolledFrac(scroller)) / total });
-  info.set({ title: `${meta.name} ${chapter} · ${versionsLabel()}`, at: partOfWhole(false, chapter, meta.chapters || chapter) });
+  info.set({ title: `${textBookName(meta.id)} ${chapter} · ${versionsLabel()}`, at: partOfWhole(false, chapter, meta.chapters || chapter) });
   showProgress();
   scroller.addEventListener('scroll', showProgress, { passive: true });
   screen.append(info.top, info.bottom);
@@ -3355,10 +3361,10 @@ async function openPicker({ chapters = false } = {}) {
         h('div', { class: 'books' }, books.slice(39).map(btn)));
       wrap.querySelector('.current')?.scrollIntoView({ block: 'center' });
     };
-    const btn = (b) => h('button', { class: b.id === state.pos.book ? 'current' : '', onclick: () => showChapters(b) }, b.name);
+    const btn = (b) => h('button', { class: b.id === state.pos.book ? 'current' : '', onclick: () => showChapters(b) }, textBookName(b.id));
     const showChapters = (b) => {
       wrap.replaceChildren(
-        h('div', { class: 'title-row' }, h('h2', {}, b.name), h('button', { class: 'text-btn', onclick: showBooks }, 'Books')),
+        h('div', { class: 'title-row' }, h('h2', {}, textBookName(b.id)), h('button', { class: 'text-btn', onclick: showBooks }, 'Books')),
         h('div', { class: 'chapters' }, Array.from({ length: b.chapters }, (_, i) => h('button', {
           class: b.id === state.pos.book && i + 1 === state.pos.chapter ? 'current' : '',
           onclick: () => { close(); goTo({ book: b.id, chapter: i + 1 }); },
