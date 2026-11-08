@@ -354,6 +354,7 @@ border-radius: 16px; padding: 4px 8px 4px 10px; font-size: 14px; }
 .pron .ipa { font-family: "Noto Sans", "Segoe UI", "Lucida Sans Unicode", "Arial Unicode MS", sans-serif; }
 .pron .ipa.pending { color: var(--muted); }
 .pron svg { width: 16px; height: 16px; color: var(--primary); }
+.pron.no-audio { cursor: default; opacity: 1; } /* (a Greek/Hebrew word with no recording: just its spelling) */
 .pron.playing { background: color-mix(in srgb, var(--primary) 16%, transparent); border-color: var(--primary); }
 .pron:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 

@@ -3702,45 +3702,47 @@ function originalWordsFor(word) {
   }
   return originalWords.get(word).then((both) => order.map((w) => both.find((x) => x.which === w)).filter((x) => x.words.length));
 }
-// How to say a Greek or Hebrew word, in English letters (HO-pohs, el-o-HEEM), and a speaker that says it — the phone's
-// own English voice reading that spelling.
-// (The same pill as an English word's 英/美 ones: what language, the spelling, a speaker — a tap anywhere on it says it.)
+// How to say a Greek or Hebrew word, in English letters (HO-pohs, el-o-HEEM), in the same pill as an English word's
+// 英/美 ones. It sounds only when there's a recording of the word (Wikimedia Commons, found by the server): then it
+// gets its speaker and a tap plays it; with none, it stays a plain label.
 function sayItRow(w, cls = 'strongs-say') {
   if (!w.say) return null;
   const greek = w.id?.[0] !== 'H';
-  const btn = h('button', { class: 'pron', type: 'button', 'aria-label': `Hear ${w.say}`, title: 'Hear it', onclick: (e) => { e.stopPropagation(); hearWord(w, btn); } },
-    h('span', { class: 'accent' }, greek ? 'GRK' : 'HEB'), h('span', { class: 'ipa' }, document.createTextNode(`/${w.say}/`)),
-    window.speechSynthesis ? svg(ICONS.speaker) : null);
+  const btn = h('button', { class: 'pron no-audio', type: 'button', disabled: true, 'aria-label': `/${w.say}/` },
+    h('span', { class: 'accent' }, greek ? 'GRK' : 'HEB'), h('span', { class: 'ipa' }, document.createTextNode(`/${w.say}/`)));
+  if (w.id) recordingFor(w.id).then((rec) => {
+    if (!rec || !btn.isConnected) return;
+    btn.disabled = false; btn.classList.remove('no-audio');
+    btn.setAttribute('aria-label', `${tr('Hear it')}: /${w.say}/`);
+    btn.title = tr(rec.modern ? 'Recording (Modern Greek), Wikimedia Commons' : 'Recording, Wikimedia Commons');
+    btn.append(svg(ICONS.speaker));
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const a = new Audio(rec.url);
+      btn.classList.add('playing');
+      a.onended = a.onerror = () => btn.classList.remove('playing');
+      a.play().catch(() => btn.classList.remove('playing'));
+    };
+    positionToolbar();
+  });
   return h('div', { class: `dict-prons ${cls}` }, btn);
 }
-// A tap on it: a recording of the word, where Wikimedia has one (looked up the first time, then remembered); else the
-// phone's voice reading how to say it. (A recording marks the button with a small 录音 / rec.)
+// Whether a word has a recording: asked once each (two at a time, so Wiktionary isn't flooded), remembered.
 const recordings = new Map(); // id -> Promise<{ url, modern } | null>
-function hearWord(w, btn) {
-  if (!w.id) { sayAloud(w.say, btn); return; }
-  if (!recordings.has(w.id)) {
-    recordings.set(w.id, Promise.race([api('GET', `/api/strongs/${w.id}/audio`), new Promise((r) => setTimeout(() => r(null), 4000))])
-      .then((r) => (r?.url ? r : null)).catch(() => { recordings.delete(w.id); return null; }));
+let recordingRunning = 0;
+const recordingWaiters = [];
+function recordingFor(id) {
+  if (!recordings.has(id)) {
+    const job = async () => {
+      if (recordingRunning >= 2) await new Promise((r) => recordingWaiters.push(r));
+      recordingRunning++;
+      try { const r = await api('GET', `/api/strongs/${id}/audio`); return r?.url ? r : null; }
+      catch { recordings.delete(id); return null; } // (not known now: asked again another time)
+      finally { recordingRunning--; recordingWaiters.shift()?.(); }
+    };
+    recordings.set(id, job());
   }
-  btn.classList.add('playing');
-  recordings.get(w.id).then((rec) => {
-    if (!rec) { btn.classList.remove('playing'); sayAloud(w.say, btn); return; }
-    if (!btn.querySelector('.rec-src')) btn.append(h('span', { class: 'ph-src rec-src', title: rec.modern ? 'Recording (Modern Greek), Wikimedia Commons' : 'Recording, Wikimedia Commons' }, 'rec'));
-    const a = new Audio(rec.url);
-    a.onended = () => btn.classList.remove('playing');
-    a.play().catch(() => { btn.classList.remove('playing'); sayAloud(w.say, btn); }); // (it won't play: the phone's voice)
-  });
-}
-function sayAloud(text, btn = null) {
-  try {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text.toLowerCase().replace(/-/g, ' ')); // (each syllable said plainly)
-    if (btn) { btn.classList.add('playing'); u.onend = u.onerror = () => btn.classList.remove('playing'); }
-    u.lang = 'en-US'; u.rate = 0.8;
-    const en = speechSynthesis.getVoices().find((v) => /^en[-_]US/i.test(v.lang)) || speechSynthesis.getVoices().find((v) => /^en/i.test(v.lang));
-    if (en) u.voice = en;
-    speechSynthesis.speak(u);
-  } catch { toast("This phone can't say it aloud."); }
+  return recordings.get(id);
 }
 function strongsSection(words, label) {
   return h('section', { class: 'bd src-strongs bd-english', lang: 'en' },
