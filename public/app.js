@@ -300,10 +300,14 @@ async function fetchVersions(asked) {
     if (state.parallel && !has(state.parallel)) { state.parallel = null; store.set('parallel', null); if (state.tab === 'read') renderReader(); }
     // The names may have been shown before the list arrived: show them as listed.
     const label = document.querySelector('.r-version');
-    if (label) label.textContent = state.parallel && state.parallel !== state.version ? `${versionInfo().short} + ${versionInfo(state.parallel).short}` : versionInfo().short;
+    if (label) label.textContent = versionsLabel();
+    const running = state.tab === 'read' && document.querySelector('.b-running'); // (and the line at the top)
+    if (running) running.textContent = running.textContent.replace(/ · [^·]*$/, ` · ${versionsLabel()}`);
   } catch { /* keep the saved list */ }
   return state.versions || FALLBACK_VERSIONS;
 }
+// The Bible versions being read, as named everywhere (the header, the line at the top): "KJV", or "KJV + ASV" side by side.
+const versionsLabel = () => (state.parallel && state.parallel !== state.version ? `${versionInfo().short} + ${versionInfo(state.parallel).short}` : versionInfo().short);
 // A version not in the list (not loaded yet, or not this account's) never shows its internal id.
 const versionInfo = (id = state.version) => (state.versions || []).find((v) => v.id === id) || FALLBACK_VERSIONS.find((v) => v.id === id)
   || (/^u/.test(id) ? { id, short: tr('Bible'), name: tr('Bible'), lang: 'en' }
@@ -724,7 +728,7 @@ async function renderReader() {
         h('button', { type: 'button', onclick: () => openPicker(), 'aria-label': `${meta.name}. Choose a book` }, meta.name),
         h('button', { type: 'button', onclick: () => openPicker({ chapters: true }), 'aria-label': `Chapter ${chapter}. Choose a chapter` }, String(chapter)),
         h('button', { type: 'button', class: 'r-version', onclick: () => openVersionPicker(), 'aria-label': `${versionInfo().name}. Choose a Bible version` },
-          state.parallel && state.parallel !== state.version ? `${versionInfo().short} + ${versionInfo(state.parallel).short}` : versionInfo().short)),
+          versionsLabel())),
       bookmarkButton(biblePlace),
       moreMenu([
       { id: 'bible-version', label: 'Bible versions', icon: ICONS.versions, action: () => openVersionPicker() },
@@ -750,7 +754,7 @@ async function renderReader() {
   const info = readerInfo();
   const before = books.slice(0, idx).reduce((t, x) => t + (x.chapters || 0), 0), total = books.reduce((t, x) => t + (x.chapters || 0), 0) || 1;
   const showProgress = () => info.set({ progress: (before + chapter - 1 + scrolledFrac(scroller)) / total });
-  info.set({ title: `${meta.name} ${chapter} · ${versionInfo().short}`, at: partOfWhole(false, chapter, meta.chapters || chapter) });
+  info.set({ title: `${meta.name} ${chapter} · ${versionsLabel()}`, at: partOfWhole(false, chapter, meta.chapters || chapter) });
   showProgress();
   scroller.addEventListener('scroll', showProgress, { passive: true });
   screen.append(info.top, info.bottom);
