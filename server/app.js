@@ -226,6 +226,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     setCommentaryBook: q('INSERT INTO user_commentary_books (commentary_id, book, data) VALUES (?, ?, ?) ON CONFLICT (commentary_id, book) DO UPDATE SET data = excluded.data'),
     deleteCommentaryBooks: q('DELETE FROM user_commentary_books WHERE commentary_id = ?'),
     deleteCommentary: q('DELETE FROM user_commentaries WHERE id = ?'),
+    renameCommentary: q('UPDATE user_commentaries SET name = ? WHERE id = ?'),
     deleteVersionNotes: q('DELETE FROM notes WHERE version = ? AND user_id = ?'),
     deleteLibraryBookNotes: q('DELETE FROM library_notes WHERE book_id = ? AND user_id = ?'),
   });
@@ -827,6 +828,14 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
       stmt.setCommentaryBook.run(id, book, JSON.stringify(data));
       return { ok: true };
     }, true, { raw: true }],
+    ['PUT', /^\/api\/my-commentaries\/(u-[0-9a-f]{12})$/, ({ me, params: [id], body }) => { // rename it
+      const c = stmt.myCommentary.get(id, me.id);
+      if (!c) throw new HttpError(404, 'Commentary not found');
+      const name = cleanText(body.name, 80);
+      if (!name) throw new HttpError(400, 'Please give the commentary a name.');
+      stmt.renameCommentary.run(name, id);
+      return { commentary: ownCommentaryOut(stmt.myCommentary.get(id, me.id)) };
+    }, true],
     ['DELETE', /^\/api\/my-commentaries\/(u-[0-9a-f]{12})$/, ({ me, params: [id] }) => {
       if (!stmt.myCommentary.get(id, me.id)) throw new HttpError(404, 'Commentary not found');
       deleteOwnCommentary(id);

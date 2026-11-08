@@ -586,6 +586,8 @@ display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overf
 .to-top svg, .fp-size-btn .line-icon { width: 24px; height: 24px; }
 .grip svg { width: 20px; height: 20px; display: block; }
 .manage-actions .delete-note { width: 40px; height: 40px; }
+.manage-actions .icon-btn { background: none; display: grid; place-items: center; color: var(--muted, inherit); }
+.manage-actions .danger-icon { color: var(--error); }
 
 /* Icons: one size wherever they sit in a bar or button (smaller only inline with text) */
 .bottom-nav svg, .b-bar-btn svg, .to-top svg, .more-btn svg { width: 24px; height: 24px; }

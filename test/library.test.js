@@ -364,6 +364,9 @@ test('own commentaries: an index into a shelf book, private, listed, read by cha
   assert.ok(!(await json('GET', '/api/commentaries', dee)).data.commentaries.some((c) => c.id === id));
 
   assert.deepEqual((await json('PUT', '/api/me', cy, { commentaries: ['matthew-henry', id] })).data.user.commentaries, ['matthew-henry', id]);
+  assert.equal((await json('PUT', `/api/my-commentaries/${id}`, cy, { name: '  Renamed ' })).data.commentary.name, 'Renamed');
+  assert.equal((await json('PUT', `/api/my-commentaries/${id}`, cy, { name: ' ' })).status, 400);
+  assert.equal((await json('PUT', `/api/my-commentaries/${id}`, dee, { name: 'Hers' })).status, 404);
   assert.equal((await json('DELETE', `/api/my-commentaries/${id}`, dee)).status, 404);
   assert.equal((await json('DELETE', `/api/my-commentaries/${id}`, cy)).status, 200);
   assert.equal((await json('GET', `/api/commentaries/${id}/matthew/1`, cy)).status, 404);

@@ -2624,6 +2624,15 @@ function addCommentarySheet() {
     }
   }
 }
+async function renameOwnCommentary(c) {
+  const name = (await askName(tr('Rename commentary'), c.name, tr('Save')))?.trim();
+  if (!name || name === c.name) return;
+  try { await api('PUT', `/api/my-commentaries/${c.id}`, { name }); } catch (e) { toast(e.message); return; }
+  state.commentaries = null; store.del('commentaries');
+  cm.list = await loadCommentaryList().catch(() => cm.list);
+  drawCommentaryChips(); drawManage();
+  toast(LANG === 'zh' ? `已改名为「${name}」` : `Renamed to “${name}”`);
+}
 async function deleteOwnCommentary(id) {
   const c = cm.list?.find((x) => x.id === id);
   if (!c || !await confirmSheet({ title: tr('Delete this commentary?'), message: tr('It goes from your list; the book it came from stays on your shelf.') })) return;
@@ -2631,7 +2640,7 @@ async function deleteOwnCommentary(id) {
   saveMyCommentaryIds(myCommentaryIds(cm.list).filter((x) => x !== id));
   for (const k of [...commentaryCache.keys()]) if (k.startsWith(`${id}/`)) commentaryCache.delete(k);
   state.commentaries = null; store.del('commentaries');
-  cm.current = null;
+  if (cm.current === id) cm.current = null;
   loadCommentaryPage();
 }
 async function loadCommentaryList() {
@@ -2806,7 +2815,12 @@ function drawManage() {
   const ids = myCommentaryIds(list);
   const meta = (id) => list.find((c) => c.id === id);
   const info = (c) => h('div', { class: 'manage-info', lang: c.lang }, h('div', { class: 'manage-name' }, c.name),
-    h('div', { class: 'manage-about' }, `${LANG_LABEL[c.lang] || c.lang} · ${c.about}`));
+    h('div', { class: 'manage-about' }, `${LANG_LABEL[c.lang] || c.lang} · ${tr(c.about)}`));
+  // One added from the person's own book: theirs to rename or delete.
+  const ownActions = (c) => (c.own ? [
+    h('button', { class: 'icon-btn', type: 'button', 'aria-label': `${tr('Rename')} ${c.name}`, title: 'Rename', onclick: () => renameOwnCommentary(c) }, svg(ICONS.pencil)),
+    h('button', { class: 'icon-btn danger-icon', type: 'button', 'aria-label': `${tr('Delete')} ${c.name}`, title: 'Delete', onclick: () => deleteOwnCommentary(c.id) }, svg(ICONS.trash)),
+  ] : []);
   const set = (next) => {
     saveMyCommentaryIds(next);
     drawManage(); drawCommentaryChips();
@@ -2826,7 +2840,7 @@ function drawManage() {
           cm.manage.querySelector(`.manage-row[data-id="${id}"]`)?.focus();
         } },
       h('span', { class: 'grip', 'aria-hidden': 'true' }, svg(ICONS.grip)), info(c),
-      h('div', { class: 'manage-actions' }, deleteNoteBtn(() => set(ids.filter((x) => x !== id)), `Remove ${c.name}`)));
+      h('div', { class: 'manage-actions' }, ...ownActions(c), deleteNoteBtn(() => set(ids.filter((x) => x !== id)), `Remove ${c.name}`)));
       enableHoldToDrag(row, () => set([...mine.querySelectorAll('.manage-row')].map((r) => r.dataset.id)));
       return row;
     }));
@@ -2838,7 +2852,7 @@ function drawManage() {
     ids.length ? mine : h('p', { class: 'empty' }, 'Your list is empty. Add commentaries below.'),
     others.length ? h('div', { class: 'section-label' }, 'Add more') : null,
     ...groups.flatMap((g) => g.map((c) => h('div', { class: 'manage-row' }, info(c),
-      h('div', { class: 'manage-actions' }, h('button', { class: 'tonal-btn small-btn', onclick: () => set([...ids, c.id]) }, 'Add'))))),
+      h('div', { class: 'manage-actions' }, ...ownActions(c), h('button', { class: 'tonal-btn small-btn', onclick: () => set([...ids, c.id]) }, 'Add'))))),
   ].filter(Boolean));
 }
 
@@ -2901,6 +2915,8 @@ function openCommentaryPage(verse, selection) {
 
 function renderCommentaryPage() {
   const { book, chapter } = state.pos;
+  // (Opened before the Bible's book names are in, as when the app reopens here: drawn again once they are.)
+  if (!state.books) loadBooks().then(() => { if (state.tab === 'commentary') renderCommentaryPage(); }).catch(() => {});
   const books = state.books || BOOKS_FALLBACK();
   const meta = books.find((b) => b.id === book) || books[0];
   cm.manageOpen = false; // the page always opens showing commentary, not the editor
