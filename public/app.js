@@ -6087,6 +6087,7 @@ async function placeIn(b, book, chapter, printed = null, pageText = null, where 
   while (c > 0 && !CHAPTER.test(heads[c])) c--;
   return { main: heads[c], sub: labels.slice(c + 1).map(withoutNumbers).join(' › ') || null };
 }
+const NUMBER_ONLY = /^(第\s*[\d一二三四五六七八九十百千零〇两]+\s*[章节節课課卷篇部回讲講单元]|(chapter|part|lesson|section|unit|book|day|week)\s+([\divxlc]+|[a-z]+)|[\divxlc]+[.)]?)$/i;
 // The headings printed above a place in an ebook's chapter: the chapter's (the highest-level heading before it — in a
 // Bible without headings, its short title line, "撒下-2Sa 21") and the subtitle (the nearest heading between that and the
 // place). Looks back through earlier files of the book when this one has none (a chapter split over files).
@@ -6097,18 +6098,27 @@ async function printedPlace(b, book, chapter, { block = 0, endBlock = 0, frac = 
     const blocks = [...d.querySelectorAll(BOOK_BLOCKS)].filter((el) => !el.querySelector(BOOK_BLOCKS));
     let upTo = blocks.length;
     if (ch === chapter) upTo = block ? Math.min(block, blocks.length) : frac != null ? Math.max(1, Math.ceil(frac * blocks.length)) : blocks.length;
+    // (A heading that's only a number — 第二节, Chapter 2 — has its title in the heading right after it: that counts too.)
+    while (upTo < blocks.length && upTo > 0 && NUMBER_ONLY.test(textOf(blocks[upTo - 1])) && /^H[1-6]$/.test(blocks[upTo].tagName)) upTo++;
     const firstLong = blocks.findIndex((el) => textOf(el).length > 80);
-    const heads = [];
+    let heads = [];
     blocks.slice(0, upTo).forEach((el, i) => {
       const text = textOf(el);
       if (!text || text.length > 100) return;
       const tag = /^H([1-6])$/.exec(el.tagName);
       const allLink = el.querySelector('a, .bk-link') && [...el.querySelectorAll('a, .bk-link')].map(textOf).join('') === text;
-      if (tag) heads.push({ text, level: +tag[1] });
+      if (tag) heads.push({ text, level: +tag[1], i });
       // A short title line before the text begins (not a link, not a sentence, not one leading into what follows —
       // "Imagine the following scenario:"): a heading in all but name.
-      else if ((firstLong < 0 || i < firstLong) && text.length <= 60 && !allLink && !/[.。!?！？”":：]$/.test(text)) heads.push({ text, level: 0, lead: true });
+      else if ((firstLong < 0 || i < firstLong) && text.length <= 60 && !allLink && !/[.。!?！？”":：]$/.test(text)) heads.push({ text, level: 0, lead: true, i });
     });
+    // A number-only heading and the heading right after it are one title: "第二节 保险合同的主体", "Chapter 2 The Beginning".
+    heads = heads.reduce((out, x) => {
+      const prev = out.at(-1);
+      if (prev && prev.i === x.i - 1 && NUMBER_ONLY.test(prev.text) && !NUMBER_ONLY.test(x.text)) out[out.length - 1] = { ...prev, text: `${prev.text} ${x.text}`, level: Math.min(prev.level, x.level), i: x.i };
+      else out.push(x);
+      return out;
+    }, []);
     // Title lines count above the headings only at the top, before the first heading; after one, they don't.
     const firstHead = heads.findIndex((x) => !x.lead);
     const cand = firstHead < 0 ? heads : heads.filter((x, k) => !x.lead || k < firstHead);
