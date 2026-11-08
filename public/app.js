@@ -1142,7 +1142,18 @@ function followBookLinks(el, book, go) {
   });
 }
 // Light something up for a moment (the place a link went to), starting again if it's already lit.
-function flashEl(el) { if (!el) return; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+// (Started once the page it's on has been drawn on the screen — two frames on — so on a busy phone, after a load, the
+// light-up isn't over before it's seen. All the places lit up at once start together.)
+const flashQueue = new Set();
+function flashEl(el) {
+  if (!el) return;
+  el.classList.remove('flash');
+  if (!flashQueue.size) requestAnimationFrame(() => requestAnimationFrame(() => {
+    for (const x of flashQueue) { x.classList.remove('flash'); void x.offsetWidth; x.classList.add('flash'); }
+    flashQueue.clear();
+  }));
+  flashQueue.add(el);
+}
 // A page coming in from the side it was turned towards (dir > 0: from the right).
 function slideIn(el, dir) {
   el.classList.remove('slide-from-right', 'slide-from-left'); void el.offsetWidth;
@@ -3280,7 +3291,7 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
     };
     return sec;
   };
-  let lo = at[0], hi = at[0], busy = false;
+  let lo = at[0], hi = at[0], busy = false, watchHeight = null;
   const list = cm.listEl;
   const more = async () => {
     if (busy || stale() || !list.isConnected) return;
@@ -3289,7 +3300,7 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
     try {
       if (hi < n - 1 && sc.scrollTop + sc.clientHeight > sc.scrollHeight - 1500) { // (near the end: the next page)
         const sec = await page(++hi);
-        if (!stale()) list.append(sec);
+        if (!stale()) { list.append(sec); watchHeight?.(sec); }
       } else if (lo > 0 && sc.scrollTop < 1200) { // (near the start: the page before, the place kept where it is)
         const sec = await page(--lo);
         if (stale()) return;
@@ -3297,16 +3308,34 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
         list.prepend(sec);
         const grew = sc.scrollHeight - before;
         sc.scrollTop += grew; cm.homeTop += grew;
+        watchHeight?.(sec);
       } else return;
     } finally { busy = false; }
     requestAnimationFrame(more); // (until there's enough above and below)
   };
   return (async () => {
     const stop = loading();
-    const first = await page(at[0]).finally(stop);
-    if (stale()) return;
+    const first = await page(at[0]);
+    if (stale()) { stop(); return; }
     list.replaceChildren(first);
     list.style.overflowAnchor = 'none';
+    // (Its pictures in first, so where it's placed and lit up isn't moved down by them appearing a moment later.)
+    await Promise.race([Promise.all([...first.querySelectorAll('img')].map((img) => img.decode().catch(() => {}))), new Promise((r) => setTimeout(r, 2500))]);
+    stop();
+    if (stale()) return;
+    // A picture appearing later above the place being read (in a page added above, say): the place stays put.
+    watchHeight = (sec) => {
+      for (const img of sec.querySelectorAll('img')) {
+        if (img.complete && img.naturalHeight) continue;
+        const was = img.offsetHeight;
+        const grown = () => {
+          const now = img.offsetHeight, top = cm.scroller.getBoundingClientRect().top + (document.querySelector('.c-head')?.offsetHeight || 0);
+          if (now !== was && list.contains(img) && img.getBoundingClientRect().bottom - (now - was) < top) { cm.scroller.scrollTop += now - was; cm.homeTop += now - was; }
+        };
+        img.addEventListener('load', grown, { once: true });
+        img.addEventListener('error', grown, { once: true });
+      }
+    };
     if (cm.slideFrom) slideIn(list, cm.slideFrom);
     const posIn = (el) => el.getBoundingClientRect().top - cm.scroller.getBoundingClientRect().top + cm.scroller.scrollTop; // (its place in the scroll)
     // (Where the page is being read: the book's page at the top of the screen, and how far into it.)
@@ -3332,11 +3361,16 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
         flashEl(el);
       }
       cm.homeTop = cm.scroller.scrollTop; // where the page opened; the arrow brings you back here
+      // The book's pages around it are got ready after the arrival has lit up — preparing them can keep a phone busy
+      // for a while, and the light-up would be over before it was seen — or at once if you scroll.
+      const placed = cm.scroller.scrollTop, calmUntil = Date.now() + 1700;
       cm.scroller.addEventListener('scroll', function onScroll() {
         if (stale() || !list.contains(first)) { cm.scroller.removeEventListener('scroll', onScroll); return; }
+        if (Date.now() < calmUntil && Math.abs(cm.scroller.scrollTop - placed) < 40) return; // (only its own placing)
         more();
       }, { passive: true });
-      more();
+      setTimeout(more, 1700);
+      watchHeight(first);
     });
     if (!(lib.books || []).some((x) => x.id === b.id)) loadLibrary().catch(() => {}); // (for Open in the book)
   })();
