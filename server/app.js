@@ -189,6 +189,13 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     setLibraryPosition: q('UPDATE library_books SET position = ?, opened_at = ? WHERE id = ? AND user_id = ?'),
     setLibraryCover: q('UPDATE library_books SET has_cover = 1 WHERE id = ? AND user_id = ?'),
     setLibraryYear: q('UPDATE library_books SET year = ? WHERE id = ? AND user_id = ?'),
+    setLibraryFolder: q('UPDATE library_books SET folder_id = ? WHERE id = ? AND user_id = ?'),
+    myFolders: q('SELECT * FROM library_folders WHERE user_id = ? ORDER BY created_at'),
+    myFolder: q('SELECT * FROM library_folders WHERE id = ? AND user_id = ?'),
+    addFolder: q('INSERT INTO library_folders (id, user_id, name, created_at) VALUES (?, ?, ?, ?)'),
+    renameFolder: q('UPDATE library_folders SET name = ? WHERE id = ? AND user_id = ?'),
+    deleteFolder: q('DELETE FROM library_folders WHERE id = ? AND user_id = ?'),
+    emptyFolder: q('UPDATE library_books SET folder_id = NULL WHERE folder_id = ? AND user_id = ?'),
     countLibraryOpen: q('UPDATE library_books SET open_count = open_count + 1, opened_at = ? WHERE id = ? AND user_id = ?'),
     deleteLibraryBook: q('DELETE FROM library_books WHERE id = ? AND user_id = ?'),
     libraryNotes: q('SELECT * FROM library_notes WHERE user_id = ? AND book_id = ? ORDER BY created_at'),
@@ -212,7 +219,8 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
   const libraryNoteOut = (n) => ({ id: n.id, lib: n.book_id, chapter: n.chapter, start: { verse: n.block_start, word: n.word_start },
     end: { verse: n.block_end, word: n.word_end }, color: n.color, quote: n.quote, body: n.body, ...(n.page_label ? { page: n.page_label } : {}), createdAt: n.created_at, updatedAt: n.updated_at });
   const libraryOut = (b) => ({ id: b.id, title: b.title, author: b.author, format: b.format, size: b.size, hasCover: !!b.has_cover, sha256: b.sha256 || null,
-    position: b.position ? JSON.parse(b.position) : null, createdAt: b.created_at, openedAt: b.opened_at, year: b.year ?? null, opens: b.open_count || 0 });
+    position: b.position ? JSON.parse(b.position) : null, createdAt: b.created_at, openedAt: b.opened_at, year: b.year ?? null, opens: b.open_count || 0, folderId: b.folder_id || null });
+  const folderOut = (f) => ({ id: f.id, name: f.name, createdAt: f.created_at });
   const cleanText = (v, max) => String(v ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
   function myBook(me, id) {
     const b = stmt.libraryBook.get(id, me.id);
@@ -481,6 +489,29 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     }, true],
 
     /* ----- Library: the person's own books ----- */
+    // Folders on the shelf: made, renamed, deleted (their books go back on the shelf, never deleted with them).
+    ['GET', /^\/api\/library-folders$/, ({ me }) => ({ folders: stmt.myFolders.all(me.id).map(folderOut) }), true],
+    ['POST', /^\/api\/library-folders$/, ({ me, body }) => {
+      const name = cleanText(body.name, 60);
+      if (!name) throw new HttpError(400, 'Please enter a name');
+      if (stmt.myFolders.all(me.id).length >= 200) throw new HttpError(400, 'You have too many folders');
+      const id = crypto.randomBytes(8).toString('hex');
+      stmt.addFolder.run(id, me.id, name, now());
+      return { status: 201, body: { folder: folderOut(stmt.myFolder.get(id, me.id)) } };
+    }, true],
+    ['PUT', /^\/api\/library-folders\/([0-9a-f]{16})$/, ({ me, params: [id], body }) => {
+      if (!stmt.myFolder.get(id, me.id)) throw new HttpError(404, 'Folder not found');
+      const name = cleanText(body.name, 60);
+      if (!name) throw new HttpError(400, 'Please enter a name');
+      stmt.renameFolder.run(name, id, me.id);
+      return { folder: folderOut(stmt.myFolder.get(id, me.id)) };
+    }, true],
+    ['DELETE', /^\/api\/library-folders\/([0-9a-f]{16})$/, ({ me, params: [id] }) => {
+      if (!stmt.myFolder.get(id, me.id)) throw new HttpError(404, 'Folder not found');
+      stmt.emptyFolder.run(id, me.id);
+      stmt.deleteFolder.run(id, me.id);
+      return { ok: true };
+    }, true],
     ['GET', /^\/api\/library$/, async ({ me }) => {
       // Books added before fingerprints were recorded get theirs now (once), so an imported Bible can be matched to them.
       const books = stmt.myLibrary.all(me.id);
@@ -610,6 +641,11 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
         stmt.setLibraryYear.run(y, id, me.id);
       }
       if (body.opened === true) stmt.countLibraryOpen.run(now(), id, me.id);
+      // Into a folder of this person's, or out of any (null).
+      if ('folder' in body) {
+        if (body.folder !== null && !stmt.myFolder.get(String(body.folder), me.id)) throw new HttpError(404, 'Folder not found');
+        stmt.setLibraryFolder.run(body.folder, id, me.id);
+      }
       return { book: libraryOut(myBook(me, id)) };
     }, true],
     // Highlights and notes in a book (private, like the book).

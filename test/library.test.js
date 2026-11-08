@@ -240,3 +240,29 @@ test('a book keeps its year and how often it has been opened (for sorting the sh
   assert.equal(res.status, 201);
   assert.equal((await res.json()).book.format, 'mobi');
 });
+
+test('shelf folders: made, renamed, holding books, deleted with their books kept', async () => {
+  const dee = await register('deedee'), eve = await register('evelyn');
+  const txt = Buffer.from('Some words for a book on a shelf.\n'.repeat(40));
+  const { book } = await (await upload('/api/library?format=txt&title=Filed', dee, txt)).json();
+  let res = await json('POST', '/api/library-folders', dee, { name: '  Theology  ' });
+  assert.equal(res.status, 201);
+  const folder = res.data.folder;
+  assert.equal(folder.name, 'Theology');
+  assert.equal((await json('POST', '/api/library-folders', dee, { name: '   ' })).status, 400);
+  res = await json('PUT', `/api/library/${book.id}`, dee, { folder: folder.id });
+  assert.equal(res.data.book.folderId, folder.id);
+  // Someone else's folder can't be used, seen or changed.
+  const other = (await json('POST', '/api/library-folders', eve, { name: 'Mine' })).data.folder;
+  assert.equal((await json('PUT', `/api/library/${book.id}`, dee, { folder: other.id })).status, 404);
+  assert.deepEqual((await json('GET', '/api/library-folders', dee)).data.folders.map((f) => f.name), ['Theology']);
+  assert.equal((await json('PUT', `/api/library-folders/${other.id}`, dee, { name: 'x' })).status, 404);
+  res = await json('PUT', `/api/library-folders/${folder.id}`, dee, { name: 'Books on God' });
+  assert.equal(res.data.folder.name, 'Books on God');
+  // Deleted: the folder goes, its book stays on the shelf.
+  assert.equal((await json('DELETE', `/api/library-folders/${folder.id}`, dee)).status, 200);
+  const books = (await json('GET', '/api/library', dee)).data.books;
+  assert.equal(books.length, 1);
+  assert.equal(books[0].folderId, null);
+  assert.equal((await json('GET', '/api/library-folders', dee)).data.folders.length, 0);
+});

@@ -93,6 +93,7 @@ const ICONS = {
   speaker: '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/>',
   arrowUp: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
   sort: '<path d="M7 4v16"/><path d="m3 16 4 4 4-4"/><path d="M17 20V4"/><path d="m13 8 4-4 4 4"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   arrowDown: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   grip: '<circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/>',
@@ -5741,7 +5742,8 @@ async function localLibrary(method, path, body) {
   if (part === 'link') return reply({ url: URL.createObjectURL(await idb((await localStore('files')).get(id))) });
   if (method === 'PUT') {
     const b = json(), next = { ...book, ...(b.title ? { title: String(b.title).trim().slice(0, 200) || book.title } : {}), ...(b.position ? { position: b.position, openedAt: Date.now() } : {}),
-      ...('year' in b ? { year: b.year } : {}), ...(b.opened ? { opens: (book.opens || 0) + 1, openedAt: Date.now() } : {}) };
+      ...('year' in b ? { year: b.year } : {}), ...(b.opened ? { opens: (book.opens || 0) + 1, openedAt: Date.now() } : {}),
+      ...('folder' in b ? { folderId: b.folder } : {}) };
     await idb((await localStore('books', 'readwrite')).put(next));
     return reply({ book: next });
   }
@@ -5801,6 +5803,114 @@ async function loadLibrary() {
   return books;
 }
 
+/* ----- Folders on the shelf: a book is in one, or on the shelf itself ----- */
+const folderOf = (b) => (b.folderId && (lib.folders || []).some((f) => f.id === b.folderId) ? b.folderId : null);
+async function loadFolders() {
+  try { lib.folders = (await api('GET', '/api/library-folders')).folders; store.set(`folders.${uid()}`, lib.folders); }
+  catch { lib.folders ??= store.get(`folders.${uid()}`, []); }
+  return lib.folders;
+}
+// A name typed in a small sheet (a folder's, say): resolves to it, or null if cancelled.
+function askName(heading, value, action) {
+  return new Promise((resolve) => {
+    const input = h('input', { type: 'text', maxlength: 60, value: value || '' });
+    let done = false;
+    const ok = (close) => { const v = input.value.trim(); if (!v) return; done = true; resolve(v); close(); };
+    openSheet((close) => [h('h2', {}, heading), h('label', { class: 'field' }, input),
+      h('div', { class: 'sheet-actions' }, h('span', { class: 'spacer' }), h('button', { class: 'text-btn', type: 'button', onclick: close }, 'Cancel'),
+        h('button', { class: 'filled-btn', type: 'button', onclick: () => ok(close) }, action))],
+    { label: heading, onClose: () => { if (!done) resolve(null); } });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.querySelector('.sheet .filled-btn')?.click(); });
+    setTimeout(() => { input.focus(); input.select(); }, 50);
+  });
+}
+async function newFolder() {
+  const name = await askName(tr('New folder'), '', tr('Create'));
+  if (!name) return null;
+  try { const { folder } = await api('POST', '/api/library-folders', { name }); lib.folders = [...(lib.folders || []), folder]; return folder; }
+  catch (e) { toast(e.message); return null; }
+}
+async function setBookFolder(b, id) {
+  try {
+    await api('PUT', `/api/library/${b.id}`, { folder: id });
+    b.folderId = id;
+    toast(id ? `${tr('Moved to')} ${lib.folders.find((f) => f.id === id)?.name || ''}` : tr('Moved to the shelf'));
+  } catch (e) { toast(e.message); }
+}
+// A book's options → Move to folder: one of the folders, a new one, or back on the shelf.
+function moveToFolder(b, refresh) {
+  const row = (f, closeSheet) => h('button', { class: `option-row sort-row${folderOf(b) === f.id ? ' on' : ''}`, type: 'button', onclick: async () => { closeSheet(); await setBookFolder(b, f.id); refresh(); } },
+    svg(folderOf(b) === f.id ? ICONS.check : f.id ? ICONS.folder : ICONS.books), h('span', { class: 'sort-name' }, f.name));
+  openSheet((closeSheet) => [h('h2', {}, 'Move to folder'),
+    row({ id: null, name: tr('On the shelf (no folder)') }, closeSheet), ...[...(lib.folders || [])].sort(byFolderName).map((f) => row(f, closeSheet)),
+    h('button', { class: 'option-row', type: 'button', onclick: async () => { closeSheet(); const f = await newFolder(); if (f) { await setBookFolder(b, f.id); refresh(); } } },
+      svg(ICONS.plus), h('span', {}, 'New folder…'))], { label: 'Move to folder' });
+}
+const byFolderName = (a, b) => a.name.localeCompare(b.name, LANG === 'zh' ? 'zh-CN' : undefined, { numeric: true });
+async function renameFolder(f, refresh) {
+  const name = await askName(tr('Rename folder'), f.name, tr('Save'));
+  if (!name || name === f.name) return;
+  try { const { folder } = await api('PUT', `/api/library-folders/${f.id}`, { name }); f.name = folder.name; refresh(); } catch (e) { toast(e.message); }
+}
+async function deleteFolder(f, after) {
+  if (!await confirmSheet({ title: tr('Delete this folder?'), message: tr('Its books go back on the shelf; none are deleted.') })) return;
+  try {
+    await api('DELETE', `/api/library-folders/${f.id}`);
+    for (const b of lib.books || []) if (b.folderId === f.id) { b.folderId = null; if (b.local) api('PUT', `/api/library/${b.id}`, { folder: null }).catch(() => {}); }
+    lib.folders = (lib.folders || []).filter((x) => x !== f);
+    after();
+  } catch (e) { toast(e.message); }
+}
+const folderActions = (f, refresh, after) => [
+  { id: `fd-rename-${f.id}`, label: 'Rename folder', icon: ICONS.pencil, action: () => renameFolder(f, refresh) },
+  { id: `fd-delete-${f.id}`, label: 'Delete folder', icon: ICONS.trash, action: () => deleteFolder(f, after) },
+];
+// A book on the shelf (or in a folder): its cover, title and how far it's read; a long press for its options.
+// (beforeOpen: run first — a folder's page steps aside for the book, and comes back after it.)
+function shelfCard(b, refresh, beforeOpen = null) {
+  const open = h('button', { class: 'lib-open', type: 'button', 'aria-label': `Open ${b.title}`, onclick: () => { beforeOpen?.(); openLibraryBook(b); } },
+    coverImg(b),
+    h('span', { class: 'lib-title' }, b.title),
+    h('span', { class: 'lib-meta' }, [b.author, bookProgress(b) != null ? `${bookProgress(b)}%` : null].filter(Boolean).join(' · ')));
+  onLongPress(open, () => bookOptions(b, { onSaved: refresh, onDeleted: refresh })); // (a long press: the book's options)
+  return h('div', { class: 'lib-card' }, open);
+}
+// A folder on the shelf: its name and how many books; a tap opens it, a long press offers rename and delete.
+function folderCard(f, books, refresh) {
+  const n = books.filter((b) => folderOf(b) === f.id).length;
+  const open = h('button', { class: 'lib-open', type: 'button', 'aria-label': `${tr('Open folder')} ${f.name}`, onclick: () => folderPage(f) },
+    h('div', { class: 'lib-cover lib-folder' }, svg(ICONS.folder), h('span', { class: 'lib-folder-count' }, String(n))),
+    h('span', { class: 'lib-title' }, f.name),
+    h('span', { class: 'lib-meta' }, LANG === 'zh' ? `${n} 本书` : `${n} ${n === 1 ? 'book' : 'books'}`));
+  onLongPress(open, (x, y) => { openSheet((close) => [h('h2', {}, f.name), ...folderActions(f, refresh, refresh).map((it) =>
+    h('button', { class: 'option-row', type: 'button', onclick: () => { close(); it.action(); } }, svg(it.icon), h('span', {}, it.label)))], { label: f.name }); void x; void y; });
+  return h('div', { class: 'lib-card' }, open);
+}
+// A folder's books, as a page over the shelf (back closes it).
+function folderPage(f) {
+  document.querySelector('.toc-page')?.remove();
+  const grid = h('div', { class: 'lib-grid' });
+  const sub = h('span');
+  const title = h('span');
+  lib.inFolder = f.id; // (a book opened from it comes back to it)
+  const close = () => { lib.inFolder = null; page.remove(); stopEscape(); if (state.tab === 'books') renderLibrary(); };
+  const stepAside = () => { page.remove(); stopEscape(); };
+  const draw = () => {
+    title.textContent = f.name;
+    const books = sortShelf((lib.books || []).filter((b) => folderOf(b) === f.id));
+    sub.textContent = LANG === 'zh' ? `${books.length} 本书` : `${books.length} ${books.length === 1 ? 'book' : 'books'}`;
+    grid.replaceChildren(...(books.length ? books.map((b) => shelfCard(b, draw, stepAside))
+      : [h('p', { class: 'empty-inline' }, 'No books in this folder yet. Long-press a book on the shelf and choose Move to folder.')]));
+  };
+  const page = h('div', { class: 'toc-page folder-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': f.name },
+    titleBar({ back: close, backLabel: 'Back to shelf', title, sub: h('div', { class: 'fp-sub' }, sub), className: 'toc-head',
+      menu: moreMenu([...folderActions(f, draw, close), { id: 'fd-sort', label: 'Sort by…', icon: ICONS.sort, action: () => shelfSortSheet(draw) }], { lang: false }) }),
+    h('div', { class: 'toc-list folder-body' }, grid));
+  document.body.append(page);
+  const stopEscape = escapeCloses(close);
+  draw();
+}
+
 async function renderLibrary() {
   const grid = h('div', { class: 'lib-grid' });
   const status = h('div');
@@ -5813,28 +5923,31 @@ async function renderLibrary() {
     h('div', { class: 'title-row' }, h('h1', {}, 'Shelf'), moreMenu([{ id: 'side-add-book', label: 'Add a book', icon: ICONS.addBook, action: pick },
       { id: 'shelf-notes', label: 'Notes', icon: ICONS.notes, action: () => shelfNotesPage() },
       { id: 'shelf-bookmarks', label: 'Bookmarks', icon: ICONS.bookmarks, action: () => shelfBookmarksPage() },
-      { id: 'shelf-sort', label: 'Sort by…', icon: ICONS.sort, action: () => shelfSortSheet(() => draw(lib.books || store.get(`library.${uid()}`, null))) }])),
+      { id: 'shelf-new-folder', label: 'New folder', icon: ICONS.folder, action: async () => { if (await newFolder()) redraw(); } },
+      { id: 'shelf-sort', label: 'Sort by…', icon: ICONS.sort, action: () => shelfSortSheet(redraw) }])),
     uploads, status, grid, input));
   drawUploads();
   const draw = (books, failed) => {
     status.replaceChildren(failed ? h('p', { class: 'error' }, "Couldn't refresh your shelf. Showing the saved list.") : '');
-    if (!books?.length) {
+    if (!books?.length && !lib.folders?.length) {
       grid.replaceChildren(h('div', { class: 'lib-empty' },
         h('p', {}, 'Add EPUB, MOBI, PDF or text books from your phone, Google Drive or Dropbox. They’re kept in your account, so they open on any device you sign in on.'),
         h('button', { class: 'filled-btn', onclick: pick }, 'Add a book')));
       return;
     }
-    grid.replaceChildren(...sortShelf(books).map((b) => {
-      const open = h('button', { class: 'lib-open', type: 'button', 'aria-label': `Open ${b.title}`, onclick: () => openLibraryBook(b) },
-        coverImg(b),
-        h('span', { class: 'lib-title' }, b.title),
-        h('span', { class: 'lib-meta' }, [b.author, bookProgress(b) != null ? `${bookProgress(b)}%` : null].filter(Boolean).join(' · ')));
-      onLongPress(open, () => bookOptions(b)); // (a long press: the book's options)
-      return h('div', { class: 'lib-card' }, open);
-    }));
+    // The folders first (by name), then the books not in one.
+    grid.replaceChildren(...[...(lib.folders || [])].sort(byFolderName).map((f) => folderCard(f, books, redraw)),
+      ...sortShelf(books.filter((b) => !folderOf(b))).map((b) => shelfCard(b, redraw)));
   };
+  const redraw = () => draw(lib.books || store.get(`library.${uid()}`, null));
+  lib.folders ??= store.get(`folders.${uid()}`, []);
   draw(lib.books || store.get(`library.${uid()}`, null));
-  try { draw(await loadLibrary()); } catch { if (state.tab === 'books') draw(lib.books || store.get(`library.${uid()}`, null), true); }
+  try { const [books] = await Promise.all([loadLibrary(), loadFolders()]); draw(books); }
+  catch { if (state.tab === 'books') draw(lib.books || store.get(`library.${uid()}`, null), true); }
+  { // (back from a book opened in a folder: the folder again)
+    const f = lib.inFolder && (lib.folders || []).find((x) => x.id === lib.inFolder);
+    if (state.tab === 'books' && f && !document.querySelector('.folder-page')) folderPage(f); else if (!f) lib.inFolder = null;
+  }
   // PDFs added before they got covers: their first page becomes the cover (one at a time, each tried once).
   for (const b of (lib.books || []).filter((x) => x.format === 'pdf' && !x.hasCover && !pdfCoverTried.has(x.id))) {
     pdfCoverTried.add(b.id);
@@ -6288,6 +6401,8 @@ function bookOptions(b, { onSaved = renderLibrary, onDeleted = renderLibrary } =
       // Other ways to open it, and its cover.
       h('div', { class: 'option-rows' },
         isEbook(b) ? bibleRow : null,
+        h('button', { class: 'option-row', type: 'button', onclick: () => { close(); moveToFolder(b, onSaved); } }, svg(ICONS.folder),
+          h('span', {}, 'Move to folder…'), folderOf(b) ? h('span', { class: 'sort-dir' }, lib.folders.find((f) => f.id === folderOf(b))?.name || '') : null),
         h('button', { class: 'option-row', type: 'button', onclick: () => { close(); shelfNotesPage(b); } }, svg(ICONS.notes), h('span', {}, 'Notes')),
         h('button', { class: 'option-row', type: 'button', onclick: () => { close(); shelfBookmarksPage(b); } }, svg(ICONS.bookmarks), h('span', {}, 'Bookmarks')),
         h('button', { class: 'option-row', type: 'button', onclick: () => (isEbook(b) || b.format === 'pdf' ? chooseCover() : coverInput.click()) }, svg(ICONS.image), h('span', {}, 'Change cover')),
