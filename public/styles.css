@@ -1037,7 +1037,7 @@ animation: fade .15s; }
 .fp-page .pdf-mark[data-c="blue"] { background: #bdd6f5; }
 .fp-page .pdf-mark[data-c="pink"] { background: #f3c3d9; }
 .fp-page .pdf-mark[data-c="purple"] { background: #dacbf5; }
-.fp-page .pdf-sel { background: var(--sel); mix-blend-mode: normal; }
+.fp-page .pdf-sel { background: var(--sel-over); mix-blend-mode: normal; } /* (see-through: it lies over the page, words and all) */
 .sel-toolbar.pdf-sel-bar { z-index: 29; }
 /* Enlarged PDF page: where to tap or swipe for the next part (right edge, or bottom for a page in columns) — a light arrow in a round outline. */
 .fp-next-hint { position: absolute; z-index: 3; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; box-sizing: border-box;
