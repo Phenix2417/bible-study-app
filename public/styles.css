@@ -207,7 +207,9 @@ background: var(--on-bg); color: var(--bg); padding: 12px 18px; border-radius: 1
 .entry.current { background: var(--surface); }
 
 .commentary-text { white-space: pre-line; font: 17px/1.6 "Noto Serif", Georgia, serif; overflow-wrap: anywhere; }
-.commentary-text.from-book { white-space: normal; } /* (a comment as the book prints it: its own paragraphs) */
+.commentary-text.from-book { white-space: normal; }
+.c-entry.c-book { background: none; padding: 4px 4px 16px; } /* (a commentary read as its book: the page as the shelf's reader shows it) */
+.c-book .b-nav { display: flex; justify-content: space-between; margin-top: 24px; } /* (a comment as the book prints it: its own paragraphs) */
 .commentary-text.from-book > * { margin: 0 0 .7em; }
 .commentary-text.from-book > :last-child { margin-bottom: 0; }
 .commentary-text.from-book :is(h1, h2, h3, h4, h5, h6) { font-size: 1.05em; font-weight: 600; }

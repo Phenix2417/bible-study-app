@@ -507,10 +507,11 @@ const CN_REF_START = /^\s*([一二三四五六七八九十百]{1,6})\s*(\d{1,3})
 const LEAF = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, dt, dd, div, pre, td, th, figcaption';
 export function commentaryLeaves(frag) {
   const box = document.createElement('div');
-  box.className = 'leaf-box'; // (kept, for finding a paragraph's place on its page)
   box.append(frag);
-  return [...box.querySelectorAll(LEAF)].filter((el) => !el.querySelector(LEAF) && !el.closest('[data-skip]'));
+  return leavesIn(box);
 }
+// (The same, in a page already shown.)
+export const leavesIn = (root) => [...root.querySelectorAll(LEAF)].filter((el) => !el.querySelector(LEAF) && !el.closest('[data-skip]'));
 export async function parseCommentaryBook(buf, books) {
   const ep = await openEbook(buf);
   const byKey = new Map(books.map((b) => [bookKey(b.name), b]));

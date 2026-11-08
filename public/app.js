@@ -1,5 +1,5 @@
 // Bible Study — single-page app. No build step, no dependencies.
-import { openEbook, openText, parseBibleEpub, parseCommentaryBook, commentaryLeaves, ANCHOR_PREFIX } from './epub.js';
+import { openEbook, openText, parseBibleEpub, parseCommentaryBook, leavesIn, ANCHOR_PREFIX } from './epub.js';
 import { cleanBookName, cleanBookTitle, isBookName } from './booknames.js';
 import { videoOf, embedUrl, LINK_RE as VIDEO_LINK_RE, CARD_SITES, siteOf } from './video.js';
 import { t as tr, LANG, setLang, CONTENT_CLASS, ZH_BOOKS } from './i18n.js';
@@ -3047,7 +3047,7 @@ async function loadCommentaryPage() {
   let fromBook = null;
   if (data.lib) {
     const stop = loading();
-    try { fromBook = await commentaryFromBook(data); } catch (e) {
+    try { fromBook = await openCommentaryBook(data); } catch (e) {
       if (!stale()) setStatus(h('p', { class: 'error' }, e instanceof OfflineError ? shelfOpenError(e) : "The book this commentary is read from couldn't be opened."));
       return;
     } finally { stop(); }
@@ -3058,20 +3058,24 @@ async function loadCommentaryPage() {
   if (stale()) return;
   cm.verses = verses; cm.meta = meta;
   const verseCount = verses.length || Math.max(0, ...data.entries.map((e) => e.verse));
-  setStatus(data.entries.length || (fromBook ? fromBook.intro : data.introduction) ? null : h('p', { class: 'empty-inline' }, `${meta.name} has no comments on this chapter.`),
+  setStatus(data.entries.length || data.introduction || data.introductionAt ? null : h('p', { class: 'empty-inline' }, `${meta.name} has no comments on this chapter.`),
     h('div', { class: 'c-meta' }, credit, swipeHint()));
 
   const sections = [];
+  if (fromBook) {
+    if (data.entries.length || data.introductionAt) await showCommentaryBook(meta, data, fromBook, stale);
+    cm.slideFrom = 0; cm.restore = null; cm.quote = null;
+    return;
+  }
   // (Its headings in the commentary's own language, whatever the interface's.)
   const zh = /^zh/.test(meta.lang || ''), name = commentaryBookName(meta, book);
-  const intro = fromBook ? fromBook.intro : data.introduction;
-  if (intro) sections.push(commentarySection(meta, zh ? `${name} ${chapter} 导论` : `Introduction to ${name} ${chapter}`, intro, null, 0, 0, fromBook?.open(data.introductionAt)));
+  if (data.introduction) sections.push(commentarySection(meta, zh ? `${name} ${chapter} 导论` : `Introduction to ${name} ${chapter}`, data.introduction, null, 0, 0));
   data.entries.forEach((e, i) => {
     const last = Math.min(i + 1 < data.entries.length ? data.entries[i + 1].verse - 1 : verseCount, verseCount || e.verse);
     const to = Math.max(last, e.verse);
     const label = zh ? `第 ${e.verse}${to > e.verse ? `–${to}` : ''} 节` : to > e.verse ? `Verses ${e.verse}–${to}` : `Verse ${e.verse}`;
     const text = verses.slice(e.verse - 1, to).map(([t], k) => `${e.verse + k} ${t}`).join(' ');
-    sections.push(commentarySection(meta, label, fromBook ? fromBook.texts[i] : e.text, text, e.verse, to, fromBook?.open(e.at)));
+    sections.push(commentarySection(meta, label, e.text, text, e.verse, to));
   });
   cm.listEl.replaceChildren(...sections);
   if (cm.slideFrom) {
@@ -3125,33 +3129,52 @@ function enableCommentarySwipe(el) {
   });
 }
 
-// An own commentary's chapter, from the shelf book it was added from (kept on this phone after the first time): each
-// comment's paragraphs copied from the book's pages as printed, and where each is, to open the book there.
-async function commentaryFromBook(data) {
+// An own commentary, read like the shelf's reader: the shelf book it was added from (kept on this phone after the first
+// time), its whole page where this chapter's comments are, at the comment on the verse you came from (else the chapter's
+// first) — and ‹ Previous / Next › to the book's pages around it.
+async function openCommentaryBook(data) {
   const b = { id: data.lib.id, title: data.lib.title, format: data.lib.format, local: isLocalBookId(data.lib.id) };
-  const book = await openShelfBook(b, { keep: true });
-  book.leaves ||= new Map(); // ebook chapter -> its paragraphs, as the index counts them
-  const leavesOf = (i) => {
-    if (!book.leaves.has(i)) book.leaves.set(i, book.render(i).then((frag) => commentaryLeaves(frag)).catch(() => []));
-    return book.leaves.get(i);
+  return { b, book: await openShelfBook(b, { keep: true }) };
+}
+function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
+  const v = cm.focusVerse;
+  const entries = data.entries;
+  const target = (v && [...entries].reverse().find((e) => e.verse <= v)) || null;
+  const at = target?.at[0] || data.introductionAt?.[0] || entries[0]?.at[0];
+  if (v && !target) toast(`No comment on verse ${v} in ${meta.name}. Showing the whole chapter.`);
+  const next = target && entries[entries.indexOf(target) + 1];
+  const from = target?.verse || 0, to = target ? Math.max(target.verse, (next?.verse || cm.verses.length + 1) - 1) : 0;
+  const show = async (i, k, slide = 0) => {
+    const stop = loading();
+    let frag;
+    try { frag = await book.render(i); } catch { frag = null; } finally { stop(); }
+    if (!frag || stale()) return;
+    const text = h('div', { class: 'commentary-text from-book' }, frag);
+    const n = book.chapters.length;
+    const turn = (dir) => (i + dir >= 0 && i + dir < n
+      ? h('button', { class: 'text-btn', type: 'button', onclick: () => show(i + dir, null, dir) }, dir < 0 ? '‹ Previous' : 'Next ›') : h('span'));
+    const section = h('section', { class: 'c-entry c-book', lang: meta.lang, dataset: { from: k == null ? 0 : from, to: k == null ? 0 : to } },
+      text, h('div', { class: 'b-nav' }, turn(-1), turn(1)));
+    // ⋯ Open in the book: the shelf's reader, at the paragraph at the top of the screen.
+    section.openBook = () => {
+      const top = cm.scroller.getBoundingClientRect().top + (document.querySelector('.c-head')?.offsetHeight || 0);
+      const blocks = [...text.querySelectorAll(BOOK_BLOCKS)].filter((el) => !el.querySelector(BOOK_BLOCKS));
+      const n = blocks.findIndex((el) => el.getBoundingClientRect().bottom > top);
+      openShelfBookAt(b.id, { chapter: i, block: n + 1 });
+    };
+    cm.listEl.replaceChildren(section);
+    if (slide) slideIn(cm.listEl, slide);
+    requestAnimationFrame(() => {
+      const el = k != null && leavesIn(text)[k];
+      if (el) {
+        cm.scroller.scrollTop += el.getBoundingClientRect().top - cm.scroller.getBoundingClientRect().top - (document.querySelector('.c-head')?.offsetHeight || 0) - 8;
+        el.classList.add('flash');
+      } else cm.scroller.scrollTop = 0;
+      cm.homeTop = cm.scroller.scrollTop; // where the page opened; the arrow brings you back here
+    });
   };
-  const piece = async (at) => {
-    const frag = document.createDocumentFragment();
-    for (const [i, a, z] of at || []) { const leaves = await leavesOf(i); for (let k = a; k <= z && k < leaves.length; k++) frag.append(leaves[k].cloneNode(true)); }
-    return frag.childNodes.length ? frag : null;
-  };
-  const [intro, ...texts] = await Promise.all([piece(data.introductionAt), ...data.entries.map((e) => piece(e.at))]);
-  // Open the book at the comment's first paragraph (the reader's own count of the page's blocks).
-  const open = (at) => at?.length && (async () => {
-    const [i, a] = at[0];
-    const leaves = await leavesOf(i);
-    const box = leaves[a]?.closest('.leaf-box');
-    const blocks = box ? [...box.querySelectorAll(BOOK_BLOCKS)].filter((el) => !el.querySelector(BOOK_BLOCKS)) : [];
-    const n = blocks.findIndex((el) => el === leaves[a] || leaves[a].contains(el) || (leaves[a].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
-    if (!(lib.books || []).some((x) => x.id === b.id)) await loadLibrary().catch(() => {});
-    openShelfBookAt(b.id, { chapter: i, block: n + 1 });
-  });
-  return { intro, texts: texts.map((t) => t || ''), open };
+  if (!(lib.books || []).some((x) => x.id === b.id)) loadLibrary().catch(() => {}); // (for Open in the book)
+  return show(at[0], at[1], cm.slideFrom);
 }
 // A commentary's name for a Bible book: in its own language (Chinese or English), not the interface's.
 function commentaryBookName(meta, id) {
@@ -3159,8 +3182,7 @@ function commentaryBookName(meta, id) {
   return /^zh/.test(meta.lang || '') && ZH_BOOKS[i] ? ZH_BOOKS[i] : enBookName(id);
 }
 // (label: already in the commentary's language — given as text nodes, so it isn't translated to the interface's.)
-// (text: a string, or the comment's own paragraphs from a book; openBook: opens that book where the comment is.)
-function commentarySection(meta, label, text, verseText, from, to, openBook = null) {
+function commentarySection(meta, label, text, verseText, from, to) {
   const { book, chapter } = state.pos;
   const said = (t) => document.createTextNode(t);
   const section = h('section', { class: 'c-entry', lang: meta.lang, dataset: { from, to } },
@@ -3168,8 +3190,7 @@ function commentarySection(meta, label, text, verseText, from, to, openBook = nu
       ? h('button', { class: 'c-label', title: 'Read these verses', onclick: () => goTo({ book, chapter }, from) }, said(`${commentaryBookName(meta, book)} ${chapter} · ${label} ›`))
       : h('div', { class: 'c-label' }, said(label)),
     verseText ? h('p', { class: 'c-verses', lang: 'en' }, verseText) : null,
-    h('div', { class: typeof text === 'string' ? 'commentary-text' : 'commentary-text from-book' }, text));
-  section.openBook = openBook; // (⋯ Open in the book: the book there)
+    h('div', { class: 'commentary-text' }, text));
   return section;
 }
 
