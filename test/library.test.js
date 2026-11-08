@@ -301,8 +301,13 @@ test('a book sent in chat expires from the chat after a month, its cover deleted
   const { book: onShelf } = await json('POST', '/api/library/from-chat', b.token, { file: book.id });
   const blobCount = () => fs.readdirSync(path.join(root, 'blobs')).filter((d) => !d.startsWith('.')).flatMap((d) => fs.readdirSync(path.join(root, 'blobs', d))).length;
   const before = blobCount();
-  // A month and more later: the chat's book has expired (not downloadable), even though it's on b's shelf…
-  db.prepare('UPDATE chat_files SET created_at = ?').run(Date.now() - 40 * 86400000);
+  // Just under 30 days: still there.
+  db.prepare('UPDATE chat_files SET created_at = ?').run(Date.now() - 30 * 86400000 + 3600000);
+  await srv.purgeChatFiles(); await srv.sweepOrphans(); await blobs.sweep();
+  assert.equal((await fetch(`${base}/api/chat-file/${book.id}`)).status, 200);
+  assert.equal(blobCount(), before);
+  // Just past 30 days: the chat's book has expired (not downloadable), even though it's on b's shelf…
+  db.prepare('UPDATE chat_files SET created_at = ?').run(Date.now() - 30 * 86400000 - 60000);
   await srv.purgeChatFiles(); await srv.sweepOrphans(); await blobs.sweep();
   const msg = (await json('GET', `/api/messages/${a.user.id}`, b.token)).messages.find((m) => m.file?.id === book.id);
   assert.equal(msg.file.expired, true);
