@@ -3372,7 +3372,7 @@ function showQuoted(sections, quote) {
   });
   return true;
 }
-// Mark the quoted words in a commentary section (its words numbered v), lit up for a moment: their words, or null.
+// Find the quoted words in a commentary section (its words numbered v) and light them up for a moment: their words, or null.
 function markQuoted(sec, quote, v) {
   const textEl = sec.querySelector('.commentary-text');
   if (!textEl) return null;
@@ -3385,8 +3385,9 @@ function markQuoted(sec, quote, v) {
   if (at < 0) return null;
   const hit = ws.filter((_, i) => spans[i][1] > at && spans[i][0] < at + needle.length);
   const first = hit[0].w, last = hit[hit.length - 1].w;
-  hit.forEach((x) => { x.el.classList.add('quoted'); flashEl(x.el); });
-  reader.gaps.forEach((g) => { if (g.v === v && g.w >= first && g.w < last) { g.el.classList.add('quoted'); flashEl(g.el); } });
+  // (Lit up for a moment, as every place a link goes to is, then as before.)
+  hit.forEach((x) => flashEl(x.el));
+  reader.gaps.forEach((g) => { if (g.v === v && g.w >= first && g.w < last) flashEl(g.el); });
   return hit;
 }
 

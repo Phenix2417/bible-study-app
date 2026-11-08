@@ -96,7 +96,7 @@ color: var(--muted); cursor: pointer; font-variant-numeric: tabular-nums; }
   background-image: repeating-linear-gradient(to bottom, transparent 0 .19em, rgb(0 0 0 / .022) .19em .24em, transparent .24em .41em, rgb(255 255 255 / .05) .41em .45em);
 }
 /* (Each word's colour reaches 1px into its neighbours' — the text doesn't move — so no hairline shows between them.) */
-.w[data-c], .g[data-c], .w.sel, .g.sel, .c-list .w.quoted, .c-list .g.quoted { padding-inline: 1px; margin-inline: -1px; }
+.w[data-c], .g[data-c], .w.sel, .g.sel { padding-inline: 1px; margin-inline: -1px; }
 .w[data-c].hl-s { padding-left: .22em; margin-left: -.22em; clip-path: polygon(.16em -1px, calc(100% + 2px) -1px, calc(100% + 2px) calc(100% + 1px), .04em calc(100% + 1px), 0 72%, .1em 40%, .02em 14%); }
 .w[data-c].hl-e { padding-right: .26em; margin-right: -.26em; clip-path: polygon(-2px -1px, calc(100% - .08em) -1px, 100% 22%, calc(100% - .05em) 58%, calc(100% - .14em) calc(100% + 1px), -2px calc(100% + 1px)); }
 .w[data-c].hl-s.hl-e { clip-path: polygon(.16em -1px, calc(100% - .08em) -1px, 100% 22%, calc(100% - .05em) 58%, calc(100% - .14em) calc(100% + 1px), .04em calc(100% + 1px), 0 72%, .1em 40%, .02em 14%); }
@@ -492,8 +492,6 @@ body.bars-hidden .to-top.page-top { bottom: calc(20px + env(safe-area-inset-bott
 .qref { text-align: left; }
 .quote-links { margin: -4px 0 14px; }
 .quote-links p { margin: 6px 0; font-size: 15px; color: var(--muted); }
-.c-list .w.quoted, .c-list .g.quoted { background: color-mix(in srgb, var(--primary) 20%, var(--bg)); }
-.c-list .w.quoted.sel, .c-list .g.quoted.sel { background: var(--sel); }
 
 /* Reading a note: the pencil opens the editor */
 .edit-note { display: grid; place-items: center; flex: none; color: var(--primary); background: var(--surface-2); padding: 0; }
