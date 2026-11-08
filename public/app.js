@@ -747,8 +747,6 @@ async function renderReader() {
       { id: 'text-size', label: 'Text size', icon: ICONS.serifAa, popover: textSizeControl },
       { id: 'bible-info', label: 'Bible info', icon: ICONS.info, action: () => bibleInfo(state.version) },
       gesturesItem('bible'),
-      // The version of the app running (a tap reloads it: a newer one, if there is one, comes in).
-      appVersion ? { id: 'app-version', label: LANG === 'zh' ? `应用版本 ${appVersion} · 点按重新载入` : `App version ${appVersion} · tap to reload`, icon: ICONS.refresh, action: () => location.reload() } : null,
     ])),
     scroller);
   enableChapterSwipe(scroller, body, goChapter);
@@ -2847,7 +2845,9 @@ function moreMenu(items, { lang: withLanguage = true } = {}) {
     closeMenu = close; // the menu that's open is the one an outside tap, a scroll or a new screen closes
     // Every ⋯ menu ends with the interface language switch (shown in the other language, so it can be found).
     const list = (typeof items === 'function' ? items() : items).filter(Boolean); // (a function: worked out when opened)
-    const all = withLanguage ? [...list, { id: 'ui-language', label: LANG === 'zh' ? 'English interface' : '中文界面', icon: ICONS.versions, action: () => switchLanguage(), lang: true }] : list;
+    // (…and, last, the version of the app running: a tap reloads it, bringing in a newer one if there is one.)
+    const all = withLanguage ? [...list, { id: 'ui-language', label: LANG === 'zh' ? 'English interface' : '中文界面', icon: ICONS.versions, action: () => switchLanguage(), lang: true },
+      ...(appVersion ? [{ id: 'app-version', label: LANG === 'zh' ? `应用版本 ${appVersion} · 点按重新载入` : `App version ${appVersion} · tap to reload`, icon: ICONS.refresh, action: () => location.reload() }] : [])] : list;
     menu = h('div', { class: 'more-menu', role: 'menu', 'aria-label': 'More options' },
       ...all.map(({ id, label, icon, toggle, action, popover, lang }) => {
         const item = h('button', { id, class: 'menu-item', type: 'button', role: toggle ? 'menuitemcheckbox' : 'menuitem' },
