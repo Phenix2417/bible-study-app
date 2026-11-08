@@ -2164,9 +2164,11 @@ function wikiSection(found, lang) {
   const zh = lang === 'zh', x = found[lang];
   const LIMIT = zh ? 150 : 300;
   const text = h('p', { class: 'bd-text' + (zh ? '' : ' wiki-en') }, x.text.length > LIMIT ? shorten(x.text, LIMIT) : x.text);
+  linkBibleRefs(text, null);
   const more = x.text.length > LIMIT ? h('button', { class: 'text-btn bd-more', type: 'button', onclick: () => {
     const open = more.textContent === tr('More');
     text.textContent = open ? x.text : shorten(x.text, LIMIT);
+    linkBibleRefs(text, null);
     more.textContent = tr(open ? 'Less' : 'More');
     positionToolbar();
   } }, 'More') : null;
@@ -2233,9 +2235,11 @@ function encyclopediaSection(found, source, onXref) {
     ...found.entries.map((entry) => {
       const full = entry.text, long = plainOsis(full).length > LIMIT;
       const text = h('p', { class: 'bd-text' }, ...osisLinks(long ? shortenOsis(full, LIMIT) : full, onXref));
+      linkBibleRefs(text, null);
       const more = long ? h('button', { class: 'text-btn bd-more', type: 'button', onclick: () => {
         const open = more.textContent === tr('More');
         text.replaceChildren(...osisLinks(open ? full : shortenOsis(full, LIMIT), onXref));
+        linkBibleRefs(text, null);
         more.textContent = tr(open ? 'Less' : 'More');
         positionToolbar();
       } }, 'More') : null;
@@ -2256,9 +2260,11 @@ function bibleSection(found, { english = false } = {}) {
       const full = entry.text;
       const long = full.length > LIMIT;
       const text = h('p', { class: 'bd-text' }, ...withVerseLinks(long ? shorten(full, LIMIT) : full));
+      linkBibleRefs(text, null);
       const more = long ? h('button', { class: 'text-btn bd-more', type: 'button', onclick: () => {
         const open = more.textContent === tr('More');
         text.replaceChildren(...withVerseLinks(open ? full : shorten(full, LIMIT)));
+        linkBibleRefs(text, null);
         more.textContent = tr(open ? 'Less' : 'More');
         positionToolbar();
       } }, 'More') : null;
@@ -3466,14 +3472,28 @@ function bibleRefPatterns() {
   const zhRe = new RegExp(`(${names})?(${CN_NUM})(?:([章篇])(?:\\s*(\\d{1,3})(?:\\s*[～~\\-–—至]\\s*(\\d{1,3}))?\\s*节?)?|(\\d{1,3})(?:\\s*[～~\\-–—至]\\s*(\\d{1,3}))?)`, 'g');
   // Dan 3:28-30 · 2 Sam. 7:1 · Genesis 1:1–3
   const enRe = /\b([123]\s?)?([A-Z][a-z]{1,14})\.?\s+(\d{1,3}):(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?/g;
+  // 代下 2:8 · 王上 10:18-20 (a Chinese name, then chapter:verse in digits)
+  const zhNumRe = new RegExp(`(${names})\\s*(\\d{1,3})\\s*[:：]\\s*(\\d{1,3})(?:\\s*[-–—~～]\\s*(\\d{1,3}))?`, 'g');
+  // 7:6-7 · 10:18-20 with no book: in the book being read, or the one just named before it (；3:4)
+  const bareRe = /(\d{1,3})\s*[:：]\s*(\d{1,3})(?:\s*[-–—~～]\s*(\d{1,3}))?(?![\d:：])/g;
+  const SHORT_EN = { mt: 39, mk: 40, lk: 41, jn: 42 };
   const en = (num, word) => {
     const key = `${num ? num.trim() : ''}${word}`.toLowerCase();
     let i = OSIS_BOOKS.findIndex((o) => o.toLowerCase() === key);
+    if (i < 0) i = REF_EN.findIndex((o) => o.toLowerCase() === key);
+    if (i < 0 && key in SHORT_EN) i = SHORT_EN[key];
     if (i < 0 && word.length >= 2) i = state.books.findIndex((b) => (b.enName || b.name).replace(/\s+/g, '').toLowerCase().startsWith(key));
     return i;
   };
-  return (refPatterns = { zh, zhRe, enRe, en });
+  return (refPatterns = { zh, zhRe, enRe, en, zhNumRe, bareRe });
 }
+// A reference tapped outside a commentary (a dictionary, the wiki): that passage in the Bible, with a way back.
+document.addEventListener('click', (e) => {
+  const r = e.target.closest?.('.c-ref');
+  if (!r || r.closest('.c-list')) return; // (in a commentary: its own handling, the same commentary there)
+  e.preventDefault(); e.stopPropagation();
+  openReference(r.dataset.book, +r.dataset.ch, +r.dataset.v1 || null, +r.dataset.v2 || null);
+});
 // Wrap the references in an element's text in tappable links (tapping one: that passage in the Bible, with a way back).
 // A Chinese one with no book name is in the same book as the one just before it (，十二29～31), or with 章 in the book
 // being read (六章31～46节, or after a "see": 见九27); bare verse marks like a comment's own 十六42 stay as they are.
@@ -3483,7 +3503,7 @@ function linkBibleRefs(root, book = state.pos.book) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest('.c-ref, a, button') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
   const texts = [];
   while (walker.nextNode()) texts.push(walker.currentNode);
-  const here = state.books.findIndex((b) => b.id === book);
+  const here = book ? state.books.findIndex((b) => b.id === book) : -1; // (none in a dictionary: no bare references there)
   for (const t of texts) {
     const text = t.nodeValue;
     if (!/\d|[章篇]/.test(text)) continue;
@@ -3508,6 +3528,25 @@ function linkBibleRefs(root, book = state.pos.book) {
       const i = p.en(m[1], m[2]), meta = state.books[i];
       if (!meta || !(+m[3] >= 1 && +m[3] <= meta.chapters)) continue;
       found.push({ start: m.index, end: m.index + m[0].length, book: meta.id, ch: +m[3], v1: +m[4], v2: +m[5] || null });
+    }
+    for (const m of text.matchAll(p.zhNumRe)) {
+      const meta = state.books[p.zh.get(m[1])];
+      if (!meta || !(+m[2] >= 1 && +m[2] <= meta.chapters)) continue;
+      found.push({ start: m.index, end: m.index + m[0].length, book: meta.id, ch: +m[2], v1: +m[3], v2: +m[4] || null });
+    }
+    // (Bare chapter:verse, last, so a reference with its book named, starting earlier, keeps its place.)
+    found.sort((a, b) => a.start - b.start);
+    for (const m of text.matchAll(p.bareRe)) {
+      if (found.some((f) => m.index < f.end && m.index + m[0].length > f.start)) continue; // (part of one already)
+      const before = text.slice(0, m.index);
+      // (Not after a book name not known, a number, or a word saying it's a time of day — 下午3:30, 3:30 pm.)
+      if (/[A-Za-z]\.?\s*$|[\d.:]$|(上午|下午|晚上|早上|凌晨|中午|傍晚|清晨|夜里|点钟)\s*$/.test(before) || /^\s*([ap]\.?m\b|点|时)/i.test(text.slice(m.index + m[0].length))) continue;
+      const prev = [...found].reverse().find((f) => f.end <= m.index);
+      const book = prev && /^\s*[;；,，、及和与]\s*$/.test(text.slice(prev.end, m.index)) ? prev.book : (here >= 0 ? state.books[here].id : null);
+      const meta = book && state.books.find((b) => b.id === book);
+      if (!meta || !(+m[1] >= 1 && +m[1] <= meta.chapters)) continue;
+      found.push({ start: m.index, end: m.index + m[0].length, book, ch: +m[1], v1: +m[2], v2: +m[3] || null });
+      found.sort((a, b) => a.start - b.start);
     }
     if (!found.length) continue;
     found.sort((a, b) => a.start - b.start);
