@@ -583,7 +583,7 @@ body.bars-hidden .b-size-panel { display: none; }
 .book-body .flash { animation: flash 1.6s ease-out; border-radius: 4px; }
 .c-list .commentary-text .flash, .dict .dict-head.flash { animation: flash 1.6s ease-out; border-radius: 4px; } /* (where a link went, lit up for a moment) */
 /* (Words lit up — the quoted ones, say: square, so a row of them, a Chinese character each, is one unbroken band;
-   fading to each word's own colour, so a quoted word ends up marked.) */
+   fading back to each word's own colour.) */
 .c-list .w.flash, .c-list .g.flash, .book-body .w.flash, .book-body .g.flash { border-radius: 0; animation: flash-word 1.6s ease-out; }
 @keyframes flash-word { from { background-color: color-mix(in srgb, var(--primary) 30%, var(--bg)); } }
 .b-notes-list .card { margin: 0; }
