@@ -2972,7 +2972,7 @@ function commentaryRefBack() {
 // selected if it was opened from a selection. (Somewhere else by then — after a reference — that chapter, at the verse.)
 function backFromCommentary() {
   cm.refStack = []; // (the references followed in it end here)
-  const p = cm.biblePlace;
+  const p = cm.biblePlace || store.get('biblePlace', null); // (kept, for when the app reopened on the commentary)
   const o = cm.origin?.book === state.pos.book && cm.origin.chapter === state.pos.chapter ? cm.origin : null;
   if (!p || p.book !== state.pos.book || p.chapter !== state.pos.chapter) { goTo(state.pos, cm.returnVerse, o && { start: o.start, end: o.end }); return; }
   clearSelection();
@@ -2982,7 +2982,7 @@ function backFromCommentary() {
 }
 function openCommentaryPage(verse, selection) {
   // Where the Bible was being read, to go back to exactly (from the Bible; not when the app reopens here).
-  if (state.tab === 'read') { cm.biblePlace = { book: state.pos.book, chapter: state.pos.chapter, scrollTop: reader.scroller?.scrollTop || 0 }; cm.refStack = []; }
+  if (state.tab === 'read' && reader.mode === 'bible' && reader.scroller?.isConnected) { cm.biblePlace = { book: state.pos.book, chapter: state.pos.chapter, scrollTop: reader.scroller?.scrollTop || 0 }; store.set('biblePlace', cm.biblePlace); cm.refStack = []; }
   // The Bible words selected when the page was opened: highlights and notes made on commentary text go there.
   cm.origin = selection ? { book: state.pos.book, chapter: state.pos.chapter, start: { ...selection.start }, end: { ...selection.end } } : null;
   cm.focusVerse = verse || null;
