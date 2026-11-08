@@ -2581,12 +2581,15 @@ function addCommentarySheet() {
       for (const [c, list] of Object.entries(chs)) { const e = list.find(([v]) => v > 0); if (e) samples.push([bid, c, e]); if (samples.length >= 3) break; }
       if (samples.length >= 3) break;
     }
-    const nameIn = h('input', { type: 'text', maxlength: 80, value: cleanBookTitle(parsed.title || '') || title || '' });
+    // A long title gets a short name suggested (the commentary's chip), the full title shown under it.
+    const full = (shelfBook && cleanBookTitle(shelfBook.title || '')) || cleanBookTitle(parsed.title || '') || title || ''; // (the shelf's title: perhaps renamed there)
+    const nameIn = h('input', { type: 'text', maxlength: 80, value: shortCommentaryName(full) });
     const addBtn = h('button', { class: 'filled-btn', type: 'button', onclick: () => save() }, 'Add');
     body.replaceChildren(
       h('p', { class: 'bible-found' }, LANG === 'zh' ? `找到 ${nBooks} 卷书、${chapters} 章、${comments} 条注释。` : `Found ${[[nBooks, 'book'], [chapters, 'chapter'], [comments, 'comment']].map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`),
       ...samples.map(([bid, c, [v, t]]) => h('div', { class: 'bible-sample' }, h('div', { class: 'handle-sub' }, `${bookName(bid)} ${c}:${v}`), h('p', {}, t.length > 160 ? `${t.slice(0, 160)}…` : t))),
       h('label', { class: 'field' }, h('span', {}, 'Name'), nameIn),
+      ...(nameIn.value !== full ? [h('p', { class: 'handle-sub' }, document.createTextNode(`${tr('Full title')}${LANG === 'zh' ? '：' : ': '}${full}`))] : []),
       h('div', { class: 'sheet-actions' }, h('span', { class: 'spacer' }), h('button', { class: 'text-btn', type: 'button', onclick: close }, 'Cancel'), addBtn));
     async function save() {
       const name = nameIn.value.trim();
@@ -2638,6 +2641,31 @@ async function renameOwnCommentary(c) {
   cm.list = await loadCommentaryList().catch(() => cm.list);
   drawCommentaryChips(); drawManage();
   toast(LANG === 'zh' ? `已改名为「${name}」` : `Renamed to “${name}”`);
+}
+// A short name for a commentary from its book's title, when the title is long: without what's in brackets (套装共2册,
+// subtitles), the part before a subtitle's colon, and parts sharing their ending said once (新约圣经背景注释·旧约圣经背景注释
+// → 圣经背景注释). Short titles stay as they are.
+function shortCommentaryName(title) {
+  const t = String(title || '').replace(/\s+/g, ' ').trim();
+  const zh = /[\u4e00-\u9fff]/.test(t), max = zh ? 10 : 32;
+  const long = (x) => x.length > max;
+  if (!long(t)) return t;
+  let n = t;
+  for (let i = 0; i < 3; i++) n = n.replace(/\s*[（(【\[〔][^（）()【】\[\]〔〕]*[）)】\]〕]\s*/g, ' ').trim(); // (bracketed parts)
+  n = n.replace(/(套装|全集|合集|合辑)?(共?\s*[\d一二三四五六七八九十]+\s*[册卷本])/g, '').trim() || n;
+  if (long(n)) n = n.split(/\s*[:：]\s*|\s+[—–-]\s+|——/)[0].trim() || n; // (before a subtitle)
+  const parts = n.split(/\s*[·・•/|｜&＆、]\s*/).filter(Boolean);
+  if (parts.length > 1) {
+    let end = parts[0];
+    for (const p of parts.slice(1)) { let k = 0; while (k < end.length && k < p.length && end[end.length - 1 - k] === p[p.length - 1 - k]) k++; end = end.slice(end.length - k); }
+    end = end.trim().replace(/^[的之]/, '').replace(/^约(?=圣经)/, ''); // (新约…·旧约…: 圣经…)
+    n = end.length >= (zh ? 3 : 8) ? end : parts[0];
+  }
+  // (Still long: up to the word that says what it is — 注释, Commentary… — else cut at a word.)
+  const kind = long(n) && /注释|注解|注疏|释义|解经|研读本|Commentary|Commentaries|Study Notes|Exposition/i.exec(n);
+  if (kind && kind.index + kind[0].length >= (zh ? 3 : 8)) n = n.slice(0, kind.index + kind[0].length);
+  if (long(n)) n = zh ? n.slice(0, max) : n.slice(0, max + 1).replace(/\s+\S*$/, '') || n.slice(0, max);
+  return n.replace(/(\s+(on|of|the|and|to|for|a|an|in))+$/i, '').replace(/[\s,，、:：;；·-]+$/, '') || t.slice(0, max);
 }
 async function deleteOwnCommentary(id) {
   const c = cm.list?.find((x) => x.id === id);
