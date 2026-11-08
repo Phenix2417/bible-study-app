@@ -134,10 +134,36 @@ function applySettings(kept) {
     try { if (next == null) localStorage.removeItem('bs.' + k); else localStorage.setItem('bs.' + k, next); } catch { /* blocked */ }
     changed = true;
   }
-  Object.assign(state, { version: store.get('version', 'web'), parallel: store.get('parallel', null), fontSize: store.get('fontSize', 22),
-    markWords: store.get('markWords', true), showFriends: store.get('showFriends', true) });
+  settingsToState();
   if ((kept.lang === 'zh' || kept.lang === 'en') && kept.lang !== LANG) { setLang(kept.lang); localizeBooks(); changed = true; }
   return changed;
+}
+function settingsToState() {
+  Object.assign(state, { version: store.get('version', 'web'), parallel: store.get('parallel', null), fontSize: store.get('fontSize', 22),
+    markWords: store.get('markWords', true), showFriends: store.get('showFriends', true) });
+}
+// The app's defaults (the owner's settings, from the server): any setting this device hasn't got yet starts from them —
+// those last fetched straight away, then the server's (redrawing if they changed anything). Says whether any changed.
+function fillDefaults(defaults) {
+  if (!defaults || state.auth?.user?.settings) return false; // (an account's own settings come first)
+  let changed = false;
+  for (const k of SETTINGS) {
+    if (!(k in defaults) || localStorage.getItem('bs.' + k) != null) continue;
+    try { localStorage.setItem('bs.' + k, JSON.stringify(defaults[k])); changed = true; } catch { /* blocked */ }
+  }
+  if (changed) settingsToState();
+  let langSaved = null;
+  try { langSaved = localStorage.getItem('bs.lang'); } catch { /* blocked */ }
+  if (langSaved == null && (defaults.lang === 'zh' || defaults.lang === 'en')) { setLang(defaults.lang); localizeBooks(); changed = true; }
+  return changed;
+}
+function loadDefaults() {
+  fillDefaults(store.get('defaultSettings', null));
+  fetch('/api/default-settings').then((r) => (r.ok ? r.json() : null)).then((r) => {
+    if (!r) return;
+    try { localStorage.setItem('bs.defaultSettings', JSON.stringify(r.settings)); } catch { /* blocked */ }
+    if (fillDefaults(r.settings)) { if (state.auth) render(); else renderAuth(lastAuthMode); }
+  }).catch(() => {});
 }
 
 function newId() {
@@ -8303,4 +8329,5 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   }).catch(() => {});
   // (Saying a new version came in: when its version is first seen, above.)
 }
+loadDefaults();
 if (state.auth) start(); else renderAuth();

@@ -99,7 +99,7 @@ export function seedTestUsers(db, users) {
   return created;
 }
 
-export function createApp(db, { publicDir, trustProxy = false, commentary = null, pronounce = null, phonetics = null, translate = null, bibleDict = null, library = null, freeDict = null, versions = null, wiki = null, encyclopedias = null, chatFiles = null, strongsAudio = null, uploadsDir = path.join(os.tmpdir(), 'bible-study-uploads') } = {}) {
+export function createApp(db, { publicDir, trustProxy = false, commentary = null, pronounce = null, phonetics = null, translate = null, bibleDict = null, library = null, freeDict = null, versions = null, wiki = null, encyclopedias = null, chatFiles = null, strongsAudio = null, defaultSettingsFrom = '', uploadsDir = path.join(os.tmpdir(), 'bible-study-uploads') } = {}) {
   const q = (sql) => db.prepare(sql);
   const stmt = {
     userByName: q('SELECT * FROM users WHERE username = ?'),
@@ -109,6 +109,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     setCommentaryPrefs: q('UPDATE users SET commentary_prefs = ? WHERE id = ?'),
     meRow: q('SELECT id, username, display_name, commentary_prefs, settings FROM users WHERE id = ?'),
     setSettings: q('UPDATE users SET settings = ? WHERE id = ?'),
+    settingsOf: q('SELECT settings FROM users WHERE username = ?'),
     insertSession: q('INSERT INTO sessions (token_hash, user_id, created_at) VALUES (?, ?, ?)'),
     sessionUser: q('SELECT u.id, u.username, u.display_name, u.commentary_prefs, u.settings FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?'),
     deleteSession: q('DELETE FROM sessions WHERE token_hash = ?'),
@@ -1044,6 +1045,14 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
 
     ['POST', /^\/api\/logout$/, ({ token }) => { if (token) stmt.deleteSession.run(sha256(token)); return { ok: true }; }],
     ['GET', /^\/api\/me$/, ({ me }) => ({ user: meOut(me) }), true],
+    // The settings every new account and device starts from: the ones the app's owner (defaultSettingsFrom) keeps —
+    // less their own Bibles and commentaries, which no one else has.
+    ['GET', /^\/api\/default-settings$/, () => {
+      const s = defaultSettingsFrom ? parseSettings(stmt.settingsOf.get(defaultSettingsFrom)?.settings) : null;
+      if (!s) return { settings: null };
+      for (const k of ['version', 'parallel', 'commentary']) if (typeof s[k] === 'string' && /^u/.test(s[k])) delete s[k];
+      return { settings: s };
+    }],
     // Change any of: displayName, commentaries. Fields left out stay as they are.
     ['PUT', /^\/api\/me$/, ({ me, body }) => {
       if ('displayName' in body) stmt.setDisplayName.run(cleanDisplayName(body.displayName), me.id);

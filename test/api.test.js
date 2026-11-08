@@ -154,12 +154,12 @@ test('each person keeps their own ordered commentary list and settings', async (
   }
 });
 
-test('test accounts are created once, as friends who share notes', async () => {
+test('test accounts are created once, as friends who share notes; the owner\'s settings are the defaults', async () => {
   const db = openDb(':memory:');
   const users = [{ username: 'phenix', password: 'xqq888999', displayName: 'Phenix' }, { username: 'james', password: 'xqq888999' }];
   assert.deepEqual(seedTestUsers(db, users), ['phenix', 'james']);
   assert.deepEqual(seedTestUsers(db, users), [], 'second start creates nothing');
-  const srv = createServer(db);
+  const srv = createServer(db, { defaultSettingsFrom: 'phenix' });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const call = async (method, path, token, body) => (await fetch(`http://127.0.0.1:${srv.address().port}${path}`, {
     method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body && JSON.stringify(body) })).json();
@@ -168,6 +168,10 @@ test('test accounts are created once, as friends who share notes', async () => {
     assert.equal(p.user.displayName, 'Phenix');
     const f = await call('GET', '/api/friends', p.token);
     assert.deepEqual(f.friends.map((x) => [x.username, x.sharing, x.sharesWithMe]), [['james', true, true]]);
+    // The owner's settings are everyone's starting ones — less their own Bibles and commentaries.
+    assert.deepEqual(await call('GET', '/api/default-settings'), { settings: null });
+    await call('PUT', '/api/me', p.token, { settings: { fontSize: 26, lang: 'zh', version: 'uAbC123', parallel: 'web', commentary: 'u-0123456789ab' } });
+    assert.deepEqual(await call('GET', '/api/default-settings'), { settings: { fontSize: 26, lang: 'zh', parallel: 'web' } });
   } finally { srv.close(); }
 });
 
