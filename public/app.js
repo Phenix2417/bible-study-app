@@ -2308,7 +2308,7 @@ function openReference(book, chapter, v1, v2) {
     // From the commentary page: come back to it, and keep the Bible words it was opened from.
     commentary: state.tab === 'commentary' ? { current: cm.current, origin: cm.origin, returnVerse: cm.returnVerse, homeTop: cm.homeTop, bookAt: cm.bookAt?.() } : null });
   if (backStack.length > 20) backStack.shift();
-  goTo({ book, chapter }, v1 || null, v1 ? [v1, Math.max(v1, v2 || v1)] : null);
+  goTo({ book, chapter }, v1 || null, null, v2); // (its verses light up for a moment; nothing is selected)
 }
 function goBack() {
   const from = backStack.pop();
@@ -3906,7 +3906,8 @@ async function openPicker({ chapters = false } = {}) {
   }, { label: 'Choose book and chapter' });
 }
 
-function goTo(pos, verse, select) {
+// (until: the last verse that lights up with it, for a passage.)
+function goTo(pos, verse, select, until = null) {
   if (!pos) return;
   clearSelection();
   state.pos = { book: pos.book, chapter: pos.chapter };
@@ -3916,7 +3917,7 @@ function goTo(pos, verse, select) {
     if (verse && reader.verseEls[verse]) {
       reader.verseEls[verse].scrollIntoView({ block: 'center' });
       // (Every verse it went to lights up for a moment, selected or not.)
-      const last = Math.min(reader.verseEls.length - 1, Math.max(verse, (Array.isArray(select) ? select[1] : select?.end?.v) || verse));
+      const last = Math.min(reader.verseEls.length - 1, Math.max(verse, (Array.isArray(select) ? select[1] : select?.end?.v) || until || verse));
       for (let v = verse; v <= last; v++) flashEl(reader.verseEls[v]);
     } else if (reader.scroller) reader.scroller.scrollTop = 0;
     // Or reselect exact words {start, end}, e.g. the selection a commentary was opened from.
@@ -3978,7 +3979,7 @@ function openNoteInReader(n) {
   const main = n.version || 'web', second = n.alt?.version && has(n.alt.version) ? n.alt.version : null;
   if (has(main)) { state.version = main; store.set('version', main); }
   state.parallel = second && second !== main ? second : null; store.set('parallel', state.parallel);
-  goTo({ book: n.book, chapter: n.chapter }, n.start.verse);
+  goTo({ book: n.book, chapter: n.chapter }, n.start.verse, null, n.end.verse);
 }
 
 // Video and post links in a message (YouTube, Vimeo, Bilibili, X, Instagram, TikTok, 抖音, Facebook, 微博 — any of their web, mobile
@@ -4139,7 +4140,7 @@ function verseCard(v) {
       if (known) setVersion(v.version, { quiet: true });
       // Both versions side by side, when this person has the second one too.
       if (known && v.alt && (state.versions || []).some((x) => x.id === v.alt.version)) { state.parallel = v.alt.version; store.set('parallel', state.parallel); }
-      goTo({ book: v.book, chapter: v.chapter }, v.start);
+      goTo({ book: v.book, chapter: v.chapter }, v.start, null, v.end); // (its verses lit up for a moment)
     } }, 'Open in Bible →'));
 }
 
@@ -6001,7 +6002,7 @@ async function friendNoteChoice(n) {
     h('h2', {}, `${dn(n.author)}'s note is in ${label}`),
     h('p', { class: 'confirm-text' }, `You don't have ${label}. Read ${where} in ${current.short}, or ask ${dn(n.author)} about ${label} — for example where to get the same ebook.`),
     h('div', { class: 'add-bible-choices' },
-      h('button', { class: 'filled-btn', type: 'button', onclick: () => { close(); goTo({ book: n.book, chapter: n.chapter }, n.start.verse); } },
+      h('button', { class: 'filled-btn', type: 'button', onclick: () => { close(); goTo({ book: n.book, chapter: n.chapter }, n.start.verse, null, n.end.verse); } },
         svg(ICONS.read), `Read ${where} in ${current.short}`),
       h('button', { class: 'tonal-btn', type: 'button', onclick: () => {
         close();
