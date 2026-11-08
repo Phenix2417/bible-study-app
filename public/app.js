@@ -6472,6 +6472,15 @@ async function openAsBible(b) {
     clearSelection(); state.tab = 'read'; render();
   });
 }
+// Open as Bible is offered only for an EPUB or MOBI whose details say it's a Bible (圣经 / 聖經 / Bible in its title, authors,
+// publisher, subjects or description): from the shelf's title and author, and all of the book's own details once it's been opened.
+const BIBLE_WORD = /圣经|聖經|bible/i;
+function bibleOnShelf(b, info = lib.opened.get(b.id) && epubInfo(lib.opened.get(b.id))) {
+  if (!isEbook(b)) return false;
+  const i = info || {};
+  return [b.title, b.author, i.title, ...(i.authors || []), ...(i.contributors || []), i.publisher, ...(i.subjects || []), i.description]
+    .some((v) => typeof v === 'string' && BIBLE_WORD.test(v));
+}
 function bookOptions(b, { onSaved = renderLibrary, onDeleted = renderLibrary } = {}) {
   // Open in the Bible reader (adding it as a Bible first, when it isn't one yet).
   const bibleRow = h('button', { class: 'option-row', type: 'button', onclick: () => { closeSheet(); openAsBible(b); } }, svg(ICONS.read), h('span', {}, 'Open as Bible'));
@@ -6502,7 +6511,7 @@ function bookOptions(b, { onSaved = renderLibrary, onDeleted = renderLibrary } =
       h('p', { class: 'handle-sub' }, `${b.format.toUpperCase()} · ${(b.size / 1048576).toFixed(b.size < 10485760 ? 1 : 0)} MB${b.local ? ` · ${tr('On this phone only (over 100 MB)')}` : ''}`),
       // Other ways to open it, and its cover.
       h('div', { class: 'option-rows' },
-        isEbook(b) ? bibleRow : null,
+        bibleOnShelf(b) ? bibleRow : null,
         h('button', { class: 'option-row', type: 'button', onclick: () => { close(); moveToFolder(b, onSaved); } }, svg(ICONS.folder),
           h('span', {}, 'Move to folder…'), folderOf(b) ? h('span', { class: 'sort-dir' }, lib.folders.find((f) => f.id === folderOf(b))?.name || '') : null),
         h('button', { class: 'option-row', type: 'button', onclick: () => { close(); shelfNotesPage(b); } }, svg(ICONS.notes), h('span', {}, 'Notes')),
@@ -6890,13 +6899,13 @@ async function renderBookReader() {
   const markBtn = bookmarkButton(bookPlace);
   const topBar = titleBar({ back: toLibrary, backLabel: 'Back to shelf', title: b.title, titleClass: 'lib-title', className: 'b-topbar', actions: [markBtn],
     // ⋯: only what works while reading (the book's own options — rename, cover, delete — are on the shelf).
-    menu: moreMenu([
+    menu: moreMenu(() => [
       { id: 'bk-contents', label: 'Contents', icon: ICONS.contents, action: () => showContents() },
       { id: 'bk-goto', label: 'Go to chapter…', icon: ICONS.read, action: () => goToChapter() },
       { id: 'bk-notes', label: 'Notes', icon: ICONS.notes, action: () => showBookNotes() },
       ...bookmarkItems(bookPlace,
         () => shelfBookmarksPage(b, { go: (x) => show(x.chapter, { frac: x.frac || 0 }) })),
-      isEbook(b) ? { id: 'bk-bible', label: 'Open as Bible', icon: ICONS.read, action: () => { saveBookPosition(true); openAsBible(b); } } : null,
+      bibleOnShelf(b) ? { id: 'bk-bible', label: 'Open as Bible', icon: ICONS.read, action: () => { saveBookPosition(true); openAsBible(b); } } : null,
       { id: 'bk-size', label: 'Text size', icon: ICONS.sliders, action: () => { setBars(true); sizePanel.hidden = false; sizeBtn.setAttribute('aria-expanded', 'true'); } },
       { id: 'bk-info', label: 'Book info', icon: ICONS.info, action: () => (book ? bookInfoSheet(epubInfo(book), b) : shelfBookInfo(b)) },
       gesturesItem('book'),
