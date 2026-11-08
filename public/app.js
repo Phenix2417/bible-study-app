@@ -791,6 +791,13 @@ async function renderReader() {
   if (state.pos.book !== book || state.pos.chapter !== chapter || state.tab !== 'read' || state.version !== version) return;
   buildVerses(data || [], alt, parallel);
   paint();
+  // (Back from the commentary: the place it was read at, and the words it was opened from, still selected.)
+  const backTo = reader.backTo; reader.backTo = null;
+  if (backTo && backTo.book === book && backTo.chapter === chapter) {
+    scroller.scrollTop = backTo.scrollTop;
+    const o = backTo.select;
+    if (o && reader.words.some((x) => !cmp(x, o.start)) && reader.words.some((x) => !cmp(x, o.end))) requestAnimationFrame(() => setSelection(o.start, o.end));
+  }
   markBibleWords();
   if (reader.slideFrom) { slideIn(body, reader.slideFrom); reader.slideFrom = 0; }
   refreshChapterFriendNotes().then(() => { if (reader.body === body) paint(); });
@@ -2941,7 +2948,20 @@ function enableHoldToDrag(row, onDrop) {
   row.addEventListener('touchmove', (e) => { if (drag) e.preventDefault(); }, { passive: false });
 }
 
+// Back from the commentary to the Bible where it was being read: the same chapter at the same place, its words still
+// selected if it was opened from a selection. (Somewhere else by then — after a reference — that chapter, at the verse.)
+function backFromCommentary() {
+  const p = cm.biblePlace;
+  const o = cm.origin?.book === state.pos.book && cm.origin.chapter === state.pos.chapter ? cm.origin : null;
+  if (!p || p.book !== state.pos.book || p.chapter !== state.pos.chapter) { goTo(state.pos, cm.returnVerse, o && { start: o.start, end: o.end }); return; }
+  clearSelection();
+  reader.backTo = { ...p, select: o && { start: o.start, end: o.end } }; // (applied once the chapter is drawn)
+  state.tab = 'read';
+  render();
+}
 function openCommentaryPage(verse, selection) {
+  // Where the Bible was being read, to go back to exactly (from the Bible; not when the app reopens here).
+  if (state.tab === 'read') cm.biblePlace = { book: state.pos.book, chapter: state.pos.chapter, scrollTop: reader.scroller?.scrollTop || 0 };
   // The Bible words selected when the page was opened: highlights and notes made on commentary text go there.
   cm.origin = selection ? { book: state.pos.book, chapter: state.pos.chapter, start: { ...selection.start }, end: { ...selection.end } } : null;
   cm.focusVerse = verse || null;
@@ -2978,10 +2998,7 @@ function renderCommentaryPage() {
   });
   // Same bars as the Read page: a slim title bar on top and the tabs below, both sliding away while reading.
   // Back to the Bible text, with the words selected when the commentary was opened still selected.
-  const backToBible = () => {
-    const o = cm.origin?.book === state.pos.book && cm.origin.chapter === state.pos.chapter ? cm.origin : null;
-    goTo(state.pos, cm.returnVerse, o && { start: o.start, end: o.end });
-  };
+  const backToBible = () => backFromCommentary();
   const head = h('div', { class: 'c-head' },
     titleBar({ back: backToBible, backLabel: `Back to ${meta.name} ${chapter}`, title: 'Commentary', sub: h('div', { class: 'fp-sub' }, `${meta.name} ${chapter}`),
       menu: moreMenu(() => [
@@ -7532,7 +7549,11 @@ window.addEventListener('popstate', () => {
   if (state.tab === 'book') saveBookPosition?.(true);
   clearSelection();
   backNav.fromPop = true;
-  try { if (tab === 'commentary') openCommentaryPage(cm.returnVerse || null); else { state.tab = tab; render(); } } finally { backNav.fromPop = false; }
+  try {
+    if (tab === 'commentary') openCommentaryPage(cm.returnVerse || null);
+    else if (tab === 'read' && state.tab === 'commentary') backFromCommentary(); // (to where the Bible was being read)
+    else { state.tab = tab; render(); }
+  } finally { backNav.fromPop = false; }
 });
 function slideBack() { history.back(); } // (the same as the phone's back: up a step, or out of the app)
 // Slides in from the very edges (24px), everywhere but over a PDF or a file being looked at (which have their own):
