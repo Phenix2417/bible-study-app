@@ -2493,7 +2493,10 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     }
     // Theology (its names in the Bible's languages and others, related names, origin, definition) and, for a doctrine,
     // Doctrine (what it teaches, how it was defined, the main views): buttons like the others, for the terms this app knows.
-    theologyFor(w).then((t) => {
+    // (No English definition: the first of Theology, Doctrine, Easton and the ISBE the word has is opened by itself —
+    // Theology here, when it has one; Easton or the ISBE below otherwise.)
+    const theologyHere = theologyFor(w).catch(() => null);
+    theologyHere.then((t) => {
       if (!t || !bibleSlot.isConnected) return;
       const head = body.querySelector('.dict-head');
       const sec = (kind) => {
@@ -2510,8 +2513,9 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
         t.doctrine ? h('button', { class: 'bd-jump src-doctrine', type: 'button', 'aria-label': `Doctrine: ${t.title.en}`, onclick: sec('doctrine') }, 'Doctrine') : null].filter(Boolean);
       const first = head?.querySelector('.bd-jump');
       if (first) first.before(...btns); else head?.append(...btns);
+      if (noEnglish && !openSrc) btns[0].click();
       place();
-    }).catch(() => { /* not loaded: no buttons */ });
+    });
     // The Greek or Hebrew behind the word (Strong's words the KJV renders with it: Hebrew when the Old Testament is being
     // read, Greek for the New; both elsewhere), as a button like the others — only if there are any.
     originalWordsFor(w).then((langs) => {
@@ -2576,7 +2580,9 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     // No English dictionary entry: show the first Bible dictionary entry straight away.
     const wanted = openSrc && buttons.find((b) => b.dataset.src === openSrc);
     if (wanted) wanted.click();
-    else if (noEnglish && buttons[0]) buttons[0].click();
+    else if (noEnglish) theologyHere.then((t) => { // (with no Theology entry: Easton, else the ISBE)
+      if (!t && bibleSlot.isConnected) (buttons.find((b) => b.dataset.src === 'easton') || buttons.find((b) => b.dataset.src === 'isbe'))?.click();
+    });
     place();
   };
   const dictBox = h('div', { class: 'dict' }, trans, body,
