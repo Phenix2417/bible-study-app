@@ -3189,6 +3189,18 @@ async function openCommentaryBook(data) {
   const b = { id: data.lib.id, title: data.lib.title, format: data.lib.format, local: isLocalBookId(data.lib.id) };
   return { b, book: await openShelfBook(b, { keep: true }) };
 }
+const commentaryMaps = {};
+// The Bible book paragraph k of ebook page i is about: the comment it's in, else the last one before it (on that page or
+// an earlier one), else the one being read.
+function bibleBookAt(pages, i, k) {
+  const on = pages[i] || [];
+  const inIt = on.find(([a, z]) => a <= k && k <= z);
+  if (inIt) return inIt[2];
+  const before = on.filter(([, z]) => z < k).pop();
+  if (before) return before[2];
+  for (let j = i - 1; j >= Math.max(0, i - 50); j--) if (pages[j]?.length) return pages[j][pages[j].length - 1][2];
+  return state.pos.book;
+}
 function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
   const v = cm.focusVerse;
   const entries = data.entries;
@@ -3201,6 +3213,8 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
   const next = target && entries[entries.indexOf(target) + 1];
   const from = target?.verse || 0, to = target ? Math.max(target.verse, (next?.verse || cm.verses.length + 1) - 1) : 0;
   const n = book.chapters.length;
+  // Which Bible book each paragraph is about (from the index), loaded once per commentary.
+  const bookMap = (commentaryMaps[meta.id] ||= api('GET', `/api/my-commentaries/${meta.id}/map`).then((r) => r.pages).catch(() => { delete commentaryMaps[meta.id]; return {}; }));
   // The whole book, one of its pages after another, loaded as you scroll up or down from where you came in.
   // (Each page a section, numbered by its place in the book so selections across them keep their order.)
   const page = async (i) => {
@@ -3208,7 +3222,9 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
     try { frag = await book.render(i); } catch { frag = document.createDocumentFragment(); }
     const sec = h('section', { class: 'c-entry c-book', lang: meta.lang, dataset: { i, v: i + 1, from: i === at[0] ? from : 0, to: i === at[0] ? to : 0 } },
       h('div', { class: 'commentary-text from-book' }, frag));
-    linkBibleRefs(sec);
+    // (References with no book name: in the Bible book that paragraph is about.)
+    const where = await bookMap;
+    leavesIn(sec).forEach((leaf, k) => linkBibleRefs(leaf, bibleBookAt(where, i, k)));
     // ⋯ Open in the book: the shelf's reader, at the paragraph at the top of the screen.
     sec.openBook = () => {
       const top = cm.scroller.getBoundingClientRect().top + (document.querySelector('.c-head')?.offsetHeight || 0);
