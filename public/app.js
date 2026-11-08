@@ -3199,14 +3199,16 @@ async function openCommentaryBook(data) {
 const commentaryMaps = {};
 // The Bible book paragraph k of ebook page i is about: the comment it's in, else the last one before it (on that page or
 // an earlier one), else the one being read.
-function bibleBookAt(pages, i, k) {
+function bibleBookAt(pages, i, k) { return commentAt(pages, i, k)?.[2] || state.pos.book; }
+// The comment paragraph k of ebook page i is in (or the last one before it): [first, last, book, chapter, verse, last verse].
+function commentAt(pages, i, k) {
   const on = pages[i] || [];
   const inIt = on.find(([a, z]) => a <= k && k <= z);
-  if (inIt) return inIt[2];
+  if (inIt) return inIt;
   const before = on.filter(([, z]) => z < k).pop();
-  if (before) return before[2];
-  for (let j = i - 1; j >= Math.max(0, i - 50); j--) if (pages[j]?.length) return pages[j][pages[j].length - 1][2];
-  return state.pos.book;
+  if (before) return before;
+  for (let j = i - 1; j >= Math.max(0, i - 50); j--) if (pages[j]?.length) return pages[j][pages[j].length - 1];
+  return null;
 }
 function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
   const v = cm.focusVerse;
@@ -3459,11 +3461,23 @@ function wrapCommentaryWords(textEl) {
 
 // Where a highlight or note made on commentary text goes in the Bible: the words selected when the page was
 // opened (if this passage is about them), otherwise the verses the passage comments on.
-function commentaryTarget() {
-  const { book, chapter } = state.pos;
-  const sec = reader.words.find((x) => !cmp(x, state.selection.start))?.el.closest('.c-entry');
-  const from = +(sec?.dataset.from || 0), to = Math.max(from, +(sec?.dataset.to || 0));
-  const words = (v) => verseWords(cm.verses?.[v - 1]?.[0] || '');
+async function commentaryTarget() {
+  let { book, chapter } = state.pos;
+  const startEl = reader.words.find((x) => !cmp(x, state.selection.start))?.el;
+  const sec = startEl?.closest('.c-entry');
+  let from = +(sec?.dataset.from || 0), to = Math.max(from, +(sec?.dataset.to || 0));
+  let verses = cm.verses;
+  // A commentary read as its book: the comment the selected words are in, from its index — its book, chapter and verses.
+  if (sec?.classList.contains('c-book') && cm.meta && commentaryMaps[cm.meta.id]) {
+    const hit = commentAt(await commentaryMaps[cm.meta.id], +sec.dataset.i, leavesIn(sec).findIndex((l) => l.contains(startEl)));
+    if (hit) {
+      [, , book, chapter, from] = hit;
+      if (book !== state.pos.book || chapter !== state.pos.chapter) verses = await loadChapter(book, chapter).catch(() => []);
+      to = from ? Math.max(from, hit[5] ?? (verses.length || from)) : 0;
+      if (verses.length) to = Math.min(to, verses.length);
+    }
+  }
+  const words = (v) => verseWords(verses?.[v - 1]?.[0] || '');
   const o = cm.origin?.book === book && cm.origin.chapter === chapter ? cm.origin : null;
   let start, end;
   if (o && (!from || (o.start.v <= to && o.end.v >= from))) ({ start, end } = o);
@@ -3484,15 +3498,15 @@ function commentaryTarget() {
 }
 
 function showCommentaryToolbar() {
-  const toBible = (color) => {
-    const { note, body } = commentaryTarget();
+  const toBible = async (color) => {
+    const { note, body } = await commentaryTarget();
     saveNote({ ...note, color, body: body.slice(0, 10000) });
     clearSelection();
     toast(`Added to your note on ${ref(note)}`);
   };
   const bar = selectionBubble({
     swatch: toBible, swatchLabel: (c) => `Highlight ${tr(c)} in the Bible text, with this quote`,
-    note: () => { const { note, isNew, body } = commentaryTarget(); noteEditor({ ...note, body: body.slice(0, 10000) }, { isNew }); },
+    note: async () => { const { note, isNew, body } = await commentaryTarget(); noteEditor({ ...note, body: body.slice(0, 10000) }, { isNew }); },
     noteLabel: 'Note on the Bible text, linking to this quote', noteIcon: ICONS.noteLink,
     copy: () => selectedQuote(), done: () => clearSelection(),
   });

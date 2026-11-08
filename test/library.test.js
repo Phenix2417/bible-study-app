@@ -358,7 +358,7 @@ test('own commentaries: an index into a shelf book, private, listed, read by cha
   assert.deepEqual(ch.entries, [{ verse: 1, at: [[3, 2, 4], [3, 9, 9]] }, { verse: 3, at: [[3, 5, 5], [4, 0, 2]] }]);
   assert.deepEqual((await json('GET', `/api/commentaries/${id}/matthew/2`, cy)).data.entries, []);
   // Which Bible book each part of the shelf book is about.
-  assert.deepEqual((await json('GET', `/api/my-commentaries/${id}/map`, cy)).data.pages, { 3: [[0, 1, 'matthew'], [2, 4, 'matthew'], [5, 5, 'matthew'], [9, 9, 'matthew']], 4: [[0, 2, 'matthew']] });
+  assert.deepEqual((await json('GET', `/api/my-commentaries/${id}/map`, cy)).data.pages, { 3: [[0, 1, 'matthew', 1, 0, null], [2, 4, 'matthew', 1, 1, 2], [5, 5, 'matthew', 1, 3, null], [9, 9, 'matthew', 1, 1, 2]], 4: [[0, 2, 'matthew', 1, 3, null]] });
   assert.equal((await json('GET', `/api/my-commentaries/${id}/map`, dee)).status, 404);
   assert.equal((await json('GET', `/api/commentaries/${id}/matthew/1`, dee)).status, 404);
 

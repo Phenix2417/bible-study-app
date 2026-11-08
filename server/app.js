@@ -836,14 +836,22 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
       stmt.renameCommentary.run(name, id);
       return { commentary: ownCommentaryOut(stmt.myCommentary.get(id, me.id)) };
     }, true],
-    // Which Bible book each part of the shelf book is about: { ebook chapter: [[first paragraph, last, book], …] } (from its
-    // index; for references with no book name, which are in the same book).
+    // What each part of the shelf book is about: { ebook chapter: [[first paragraph, last, book, chapter, verse, last verse
+    // (null: to the chapter's end)], …] } (from its index: for references with no book name, which are in the same book,
+    // and for notes made on its text, which go to those verses; verse 0: the chapter's introduction).
     ['GET', /^\/api\/my-commentaries\/(u-[0-9a-f]{12})\/map$/, ({ me, params: [id] }) => {
       if (!stmt.myCommentary.get(id, me.id)) throw new HttpError(404, 'Commentary not found');
       const pages = {};
       for (const { book } of stmt.commentaryBooks.all(id)) {
         const data = JSON.parse(stmt.commentaryBook.get(id, book).data);
-        for (const list of Object.values(data)) for (const [, at] of list) if (Array.isArray(at)) for (const [i, a, z] of at) (pages[i] ||= []).push([a, z, book]);
+        for (const [ch, list] of Object.entries(data)) {
+          const starts = [...new Set(list.map(([v]) => v).filter((v) => v > 0))].sort((x, y) => x - y);
+          for (const [v, at] of list) {
+            if (!Array.isArray(at)) continue;
+            const next = starts.find((x) => x > v);
+            for (const [i, a, z] of at) (pages[i] ||= []).push([a, z, book, Number(ch), v, v > 0 && next ? next - 1 : null]);
+          }
+        }
       }
       for (const list of Object.values(pages)) list.sort((x, y) => x[0] - y[0]);
       return { pages };
