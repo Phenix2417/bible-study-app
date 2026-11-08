@@ -486,7 +486,8 @@ async function parseRefParagraphs(ep, books, findBook) {
 // chapter's introduction (verse 0). books: [{ id, name (English), zh (Chinese), chapters }] in Bible order.
 // Returns { title, lang, data: { bookId: { chapter: [[verse, text], …] } }, report: { books, chapters, comments } }.
 const CN_DIGITS = { 零: 0, 〇: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
-function numberOf(s) {
+// A number in digits or in Chinese numerals (二十二, 一百一十九): its value; 0 if it isn't one.
+export function numberOf(s) {
   if (/^\d+$/.test(s)) return Number(s);
   let n = 0, cur = 0;
   for (const ch of s) {

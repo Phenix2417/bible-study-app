@@ -1,5 +1,5 @@
 // Bible Study — single-page app. No build step, no dependencies.
-import { openEbook, openText, parseBibleEpub, parseCommentaryBook, leavesIn, ANCHOR_PREFIX } from './epub.js';
+import { openEbook, openText, parseBibleEpub, parseCommentaryBook, leavesIn, numberOf, ANCHOR_PREFIX } from './epub.js';
 import { cleanBookName, cleanBookTitle, isBookName } from './booknames.js';
 import { videoOf, embedUrl, LINK_RE as VIDEO_LINK_RE, CARD_SITES, siteOf } from './video.js';
 import { t as tr, LANG, setLang, CONTENT_CLASS, ZH_BOOKS } from './i18n.js';
@@ -3460,13 +3460,13 @@ function restoreCommentaryView(sections, r) {
 
 /* ----- Bible references in commentary text, tappable ----- */
 // Chinese names (和合本, with 记/纪 either way) and their usual short forms, in Bible order; English names and abbreviations.
-const ZH_SHORT = '创 出 利 民 申 书 士 得 撒上 撒下 王上 王下 代上 代下 拉 尼 斯 伯 诗 箴 传 歌 赛 耶 哀 结 但 何 珥 摩 俄 拿 弥 鸿 哈 番 该 亚 玛 太 可 路 约 徒 罗 林前 林后 加 弗 腓 西 帖前 帖后 提前 提后 多 门 来 雅 彼前 彼后 约壹 约贰 约叁 犹 启'.split(' ');
 const CN_NUM = '[一二三四五六七八九十百零〇]{1,5}';
 let refPatterns = null;
 function bibleRefPatterns() {
   if (refPatterns || !state.books) return refPatterns;
   const zh = new Map();
-  ZH_BOOKS.forEach((n, i) => { for (const x of [n, n.replace('纪', '记'), n.replace('记', '纪'), ZH_SHORT[i]]) if (x) zh.set(x, i); });
+  // (The short forms are the dictionary's — REF_ZH — with 约壹/约贰/约叁 for 约一/约二/约三 too.)
+  ZH_BOOKS.forEach((n, i) => { for (const x of [n, n.replace('纪', '记'), n.replace('记', '纪'), REF_ZH[i], REF_ZH[i]?.replace(/^约([一二三])$/, (_, d) => `约${'壹贰叁'['一二三'.indexOf(d)]}`)]) if (x) zh.set(x, i); });
   const names = [...zh.keys()].sort((a, b) => b.length - a.length).join('|');
   // 撒母耳记下八章 · 撒母耳记下二十一15～22 · 王上二十二1 · 六章31～46节 · (after one with a book) ，十二29～31
   const zhRe = new RegExp(`(${names})?(${CN_NUM})(?:([章篇])(?:\\s*(\\d{1,3})(?:\\s*[～~\\-–—至]\\s*(\\d{1,3}))?\\s*节?)?|(\\d{1,3})(?:\\s*[～~\\-–—至]\\s*(\\d{1,3}))?)`, 'g');
@@ -3519,7 +3519,7 @@ function linkBibleRefs(root, book = state.pos.book) {
         const see = /(见|参看|参阅|参照|参考|对照|比较|参|cf\.?)\s*第?\s*$/i.test(text.slice(Math.max(0, m.index - 6), m.index));
         if (joined) i = last.i; else if ((zhang && v1) || (see && (zhang || v1))) i = here; else { last = null; continue; }
       } else if (!zhang && !v1) { last = null; continue; }
-      const meta = state.books[i], ch = numberOfZh(cn);
+      const meta = state.books[i], ch = numberOf(cn);
       if (!meta || !(ch >= 1 && ch <= meta.chapters)) { last = null; continue; }
       found.push({ start: m.index, end: m.index + all.length, book: meta.id, ch, v1, v2 });
       last = { end: m.index + all.length, i };
@@ -3560,12 +3560,6 @@ function linkBibleRefs(root, book = state.pos.book) {
     frag.append(text.slice(at));
     t.replaceWith(frag);
   }
-}
-function numberOfZh(s) {
-  const D = { 零: 0, 〇: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
-  let n = 0, cur = 0;
-  for (const c of s) { if (c === '百') { n += (cur || 1) * 100; cur = 0; } else if (c === '十') { n += (cur || 1) * 10; cur = 0; } else cur = D[c] ?? 0; }
-  return n + cur;
 }
 
 /* ----- Selecting commentary text ----- */
@@ -3904,7 +3898,6 @@ async function checkBibleEpub(bufPromise, fileName, file = null, repair = null, 
             await (typeof file === 'function' ? file() : addBooks([{ ...file, data: await file.data }], { onProgress: (p) => setBar(1 - shelfShare + p * shelfShare) }));
           }
           setBar(1);
-          const stillOpen = btn.isConnected; // (closed: you've moved on, so it isn't opened over what you're doing)
           close();
           await loadVersions();
           if (repair) { chapterCacheClear(repair.id); toast(`${repair.short} repaired`); if (state.tab === 'read') renderReader(); }
@@ -5123,7 +5116,6 @@ async function previewPdf(buf, body, cleanups, start = 1, onPage = null, opts = 
   if (bookId) { onBookNotesChanged = () => sheets.forEach((sh) => { if (drawn.has(Number(sh.dataset.n))) paintMarks(sh).catch(() => {}); }); cleanups.push(() => { onBookNotesChanged = null; }); }
   // The selection: words a…b of the page shown, with handles to drag and the bubble (as in an EPUB).
   let sel = null; // { n, a, b, anchor }
-  const selLayer = () => sheets[at - 1]?.firstChild;
   const clearSel = () => {
     sel = null;
     pages.querySelectorAll('.pdf-sel, .pdf-handle').forEach((el) => el.remove());

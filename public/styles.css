@@ -230,9 +230,6 @@ background: var(--on-bg); color: var(--bg); padding: 12px 18px; border-radius: 1
 .commentary-text.from-book :is(h1, h2, h3, h4, h5, h6) { font-size: 1.05em; font-weight: 600; }
 .commentary-text.from-book img { max-width: 100%; height: auto; }
 .commentary-text.from-book li { margin-left: 1.2em; }
-.intro { margin-bottom: 10px; padding: 10px 14px; border: 1px solid var(--divider); border-radius: 14px; }
-.intro summary { cursor: pointer; font-weight: 500; }
-.intro .commentary-text { margin-top: 10px; }
 .credit { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
 .credit a { color: var(--muted); }
 
