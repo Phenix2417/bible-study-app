@@ -227,10 +227,8 @@ background: var(--on-bg); color: var(--bg); padding: 12px 18px; border-radius: 1
 .strongs-lemma { font-size: 21px; font-family: "Noto Serif", "Gentium Plus", "SBL Greek", "Times New Roman", serif; unicode-bidi: isolate; }
 .strongs-lemma:lang(he) { font-family: "Noto Serif Hebrew", "SBL Hebrew", "Times New Roman", serif; }
 .strongs-word { font-size: 30px; margin-bottom: 2px; font-family: "Noto Serif", "Gentium Plus", "SBL Greek", "Times New Roman", serif; }
-.strongs-say { display: flex; align-items: center; gap: 6px; margin: 2px 0 4px; color: var(--primary); font-size: 15px; letter-spacing: .02em; }
-.strongs-say.big { font-size: 18px; margin: 6px 0 0; }
-.say-btn { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 17px; background: var(--surface); color: var(--primary); }
-.say-btn svg { width: 18px; height: 18px; }
+.strongs-say { margin: 4px 0 6px; }
+.strongs-say.big { margin: 8px 0 2px; }
 .strongs-def { font-size: 16px; line-height: 1.55; margin: 12px 0 6px; }
 .strongs-kjv { font-size: 15px; line-height: 1.5; margin: 0 0 12px; }
 .c-ref { color: var(--primary); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; } /* (a Bible reference in commentary text) */

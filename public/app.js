@@ -3635,16 +3635,20 @@ function originalWordsFor(word) {
 }
 // How to say a Greek or Hebrew word, in English letters (HO-pohs, el-o-HEEM), and a speaker that says it — the phone's
 // own English voice reading that spelling.
+// (The same pill as an English word's 英/美 ones: what language, the spelling, a speaker — a tap anywhere on it says it.)
 function sayItRow(w, cls = 'strongs-say') {
   if (!w.say) return null;
-  return h('span', { class: cls },
-    h('span', { class: 'say-text' }, document.createTextNode(`/ ${w.say} /`)),
-    window.speechSynthesis ? h('button', { class: 'say-btn', type: 'button', 'aria-label': `Hear ${w.say}`, title: 'Hear it', onclick: (e) => { e.stopPropagation(); sayAloud(w.say); } }, svg(ICONS.speaker)) : null);
+  const greek = w.id?.[0] !== 'H';
+  const btn = h('button', { class: 'pron', type: 'button', 'aria-label': `Hear ${w.say}`, title: 'Hear it', onclick: (e) => { e.stopPropagation(); sayAloud(w.say, btn); } },
+    h('span', { class: 'accent' }, greek ? 'GRK' : 'HEB'), h('span', { class: 'ipa' }, document.createTextNode(`/${w.say}/`)),
+    window.speechSynthesis ? svg(ICONS.speaker) : null);
+  return h('div', { class: `dict-prons ${cls}` }, btn);
 }
-function sayAloud(text) {
+function sayAloud(text, btn = null) {
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text.toLowerCase().replace(/-/g, ' ')); // (each syllable said plainly)
+    if (btn) { btn.classList.add('playing'); u.onend = u.onerror = () => btn.classList.remove('playing'); }
     u.lang = 'en-US'; u.rate = 0.8;
     const en = speechSynthesis.getVoices().find((v) => /^en[-_]US/i.test(v.lang)) || speechSynthesis.getVoices().find((v) => /^en/i.test(v.lang));
     if (en) u.voice = en;
@@ -3671,7 +3675,7 @@ function strongsSheet(id) {
   openSheet(() => [
     h('h2', { class: 'strongs-word', lang: greek ? 'grc' : 'he', dir: greek ? 'ltr' : 'rtl' }, document.createTextNode(w.lemma)),
     h('p', { class: 'handle-sub' }, document.createTextNode(`${w.translit} · ${greek ? (LANG === 'zh' ? '希腊文' : 'Greek') : (LANG === 'zh' ? '希伯来文' : 'Hebrew')} · Strong's ${id}`)),
-    sayItRow(w, 'strongs-say big'),
+    sayItRow({ ...w, id }, 'strongs-say big'),
     w.def ? h('p', { class: 'strongs-def', lang: 'en' }, document.createTextNode(w.def)) : null,
     w.kjv ? h('p', { class: 'strongs-kjv', lang: 'en' }, h('span', { class: 'handle-sub' }, 'KJV: '), document.createTextNode(w.kjv)) : null,
     h('p', { class: 'bd-src' }, document.createTextNode("Strong's Greek and Hebrew dictionaries (1890, 1894) · Open Scriptures, CC BY-SA")),
