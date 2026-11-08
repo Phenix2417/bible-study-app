@@ -791,12 +791,18 @@ async function renderReader() {
   if (state.pos.book !== book || state.pos.chapter !== chapter || state.tab !== 'read' || state.version !== version) return;
   buildVerses(data || [], alt, parallel);
   paint();
+  // (Arriving from goTo: at its verse, lit up.)
+  const arrive = reader.arrive;
+  if (arrive && arrive.book === book && arrive.chapter === chapter) { reader.arrive = null; arriveAt(arrive); }
   // (Back from the commentary: the place it was read at, and the words it was opened from, still selected.)
   const backTo = reader.backTo; reader.backTo = null;
   if (backTo && backTo.book === book && backTo.chapter === chapter) {
     scroller.scrollTop = backTo.scrollTop;
     const o = backTo.select;
-    if (o && reader.words.some((x) => !cmp(x, o.start)) && reader.words.some((x) => !cmp(x, o.end))) requestAnimationFrame(() => setSelection(o.start, o.end));
+    if (o && reader.words.some((x) => !cmp(x, o.start)) && reader.words.some((x) => !cmp(x, o.end))) requestAnimationFrame(() => {
+      setSelection(o.start, o.end);
+      if (backTo.panel) reader.toolbar?.querySelector('.dict-btn')?.click(); // (reopened, as it was)
+    });
   }
   markBibleWords();
   if (reader.slideFrom) { slideIn(body, reader.slideFrom); reader.slideFrom = 0; }
@@ -2323,14 +2329,9 @@ function goBack() {
     return;
   }
   state.pos = from.pos; store.set('pos', state.pos); state.tab = 'read';
-  render().then(() => {
-    if (reader.scroller) reader.scroller.scrollTop = from.scrollTop;
-    if (!from.selection) return;
-    requestAnimationFrame(() => {
-      setSelection(from.selection.start, from.selection.end);
-      if (from.panel) reader.toolbar?.querySelector('.dict-btn')?.click(); // reopen the Dictionary/Translate panel
-    });
-  });
+  // (Applied by the reader once the chapter is drawn: the place, the selection, the Dictionary/Translate panel.)
+  reader.backTo = { book: from.pos.book, chapter: from.pos.chapter, scrollTop: from.scrollTop, select: from.selection, panel: from.panel };
+  render();
 }
 // A "Back to …" button on the Bible page while we're on a chapter opened from a reference.
 function backButton() {
@@ -3912,27 +3913,29 @@ function goTo(pos, verse, select, until = null) {
   clearSelection();
   state.pos = { book: pos.book, chapter: pos.chapter };
   store.set('pos', state.pos);
+  // (Done by the reader once that chapter is drawn — from another tab, it's drawn a moment later.)
+  reader.arrive = { book: pos.book, chapter: pos.chapter, verse, select, until };
   state.tab = 'read';
-  render().then(() => {
-    if (verse && reader.verseEls[verse]) {
-      reader.verseEls[verse].scrollIntoView({ block: 'center' });
-      // (Every verse it went to lights up for a moment, selected or not.)
-      const last = Math.min(reader.verseEls.length - 1, Math.max(verse, (Array.isArray(select) ? select[1] : select?.end?.v) || until || verse));
-      for (let v = verse; v <= last; v++) flashEl(reader.verseEls[v]);
-    } else if (reader.scroller) reader.scroller.scrollTop = 0;
-    // Or reselect exact words {start, end}, e.g. the selection a commentary was opened from.
-    if (select?.start) {
-      if (reader.words.some((x) => !cmp(x, select.start)) && reader.words.some((x) => !cmp(x, select.end))) requestAnimationFrame(() => setSelection(select.start, select.end));
-      return;
-    }
-    // Select verses [from, to] (clamped to the chapter), which also shows the selection bubble.
-    if (select && reader.words.length) {
-      const last = reader.verseEls.length - 1;
-      const from = Math.min(select[0], last), to = Math.min(select[1], last);
-      const lastWord = reader.words.filter((x) => x.v === to).pop();
-      if (lastWord) requestAnimationFrame(() => setSelection({ v: from, w: 0 }, { v: to, w: lastWord.w }));
-    }
-  });
+  render();
+}
+// Where goTo went, once its chapter is drawn: the verse in the middle of the screen, its verses lit up for a moment;
+// or the chapter's top. And any words to select again ({start, end}: the selection a commentary was opened from).
+function arriveAt({ verse, select, until }) {
+  if (verse && reader.verseEls[verse]) {
+    reader.verseEls[verse].scrollIntoView({ block: 'center' });
+    const last = Math.min(reader.verseEls.length - 1, Math.max(verse, (Array.isArray(select) ? select[1] : select?.end?.v) || until || verse));
+    for (let v = verse; v <= last; v++) flashEl(reader.verseEls[v]);
+  } else if (reader.scroller) reader.scroller.scrollTop = 0;
+  if (select?.start) {
+    if (reader.words.some((x) => !cmp(x, select.start)) && reader.words.some((x) => !cmp(x, select.end))) requestAnimationFrame(() => setSelection(select.start, select.end));
+    return;
+  }
+  if (Array.isArray(select) && reader.words.length) { // (verses [from, to] selected)
+    const lastV = reader.verseEls.length - 1;
+    const from = Math.min(select[0], lastV), to = Math.min(select[1], lastV);
+    const lastWord = reader.words.filter((x) => x.v === to).pop();
+    if (lastWord) requestAnimationFrame(() => setSelection({ v: from, w: 0 }, { v: to, w: lastWord.w }));
+  }
 }
 
 /* ---------------- Notes (from the Bible's ⋯) ---------------- */
