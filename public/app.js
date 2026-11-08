@@ -2568,7 +2568,7 @@ function addCommentarySheet() {
     stop();
     const { books: nBooks, chapters, comments } = parsed.report;
     if (!comments) {
-      body.replaceChildren(h('p', { class: 'error' }, "No comments were found in this book. The app looks for Bible books as headings (马太福音 / Matthew), their chapters (第5章 / Chapter 5) and comments starting with their verses (5:3, 3-12节)."));
+      body.replaceChildren(h('p', { class: 'error' }, "No comments were found in this book. The app looks for Bible books as headings (马太福音 / Matthew), their chapters (第5章 / Chapter 5) and comments starting with their verses (5:3, 3-12节, 一1 for chapter 1 verse 1)."));
       return;
     }
     const all = Object.values(parsed.data).flatMap((chs) => Object.values(chs).flat());

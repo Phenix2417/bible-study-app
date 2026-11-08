@@ -498,6 +498,8 @@ const CHAPTER_HEAD = new RegExp(`^(?:第\\s*${NUM}\\s*[章篇]|(?:chapter|ch\\.?
 const REF_START = /^\s*[（(【\[]?\s*(\d{1,3})\s*[:：]\s*(\d{1,3})(?:\s*[-–—~～至]\s*(?:\d{1,3}\s*[:：]\s*)?\d{1,3})?\s*[)）】\]]?\s*[.,，。、:：]?\s*/;
 // "3-12节", "第3节", "v. 3", "vv. 3-12", "3–12." with no chapter: verses of the chapter being read.
 const VERSE_START = /^\s*(?:第\s*(\d{1,3})\s*(?:[-–—~～至]\s*\d{1,3}\s*)?节|(\d{1,3})\s*(?:[-–—~～至]\s*\d{1,3}\s*)?节|v{1,2}\.\s*(\d{1,3})(?:\s*[-–—]\s*\d{1,3})?)\s*[.,，。、:：]?\s*/i;
+// "一1", "二十二3", "一1～31", "三2-四5" at a paragraph's start: the chapter in Chinese numerals, then its verse in digits.
+const CN_REF_START = /^\s*([一二三四五六七八九十百]{1,6})\s*(\d{1,3})(?:\s*[-–—~～至]\s*[一二三四五六七八九十百]{0,6}\s*\d{1,3})?\s*[.,，。、:：]?\s*/;
 export async function parseCommentaryBook(buf, books) {
   const ep = await openEbook(buf);
   const byKey = new Map(books.map((b) => [bookKey(b.name), b]));
@@ -513,19 +515,33 @@ export async function parseCommentaryBook(buf, books) {
   };
   const data = {};
   let book = null, chapter = 0, entry = null, comments = 0;
+  // After a passage's own heading ("一1～31", "5:3"): its first verse, and its titles held for the first comment on it.
+  let held = null, from = 0, bookIntro = null;
   const startEntry = (c, v) => {
     if (!book || !(c >= 1 && c <= book.chapters)) return false;
+    if (bookIntro) { ((data[book.id] ||= {})[1] ||= []).unshift([0, bookIntro.join('\n')]); bookIntro = null; }
     chapter = c;
     const list = ((data[book.id] ||= {})[chapter] ||= []);
-    entry = [v, ''];
+    entry = [v, held?.length ? held.join('\n') : ''];
+    held = null;
     list.push(entry);
     if (v > 0) comments++;
     return true;
   };
   const add = (text) => {
     if (!text) return;
-    if (!entry && book && chapter) startEntry(chapter, 0); // (before a chapter's first comment: its introduction)
+    // (Before the first chapter: the book's own introduction, kept once its comments begin — so a contents page's last
+    // book name doesn't collect the front matter after it.)
+    if (book && !chapter) { (bookIntro ||= []).push(text); return; }
+    // (The passage's comment; or before a chapter's first comment, its introduction.)
+    if (!entry && book) startEntry(chapter, held ? from : 0);
     if (entry) entry[1] += (entry[1] ? '\n' : '') + text;
+  };
+  // A paragraph that's only a passage ("一1～31", "5:1-12"): where comments on it start, not a comment itself.
+  const passage = (c, v, rest) => {
+    if (rest || !book || !(c >= 1 && c <= book.chapters)) return false;
+    chapter = c; entry = null; held = []; from = v;
+    return true;
   };
   for (const { href } of ep.chapters) {
     const html = await ep.zip.text(href);
@@ -541,16 +557,21 @@ export async function parseCommentaryBook(buf, books) {
       if (heading) {
         const named = bookIn(text);
         if (named) {
-          book = named.book; chapter = 0; entry = null;
+          book = named.book; chapter = 0; entry = null; held = null; bookIntro = null;
           const c = CHAPTER_HEAD.exec(named.rest) || /^(\d{1,3})$/.exec(named.rest);
           if (c) { chapter = numberOf(c[1] || c[2] || c[3] || c[0]); entry = null; }
           continue;
         }
         const c = book && CHAPTER_HEAD.exec(text);
-        if (c) { const n = numberOf(c[1] || c[2] || c[3]); if (n >= 1 && n <= book.chapters) { chapter = n; entry = null; continue; } }
+        if (c) { const n = numberOf(c[1] || c[2] || c[3]); if (n >= 1 && n <= book.chapters) { chapter = n; entry = null; held = null; continue; } }
       }
       let m = REF_START.exec(text);
+      if (m && passage(Number(m[1]), Number(m[2]), text.slice(m[0].length))) continue;
       if (m && book && startEntry(Number(m[1]), Number(m[2]))) { add(text.slice(m[0].length) || text); continue; }
+      m = CN_REF_START.exec(text);
+      if (m && passage(numberOf(m[1]), Number(m[2]), text.slice(m[0].length))) continue;
+      if (m && book && startEntry(numberOf(m[1]), Number(m[2]))) { add(text.slice(m[0].length) || text); continue; }
+      if (held && heading && text.length <= 40) { held.push(text); continue; } // (a title of the passage)
       m = VERSE_START.exec(text);
       if (m && book && chapter && startEntry(chapter, Number(m[1] || m[2] || m[3]))) { add(text.slice(m[0].length) || text); continue; }
       add(text);
