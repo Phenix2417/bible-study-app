@@ -5672,15 +5672,16 @@ const TILE_COLORS = ['#3d5a80', '#7b4b94', '#2f6f62', '#9c4a3c', '#5b6b2f', '#8a
 function bookTile(b) {
   let hsh = 0; for (const ch of b.title) hsh = (hsh * 31 + ch.codePointAt(0)) >>> 0;
   return h('div', { class: 'lib-tile', style: `background:${TILE_COLORS[hsh % TILE_COLORS.length]}` },
-    h('span', { class: 'lib-tile-title' }, b.title), b.author ? h('span', { class: 'lib-tile-author' }, b.author) : null,
-    h('span', { class: 'lib-format' }, b.format.toUpperCase()));
+    h('span', { class: 'lib-tile-title' }, b.title), b.author ? h('span', { class: 'lib-tile-author' }, b.author) : null);
 }
 function coverImg(b) {
   // A book kept on this phone only (over 100 MB) is marked in its corner.
-  const badge = () => (b.local ? h('span', { class: 'lib-local', title: 'On this phone only', 'aria-label': 'On this phone only' }, svg(ICONS.phone)) : null);
-  const box = h('div', { class: 'lib-cover' }, bookTile(b), badge());
+  // Its format in the bottom-right corner (PDF, EPUB, MOBI, TXT), over the cover or the made-up one alike.
+  const badge = () => [h('span', { class: 'lib-fmt', 'aria-hidden': 'true' }, b.format.toUpperCase()),
+    b.local ? h('span', { class: 'lib-local', title: 'On this phone only', 'aria-label': 'On this phone only' }, svg(ICONS.phone)) : null];
+  const box = h('div', { class: 'lib-cover' }, bookTile(b), ...badge());
   if (!b.hasCover) return box;
-  const show = (url) => box.replaceChildren(...[h('img', { src: url, alt: '' }), badge()].filter(Boolean)); // (no badge: nothing, not "null")
+  const show = (url) => box.replaceChildren(...[h('img', { src: url, alt: '' }), ...badge()].filter(Boolean)); // (no badge: nothing, not "null")
   if (lib.covers.has(b.id)) show(lib.covers.get(b.id));
   else authFetch(`/api/library/${b.id}/cover`).then((r) => r.blob()).then((blob) => { const u = URL.createObjectURL(blob); lib.covers.set(b.id, u); show(u); }).catch(() => {});
   return box;
