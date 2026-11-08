@@ -736,7 +736,7 @@ async function renderReader() {
         h('button', { type: 'button', class: 'r-version', onclick: () => openVersionPicker(), 'aria-label': `${versionInfo().name}. Choose a Bible version` },
           versionsLabel())),
       bookmarkButton(biblePlace),
-      moreMenu([
+      moreMenu(() => [
       { id: 'bible-version', label: 'Bible versions', icon: ICONS.versions, action: () => openVersionPicker() },
       { id: 'open-commentary', label: 'Commentary', icon: ICONS.commentaryBooks, action: () => openCommentaryPage(topVisibleVerse()) },
       { id: 'bible-notes', label: 'Notes', icon: ICONS.notes, action: () => bibleNotesPage() },
@@ -747,6 +747,8 @@ async function renderReader() {
       { id: 'text-size', label: 'Text size', icon: ICONS.serifAa, popover: textSizeControl },
       { id: 'bible-info', label: 'Bible info', icon: ICONS.info, action: () => bibleInfo(state.version) },
       gesturesItem('bible'),
+      // The version of the app running (a tap reloads it: a newer one, if there is one, comes in).
+      appVersion ? { id: 'app-version', label: LANG === 'zh' ? `应用版本 ${appVersion} · 点按重新载入` : `App version ${appVersion} · tap to reload`, icon: ICONS.refresh, action: () => location.reload() } : null,
     ])),
     scroller);
   enableChapterSwipe(scroller, body, goChapter);
@@ -792,8 +794,14 @@ async function renderReader() {
   buildVerses(data || [], alt, parallel);
   paint();
   // (Arriving from goTo: at its verse, lit up.)
+  // (Kept a few seconds: the chapter drawn again in that time — a switch of version and the chapter coming in after
+  // it — arrives there again, rather than losing it.)
   const arrive = reader.arrive;
-  if (arrive && arrive.book === book && arrive.chapter === chapter) { reader.arrive = null; arriveAt(arrive); }
+  if (arrive && arrive.book === book && arrive.chapter === chapter && !(arrive.done < Date.now() - 4000)) {
+    arrive.done ??= Date.now();
+    arriveAt(arrive);
+    setTimeout(() => { if (reader.arrive === arrive) reader.arrive = null; }, 4000);
+  }
   // (Back from the commentary: the place it was read at, and the words it was opened from, still selected.)
   const backTo = reader.backTo; reader.backTo = null;
   if (backTo && backTo.book === book && backTo.chapter === chapter) {
@@ -7844,6 +7852,13 @@ const ICON_BUTTONS = '.swatch, .icon-btn, .to-top, .size-btn, .bubble-btn';
   document.addEventListener('contextmenu', (e) => { if (e.target.closest?.(ICON_BUTTONS)) e.preventDefault(); }, true);
 }
 
+// The version of the app running, from its service worker (for the Bible's ⋯).
+let appVersion = null;
+if (navigator.serviceWorker) {
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'version') appVersion = e.data.version; });
+  navigator.serviceWorker.ready?.then((reg) => (navigator.serviceWorker.controller || reg.active)?.postMessage({ type: 'version' })).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => navigator.serviceWorker.controller?.postMessage({ type: 'version' }));
+}
 if ('serviceWorker' in navigator && window.isSecureContext) {
   // When a new version of the app is deployed, its service worker takes over; reload to show it,
   // but never while a sheet (like an unsaved note) is open, or while files are being sent (a reload would cut them off:

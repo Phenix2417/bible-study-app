@@ -1,6 +1,6 @@
 // Offline support: app shell is network-first, Bible text is cache-first, API is never cached here
 // (the app keeps its own saved copy of notes).
-const CACHE = 'bible-study-v332';
+const CACHE = 'bible-study-v333';
 // Bible text saved for reading offline is kept across new versions of the app (its own cache, never cleared here).
 const TEXT_CACHE = 'bible-text';
 const SHELL = ['/', '/index.html', '/app.js', '/epub.js', '/mobi.js', '/i18n.js', '/video.js', '/booknames.js', '/styles.css', '/manifest.webmanifest', '/icon.svg'];
@@ -65,6 +65,7 @@ self.addEventListener('message', (e) => {
   if (m.type === 'upload') e.waitUntil(runUpload(m));
   else if (m.type === 'upload-cancel') { const j = jobs.get(m.jobId); if (j) j.cancelled = true; }
   else if (m.type === 'upload-list') e.source?.postMessage({ type: 'upload-list', jobs: [...jobs.values()].map(pub) });
+  else if (m.type === 'version') e.source?.postMessage({ type: 'version', version: CACHE.replace(/^bible-study-/, '') }); // (shown in the Bible's ⋯)
 });
 async function runUpload({ jobId, url, blob, token, key, name, label, then }) {
   const j = { jobId, key, name, label, progress: 0, finished: false };
