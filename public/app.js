@@ -4418,7 +4418,7 @@ function openNoteInReader(n) {
 }
 
 // Video and post links in a message (YouTube, Vimeo, Bilibili, X, Instagram, TikTok, 抖音, Facebook, 微博 — any of their web, mobile
-// or app link forms) show inside the chat.
+// or app link forms) show inside the chat; any other link shows as a card.
 const URL_RE = VIDEO_LINK_RE;
 function videoEmbeds(text) {
   const seen = new Set(), out = [];

@@ -5,6 +5,8 @@ import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import dns from 'node:dns';
+import net from 'node:net';
 import { BOOKS, BOOK_IDS } from './books.js';
 import { commentaryList, CommentaryError, COMMENTARY_IDS } from './commentary.js';
 import { PronounceError } from './pronounce.js';
@@ -99,7 +101,7 @@ export function seedTestUsers(db, users) {
   return created;
 }
 
-export function createApp(db, { publicDir, trustProxy = false, commentary = null, pronounce = null, phonetics = null, translate = null, bibleDict = null, library = null, freeDict = null, versions = null, wiki = null, encyclopedias = null, chatFiles = null, strongsAudio = null, defaultSettingsFrom = '', uploadsDir = path.join(os.tmpdir(), 'bible-study-uploads') } = {}) {
+export function createApp(db, { publicDir, trustProxy = false, commentary = null, pronounce = null, phonetics = null, translate = null, bibleDict = null, library = null, freeDict = null, versions = null, wiki = null, encyclopedias = null, chatFiles = null, strongsAudio = null, defaultSettingsFrom = '', lookup = dns.promises.lookup, uploadsDir = path.join(os.tmpdir(), 'bible-study-uploads') } = {}) {
   const q = (sql) => db.prepare(sql);
   const stmt = {
     userByName: q('SELECT * FROM users WHERE username = ?'),
@@ -447,6 +449,24 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
   const groupOut = (g) => ({ id: g.id, name: g.name, members: stmt.members.all(g.id).map((u) => userOut(u.id, u.username, u.display_name)) });
   const videoLinks = new Map(); // short link -> where it leads
   // Pages on the platforms that chat shows (videos, posts, cards); short links and cards only ever go to these.
+  // Any other web page a message links to (for its card): only an ordinary public address — http(s) on the usual port,
+  // a name (no IP address) that leads only to public internet addresses, never this server's own network.
+  const privateIp = (ip) => {
+    if (net.isIPv4(ip)) {
+      const [a, b] = ip.split('.').map(Number);
+      return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19));
+    }
+    const x = ip.toLowerCase();
+    if (x.startsWith('::ffff:')) return privateIp(x.slice(7));
+    return x === '::' || x === '::1' || /^f[cd]/.test(x) || /^fe[89ab]/.test(x) || x.startsWith('ff');
+  };
+  const publicUrl = async (url) => {
+    let u; try { u = new URL(url); } catch { return false; }
+    if (!/^https?:$/.test(u.protocol) || (u.port && !['80', '443'].includes(u.port)) || u.username || u.password) return false;
+    const host = u.hostname.toLowerCase();
+    if (net.isIP(host.replace(/^\[|\]$/g, '')) || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) || /\.(local|internal|localhost|lan|home|corp)$/.test(host)) return false;
+    try { const all = await lookup(host, { all: true }); return all.length > 0 && all.every((a) => !privateIp(a.address)); } catch { return false; }
+  };
   const PLATFORM_URL = new RegExp(`^https?:\\/\\/([\\w-]+\\.)*(${Object.keys(CARD_SITES).map((d) => d.replace(/\./g, '\\.')).join('|')})(:443)?\\/`);
   const linkCards = new Map(); // page address -> card
   const cardImages = new Map(); // key -> picture address (only pictures named by a card can be fetched)
@@ -1167,7 +1187,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     // description, site name and picture, from the page's Open Graph tags. Redirects are followed only within the platforms.
     ['GET', /^\/api\/link-card$/, async ({ query }) => {
       let url = String(query.get('url') || '');
-      if (!PLATFORM_URL.test(url) || url.length > 1000) throw new HttpError(400, 'Invalid link');
+      if (url.length > 1000 || !(PLATFORM_URL.test(url) || await publicUrl(url))) throw new HttpError(400, 'Invalid link');
       if (linkCards.has(url)) return linkCards.get(url);
       const asked = url;
       // Wikipedia: the article's summary (title, opening sentences, picture) from its own API, in the page's language.
@@ -1192,7 +1212,7 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
           let res;
           try { res = await fetch(at, { redirect: 'manual', headers: { 'User-Agent': ua, Accept: 'text/html', 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8' }, signal: AbortSignal.timeout(8000) }); } catch { return null; }
           const to = res.headers.get('location');
-          if (to) { const next = new URL(to, at).href; if (!PLATFORM_URL.test(next)) return null; at = next; continue; }
+          if (to) { const next = new URL(to, at).href; if (!PLATFORM_URL.test(next) && !await publicUrl(next)) return null; at = next; continue; }
           if (!res.ok || !/html/.test(res.headers.get('content-type') || '')) return null;
           const reader = res.body.getReader(); let got = 0; const parts = [];
           while (got < 1_500_000) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; }
@@ -1246,8 +1266,15 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     ['GET', /^\/api\/card-image\/([0-9a-f]{24})$/, async ({ params: [key] }) => {
       const pic = cardImages.get(key);
       if (!pic) throw new HttpError(404, 'No picture');
-      let res;
-      try { res = await fetch(pic.url, { headers: { Referer: pic.referer, 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(10000) }); } catch { throw new HttpError(503, "Couldn't load the picture."); }
+      // (Only from public addresses, each redirect too: a page could name any address as its picture.)
+      let res, at = pic.url;
+      for (let i = 0; ; i++) {
+        if (i > 3 || !await publicUrl(at)) throw new HttpError(404, 'No picture');
+        try { res = await fetch(at, { redirect: 'manual', headers: { Referer: pic.referer, 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(10000) }); } catch { throw new HttpError(503, "Couldn't load the picture."); }
+        const to = res.status >= 300 && res.status < 400 && res.headers.get('location');
+        if (!to) break;
+        at = new URL(to, at).href;
+      }
       const type = res.headers.get('content-type') || '';
       if (!res.ok || !/^image\/(jpeg|png|gif|webp|avif)/.test(type)) throw new HttpError(404, 'No picture');
       const body = Buffer.from(await res.arrayBuffer());

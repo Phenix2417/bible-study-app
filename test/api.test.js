@@ -5,7 +5,9 @@ import { createServer, seedTestUsers } from '../server/app.js';
 
 let server, base;
 before(async () => {
-  server = createServer(openDb(':memory:'));
+  // (Names look up as public addresses, except those under private.test, which lead into a private network.)
+  const lookup = async (host) => [{ address: /(^|\.)private\.test$/.test(host) ? '192.168.1.5' : '93.184.215.14', family: 4 }];
+  server = createServer(openDb(':memory:'), { lookup });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -277,13 +279,14 @@ test('微博 posts come back as cards, with pictures passed through from sinaimg
   } finally { globalThis.fetch = real; }
 });
 
-test('link cards: Open Graph details of platform pages only, pictures only as named by a card', async () => {
+test('link cards: Open Graph details of any public page, pictures only as named by a card', async () => {
   const u = (await api('POST', '/api/register', { body: { username: 'cards_user', password: 'password1' } })).data;
   const real = globalThis.fetch;
   const html = `<html><head><meta property="og:title" content="读经笔记：诗篇23篇"><meta property="og:description" content="耶和华是我的牧者 &amp; 我必不致缺乏">
     <meta property="og:image" content="https://sns-img.xhscdn.com/abc.jpg"><meta property="og:site_name" content="小红书"></head></html>`;
   globalThis.fetch = (url, opts) => {
     if (String(url).startsWith('https://www.xiaohongshu.com/explore/')) return Promise.resolve(new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
+    if (String(url) === 'https://blog.example.org/psalm-23') return Promise.resolve(new Response('<title>Psalm 23 &amp; me</title><meta name="description" content="A placeholder post.">', { headers: { 'content-type': 'text/html' } }));
     if (String(url) === 'https://sns-img.xhscdn.com/abc.jpg') return Promise.resolve(new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { 'content-type': 'image/jpeg' } }));
     return real(url, opts);
   };
@@ -293,7 +296,12 @@ test('link cards: Open Graph details of platform pages only, pictures only as na
     const pic = await real(base + c.image);
     assert.deepEqual([pic.status, pic.headers.get('content-type')], [200, 'image/jpeg']);
     assert.equal((await real(`${base}/api/card-image/${'0'.repeat(24)}`)).status, 404);
-    assert.equal((await api('GET', `/api/link-card?url=${encodeURIComponent('https://example.com/x')}`, { token: u.token })).status, 400);
+    // Any other site's page too — but only public addresses: no private networks, IP addresses or odd ports.
+    const other = (await api('GET', `/api/link-card?url=${encodeURIComponent('https://blog.example.org/psalm-23')}`, { token: u.token })).data;
+    assert.deepEqual([other.title, other.text, other.site], ['Psalm 23 & me', 'A placeholder post.', 'blog.example.org']);
+    for (const bad of ['https://router.private.test/x', 'http://127.0.0.1/x', 'http://[::1]/x', 'https://blog.example.org:8080/x', 'ftp://blog.example.org/x', 'https://localhost/x']) {
+      assert.equal((await api('GET', `/api/link-card?url=${encodeURIComponent(bad)}`, { token: u.token })).status, 400, bad);
+    }
   } finally { globalThis.fetch = real; }
 });
 

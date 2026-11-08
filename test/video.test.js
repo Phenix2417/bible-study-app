@@ -105,7 +105,8 @@ test('posts and other pages: Facebook posts, 小红书 notes, and cards for ever
     'https://www.bilibili.com/opus/876543210', 'https://x.com/someone', 'https://www.instagram.com/someone/', 'https://www.douyin.com/note/7300000000000000003'])
     assert.equal(videoOf(u).kind, 'card', u);
   assert.equal(videoOf('https://youtube.com/'), null);
-  assert.equal(videoOf('https://example.com/page'), null);
+  assert.deepEqual(videoOf('https://example.com/page#top'), { kind: 'card', id: 'link:https://example.com/page', url: 'https://example.com/page' }); // any other site: a card
+  assert.equal(videoOf('example.com/page'), null); // (only a link written out with its http(s)://)
   const share = '35 小红书分享【读经笔记】 😆 xhslink.com/a/AbCdEf123，复制本条信息';
   assert.deepEqual([...share.matchAll(LINK_RE)].map((m) => videoOf(m[0])?.kind), ['short']);
 });

@@ -184,14 +184,21 @@ export function embedUrl(v) {
   return null;
 }
 
-// Every other page on these platforms (profiles, channels, 动态, photo posts, notes…) shows as a link card.
+// Every other page on these platforms (profiles, channels, 动态, photo posts, notes…) shows as a link card, and so does any
+// other site's page.
 export function videoOf(raw) {
   const found = match(raw);
   if (found) return found;
   let text = String(raw || '').trim().replace(/[.,;:!?。，；：！？)\]]+$/, '');
   if (!/^https?:\/\//i.test(text)) text = `https://${text}`;
   let u; try { u = new URL(text); } catch { return null; }
-  if (!siteOf(u.hostname) || u.pathname.length < 2) return null; // a site's home page isn't worth a card
+  // Any other site's page (a link written out with its http(s)://) is a card too, its home page included.
+  if (!siteOf(u.hostname)) {
+    if (!/^https?:\/\//i.test(String(raw || '').trim()) || !/\.[a-z]{2,}$/i.test(u.hostname)) return null;
+    u.hash = '';
+    return { kind: 'card', id: `link:${u.href}`, url: u.href };
+  }
+  if (u.pathname.length < 2) return null; // a platform's home page isn't worth a card
   // Shopping links: drop tracking extras (spm, utm_, ref…) so the same product is one card; keep what names the item.
   const KEEP = /^(id|item_?id|goods_id|skuId|sku|pid|product_?id|v|p|q|k|title|fbid|story_fbid|xsec_token|tk)$/i;
   for (const k of [...u.searchParams.keys()]) if (/^(utm_|spm|ref|_r|scm|share|from|src|tracking|trk|ali_trackid|pvid|psc|th|smid|sr|qid|crid|sprefix|dib|keywords|linkCode|tag)/i.test(k) && !KEEP.test(k)) u.searchParams.delete(k);
