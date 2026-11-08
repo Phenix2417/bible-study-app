@@ -3216,6 +3216,7 @@ function commentAt(pages, i, k) {
 }
 function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
   const v = cm.focusVerse;
+  const quote = cm.quote?.id === meta.id && cm.quote.text ? cm.quote : null; // (from a quote in a note: the words quoted)
   const entries = data.entries;
   const target = (v && [...entries].reverse().find((e) => e.verse <= v)) || null;
   let at = target?.at[0] || data.introductionAt?.[0] || entries[0]?.at[0];
@@ -3287,7 +3288,9 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
       const head = document.querySelector('.c-head');
       if (head) cm.scroller.style.paddingTop = `${head.offsetHeight + 10}px`;
       const leaves = leavesIn(first), el = at[1] != null && leaves[at[1]];
-      if (back) cm.scroller.scrollTop = posIn(first) + back.offset;
+      const quoted = quote && markQuoted(first, quote, +first.dataset.v);
+      if (quoted) cm.scroller.scrollTop += quoted[0].el.getBoundingClientRect().top - cm.scroller.getBoundingClientRect().top - (document.querySelector('.c-head')?.offsetHeight || 0) - 60;
+      else if (back) cm.scroller.scrollTop = posIn(first) + back.offset;
       else if (el) {
         cm.scroller.scrollTop += el.getBoundingClientRect().top - cm.scroller.getBoundingClientRect().top - (document.querySelector('.c-head')?.offsetHeight || 0) - 8;
         // (The whole comment it went to lights up for a moment: its paragraphs on this page.)
@@ -3327,26 +3330,31 @@ function commentarySection(meta, label, text, verseText, from, to) {
 // Mark the quoted words in their passage and scroll to them. False if the quote can't be found.
 function showQuoted(sections, quote) {
   const sec = sections.find((el) => +el.dataset.from === quote.from);
-  const textEl = sec?.querySelector('.commentary-text');
-  if (!textEl) return false;
-  wrapCommentaryWords(textEl);
-  const v = sections.indexOf(sec) + 1;
-  const ws = reader.words.filter((x) => x.v === v);
-  let str = '';
-  const spans = ws.map((x, i) => { if (i && x.el.previousSibling?.classList?.contains('g')) str += ' '; const a = str.length; str += x.el.textContent; return [a, str.length]; });
-  const needle = quote.text.replace(/…$/, '').replace(/\s+/g, ' ').trim();
-  const at = needle ? str.indexOf(needle) : -1;
-  if (at < 0) return false;
-  const hit = ws.filter((_, i) => spans[i][1] > at && spans[i][0] < at + needle.length);
-  const first = hit[0].w, last = hit[hit.length - 1].w;
-  hit.forEach((x) => x.el.classList.add('quoted'));
-  reader.gaps.forEach((g) => { if (g.v === v && g.w >= first && g.w < last) g.el.classList.add('quoted'); });
+  const hit = sec && markQuoted(sec, quote, sections.indexOf(sec) + 1);
+  if (!hit) return false;
   requestAnimationFrame(() => {
     const pad = parseFloat(cm.scroller.style.paddingTop) || 60;
     cm.scroller.scrollTop += hit[0].el.getBoundingClientRect().top - cm.scroller.getBoundingClientRect().top - pad - 60;
     cm.homeTop = cm.scroller.scrollTop;
   });
   return true;
+}
+// Mark the quoted words in a commentary section (its words numbered v), lit up for a moment: their words, or null.
+function markQuoted(sec, quote, v) {
+  const textEl = sec.querySelector('.commentary-text');
+  if (!textEl) return null;
+  wrapCommentaryWords(textEl);
+  const ws = reader.words.filter((x) => x.v === v);
+  let str = '';
+  const spans = ws.map((x, i) => { if (i && x.el.previousSibling?.classList?.contains('g')) str += ' '; const a = str.length; str += x.el.textContent; return [a, str.length]; });
+  const needle = quote.text.replace(/…$/, '').replace(/\s+/g, ' ').trim();
+  const at = needle ? str.indexOf(needle) : -1;
+  if (at < 0) return null;
+  const hit = ws.filter((_, i) => spans[i][1] > at && spans[i][0] < at + needle.length);
+  const first = hit[0].w, last = hit[hit.length - 1].w;
+  hit.forEach((x) => { x.el.classList.add('quoted'); flashEl(x.el); });
+  reader.gaps.forEach((g) => { if (g.v === v && g.w >= first && g.w < last) { g.el.classList.add('quoted'); flashEl(g.el); } });
+  return hit;
 }
 
 // Coming back from a verse link: same scroll position, same selected words, dictionary reopened.
