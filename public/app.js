@@ -2948,9 +2948,30 @@ function enableHoldToDrag(row, onDrop) {
   row.addEventListener('touchmove', (e) => { if (drag) e.preventDefault(); }, { passive: false });
 }
 
+// A reference tapped in a commentary: the same commentary on that passage, remembering where it was tapped.
+function openCommentaryRef(book, chapter, verse) {
+  (cm.refStack ||= []).push({ pos: { ...state.pos }, current: cm.current, returnVerse: cm.returnVerse, origin: cm.origin,
+    scrollTop: cm.scroller.scrollTop, homeTop: cm.homeTop, bookAt: cm.bookAt?.() });
+  if (cm.refStack.length > 20) cm.refStack.shift();
+  clearSelection();
+  state.pos = { book, chapter }; store.set('pos', state.pos);
+  Object.assign(cm, { focusVerse: verse, returnVerse: verse, origin: null, quote: null, restore: null });
+  render();
+}
+// ‹ Back to …: the commentary where the reference was tapped, at the same place.
+function commentaryRefBack() {
+  const from = cm.refStack?.pop();
+  if (!from) return;
+  clearSelection();
+  state.pos = from.pos; store.set('pos', state.pos);
+  Object.assign(cm, { focusVerse: null, quote: null, returnVerse: from.returnVerse, origin: from.origin, current: from.current,
+    restore: { current: from.current, scrollTop: from.scrollTop, homeTop: from.homeTop, bookAt: from.bookAt } });
+  render();
+}
 // Back from the commentary to the Bible where it was being read: the same chapter at the same place, its words still
 // selected if it was opened from a selection. (Somewhere else by then — after a reference — that chapter, at the verse.)
 function backFromCommentary() {
+  cm.refStack = []; // (the references followed in it end here)
   const p = cm.biblePlace;
   const o = cm.origin?.book === state.pos.book && cm.origin.chapter === state.pos.chapter ? cm.origin : null;
   if (!p || p.book !== state.pos.book || p.chapter !== state.pos.chapter) { goTo(state.pos, cm.returnVerse, o && { start: o.start, end: o.end }); return; }
@@ -2961,7 +2982,7 @@ function backFromCommentary() {
 }
 function openCommentaryPage(verse, selection) {
   // Where the Bible was being read, to go back to exactly (from the Bible; not when the app reopens here).
-  if (state.tab === 'read') cm.biblePlace = { book: state.pos.book, chapter: state.pos.chapter, scrollTop: reader.scroller?.scrollTop || 0 };
+  if (state.tab === 'read') { cm.biblePlace = { book: state.pos.book, chapter: state.pos.chapter, scrollTop: reader.scroller?.scrollTop || 0 }; cm.refStack = []; }
   // The Bible words selected when the page was opened: highlights and notes made on commentary text go there.
   cm.origin = selection ? { book: state.pos.book, chapter: state.pos.chapter, start: { ...selection.start }, end: { ...selection.end } } : null;
   cm.focusVerse = verse || null;
@@ -2989,12 +3010,12 @@ function renderCommentaryPage() {
   Object.assign(reader, { mode: 'commentary', body: cm.listEl, scroller: cm.scroller, words: [], gaps: [], verseEls: [], handles: null, toolbar: null });
   cm.listEl.addEventListener('pointerdown', (e) => { const t = e.target.closest('.commentary-text'); if (t) wrapCommentaryWords(t); }, { capture: true });
   attachReaderGestures(cm.listEl);
-  // A reference in the text: that passage in the Bible (its ‹ Back to commentary returns here).
+  // A reference in the text: the same commentary on that passage (its ‹ Back to … returns here).
   cm.listEl.addEventListener('click', (e) => {
     const r = e.target.closest('.c-ref');
     if (!r || state.selection) return;
     e.preventDefault();
-    openReference(r.dataset.book, +r.dataset.ch, +r.dataset.v1 || null, +r.dataset.v2 || null);
+    openCommentaryRef(r.dataset.book, +r.dataset.ch, +r.dataset.v1 || null);
   });
   // Same bars as the Read page: a slim title bar on top and the tabs below, both sliding away while reading.
   // Back to the Bible text, with the words selected when the commentary was opened still selected.
@@ -3031,10 +3052,13 @@ function renderCommentaryPage() {
     if (cm.manageOpen || cm.listEl.contains(e.target) || e.target.closest('button, a, input, .manage-panel')) return; // taps on the text are handled with the selection
     toggleBars();
   });
+  // (After a reference: back to where it was tapped.)
+  const from = cm.refStack?.[cm.refStack.length - 1];
+  const backPill = from ? h('button', { class: 'back-pill', type: 'button', onclick: commentaryRefBack }, `‹ Back to ${bookName(from.pos.book)} ${from.pos.chapter}`) : null;
   mount(h('main', { class: 'screen commentary-page' },
     head,
     cm.scroller,
-    toTop));
+    toTop, backPill));
   loadCommentaryPage();
 }
 const BOOKS_FALLBACK = () => [{ id: state.pos.book, name: bookName(state.pos.book), chapters: 999 }];
@@ -3221,16 +3245,20 @@ function showCommentaryBook(meta, data, { b, book }, stale = () => false) {
     list.replaceChildren(first);
     list.style.overflowAnchor = 'none';
     if (cm.slideFrom) slideIn(list, cm.slideFrom);
+    const posIn = (el) => el.getBoundingClientRect().top - cm.scroller.getBoundingClientRect().top + cm.scroller.scrollTop; // (its place in the scroll)
     // (Where the page is being read: the book's page at the top of the screen, and how far into it.)
     cm.bookAt = () => {
       if (!list.isConnected) return null;
       const top = cm.scroller.getBoundingClientRect().top + (document.querySelector('.c-head')?.offsetHeight || 0);
       const sec = [...list.children].find((x) => x.getBoundingClientRect().bottom > top) || first;
-      return { i: +sec.dataset.i, offset: top - sec.getBoundingClientRect().top };
+      return { i: +sec.dataset.i, offset: cm.scroller.scrollTop - posIn(sec) }; // (how far down that page it's scrolled)
     };
     requestAnimationFrame(() => {
+      // (The room under the title bar first — otherwise added a moment later, moving the text down after it's placed.)
+      const head = document.querySelector('.c-head');
+      if (head) cm.scroller.style.paddingTop = `${head.offsetHeight + 10}px`;
       const el = at[1] != null && leavesIn(first)[at[1]];
-      if (back) cm.scroller.scrollTop += first.getBoundingClientRect().top - cm.scroller.getBoundingClientRect().top - (document.querySelector('.c-head')?.offsetHeight || 0) + back.offset;
+      if (back) cm.scroller.scrollTop = posIn(first) + back.offset;
       else if (el) {
         cm.scroller.scrollTop += el.getBoundingClientRect().top - cm.scroller.getBoundingClientRect().top - (document.querySelector('.c-head')?.offsetHeight || 0) - 8;
         el.classList.add('flash');
