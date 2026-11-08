@@ -13,6 +13,7 @@ import { createLibraryStore } from './library.js';
 import { createChatFileStore } from './chatfiles.js';
 import { createBlobStore } from './blobs.js';
 import { createVersionService } from './versions.js';
+import { createStrongsAudio } from './strongsaudio.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // On Railway, a volume attached to the service is mounted at RAILWAY_VOLUME_MOUNT_PATH; keep the database there.
@@ -51,7 +52,8 @@ const server = createServer(db, { publicDir: path.join(root, 'public'), trustPro
   library: createLibraryStore({ dir: libraryDir, blobs }), freeDict,
   versions: createVersionService({ cacheDir: path.join(dataDir, 'bible-cache') }),
   wiki: createWikiService({ cacheDir: path.join(dataDir, 'wiki-cache') }), encyclopedias: createEncyclopedias(),
-  chatFiles: createChatFileStore({ dir: chatDir, blobs }), uploadsDir: path.join(dataDir, 'uploads') }).listen(port, host, () => {
+  chatFiles: createChatFileStore({ dir: chatDir, blobs }), uploadsDir: path.join(dataDir, 'uploads'),
+  strongsAudio: createStrongsAudio({ cacheDir: path.join(dataDir, 'strongs-audio-cache') }) }).listen(port, host, () => {
   console.log(`Bible Study running at http://localhost:${port}`);
 });
 

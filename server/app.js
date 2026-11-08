@@ -85,7 +85,7 @@ export function seedTestUsers(db, users) {
   return created;
 }
 
-export function createApp(db, { publicDir, trustProxy = false, commentary = null, pronounce = null, phonetics = null, translate = null, bibleDict = null, library = null, freeDict = null, versions = null, wiki = null, encyclopedias = null, chatFiles = null, uploadsDir = path.join(os.tmpdir(), 'bible-study-uploads') } = {}) {
+export function createApp(db, { publicDir, trustProxy = false, commentary = null, pronounce = null, phonetics = null, translate = null, bibleDict = null, library = null, freeDict = null, versions = null, wiki = null, encyclopedias = null, chatFiles = null, strongsAudio = null, uploadsDir = path.join(os.tmpdir(), 'bible-study-uploads') } = {}) {
   const q = (sql) => db.prepare(sql);
   const stmt = {
     userByName: q('SELECT * FROM users WHERE username = ?'),
@@ -710,6 +710,16 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     }, true],
 
     ['GET', /^\/api\/books$/, () => ({ books: BOOKS })],
+    // A recording of a Strong's word, if Wikimedia has one: { url, page (its Commons page), modern (Modern Greek) } or { url: null }.
+    ['GET', /^\/api\/strongs\/([GH]\d{1,4})\/audio$/, async ({ params: [id] }) => {
+      const entry = strongsData()[id];
+      if (!entry) throw new HttpError(404, 'No such Strong’s number');
+      if (!strongsAudio) return { url: null };
+      try {
+        const { url, page, modern } = await strongsAudio(id, entry[0]);
+        return { status: 200, body: { url, page, modern: !!modern }, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': url ? 'public, max-age=604800' : 'public, max-age=86400' } };
+      } catch { throw new HttpError(503, 'Recordings can’t be looked up just now'); }
+    }],
     // The Greek (?in=G) or Hebrew (?in=H) words the KJV renders with an English word: ?word=corner&in=G
     ['GET', /^\/api\/strongs\/search$/, ({ query }) => {
       const which = /^[GH]$/.test(query.get('in') || '') ? query.get('in') : null;

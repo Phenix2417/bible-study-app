@@ -2581,7 +2581,7 @@ function toggleDictionary(bar, btn, { tokens = null, place = positionToolbar } =
     place();
   };
   const dictBox = h('div', { class: 'dict' }, trans, body,
-    h('p', { class: 'dict-credit' }, multi ? 'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA) · Theology & doctrine: this app' : 'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA) · Theology & doctrine: this app'));
+    h('p', { class: 'dict-credit' }, multi ? 'Translation: Youdao · Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA) · Recordings: Wikimedia Commons · Theology & doctrine: this app' : 'Chinese: ECDICT, Wiktionary (CC BY-SA) · English: ECDICT, Free Dictionary (Wiktionary), WordNet · Phonetics & audio: Youdao, Free Dictionary API · 主题查经 / Topical Bible (Nave’s, Torrey’s): 信望爱 · Easton (1897), ISBE (1915): public domain, via CrossWire · 维基百科 / Wikipedia (CC BY-SA) · Greek & Hebrew: Strong’s (1890, 1894), Open Scriptures (CC BY-SA) · Recordings: Wikimedia Commons · Theology & doctrine: this app'));
   // An ↑ button appears once the panel is scrolled down, and takes it back to the top.
   const toTop = h('button', { class: 'to-top', type: 'button', hidden: true, 'aria-label': 'Back to top', title: 'Back to top',
     onclick: () => dictBox.scrollTo({ top: 0, behavior: 'smooth' }) }, svg(ICONS.arrowUp));
@@ -3708,10 +3708,28 @@ function originalWordsFor(word) {
 function sayItRow(w, cls = 'strongs-say') {
   if (!w.say) return null;
   const greek = w.id?.[0] !== 'H';
-  const btn = h('button', { class: 'pron', type: 'button', 'aria-label': `Hear ${w.say}`, title: 'Hear it', onclick: (e) => { e.stopPropagation(); sayAloud(w.say, btn); } },
+  const btn = h('button', { class: 'pron', type: 'button', 'aria-label': `Hear ${w.say}`, title: 'Hear it', onclick: (e) => { e.stopPropagation(); hearWord(w, btn); } },
     h('span', { class: 'accent' }, greek ? 'GRK' : 'HEB'), h('span', { class: 'ipa' }, document.createTextNode(`/${w.say}/`)),
     window.speechSynthesis ? svg(ICONS.speaker) : null);
   return h('div', { class: `dict-prons ${cls}` }, btn);
+}
+// A tap on it: a recording of the word, where Wikimedia has one (looked up the first time, then remembered); else the
+// phone's voice reading how to say it. (A recording marks the button with a small 录音 / rec.)
+const recordings = new Map(); // id -> Promise<{ url, modern } | null>
+function hearWord(w, btn) {
+  if (!w.id) { sayAloud(w.say, btn); return; }
+  if (!recordings.has(w.id)) {
+    recordings.set(w.id, Promise.race([api('GET', `/api/strongs/${w.id}/audio`), new Promise((r) => setTimeout(() => r(null), 4000))])
+      .then((r) => (r?.url ? r : null)).catch(() => { recordings.delete(w.id); return null; }));
+  }
+  btn.classList.add('playing');
+  recordings.get(w.id).then((rec) => {
+    if (!rec) { btn.classList.remove('playing'); sayAloud(w.say, btn); return; }
+    if (!btn.querySelector('.rec-src')) btn.append(h('span', { class: 'ph-src rec-src', title: rec.modern ? 'Recording (Modern Greek), Wikimedia Commons' : 'Recording, Wikimedia Commons' }, 'rec'));
+    const a = new Audio(rec.url);
+    a.onended = () => btn.classList.remove('playing');
+    a.play().catch(() => { btn.classList.remove('playing'); sayAloud(w.say, btn); }); // (it won't play: the phone's voice)
+  });
 }
 function sayAloud(text, btn = null) {
   try {
