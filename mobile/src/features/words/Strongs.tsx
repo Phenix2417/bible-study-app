@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text } from 'react-native';
 
+import { toast } from '../../components/overlay';
 import { t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
@@ -16,7 +17,6 @@ export function StrongsView({ id }: { id: string }) {
   const lang = useLang();
   const ctx = useMemo<WordCtx>(() => ({ server: app.server, api: app.api }), [app.server, app.api]);
   const [w, setW] = useState<StrongsWord | null | undefined | 'error'>(undefined);
-  const [notice, setNotice] = useState('');
   useEffect(() => {
     let live = true;
     strongsEntries(ctx, [id])
@@ -33,7 +33,7 @@ export function StrongsView({ id }: { id: string }) {
       router.navigate('/');
     },
     lookUp: () => {},
-    notify: setNotice,
+    notify: (msg) => toast(msg),
   };
   const greek = id[0] === 'G';
   return (
@@ -51,7 +51,6 @@ export function StrongsView({ id }: { id: string }) {
             <Text style={{ color: c.muted, fontSize: 11 }}>Strong's Greek and Hebrew dictionaries (1890, 1894) · Open Scriptures, CC BY-SA</Text>
           </>
         ) : null}
-        {notice ? <Text style={{ color: c.muted }}>{notice}</Text> : null}
       </ScrollView>
     </Panel.Provider>
   );

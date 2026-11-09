@@ -588,6 +588,10 @@ const ZH: Record<string, string> = {
   "e.g. 周三查经小组": "例如：周三查经小组",
   "Something went wrong.": "出了点问题。",
   "Upload failed": "上传失败",
+  // (Word tools and Commentary in the phone app: features/words, features/commentary.)
+  "Move up": "上移",
+  "Move down": "下移",
+  "Couldn't play the recording. Check your connection.": "无法播放录音，请检查网络连接。",
 };
 const ZH_TEMPLATES: [string, string][] = [
   ['Edited today, {0}', '今天 {0} 编辑'], ['Today, {0}', '今天 {0}'], ['Edited {0}', '{0} 编辑'],

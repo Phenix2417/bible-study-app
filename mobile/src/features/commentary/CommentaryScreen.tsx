@@ -1,14 +1,19 @@
 // The commentary page (web app: renderCommentaryPage / loadCommentaryPage and around, public/app.js). Opened from the
 // reader's selection toolbar at the selected verses (route /commentary?book=&chapter=&verse=&sv=&sw=&ev=&ew=), or from a
 // quote in a note (…&qname=&qfrom=&qtext=: the quoted words light up). Each comment shows the verses it explains, with a
-// label that opens them in the Bible; references in the text are links to the same commentary there (‹ Back to … returns);
-// swiping sideways changes commentary; words can be selected, and highlights and notes made on them go on the Bible text.
+// label that opens them in the Bible; references in the text (English and Chinese forms, bare 3:4 in the book read) are
+// links to the same commentary there (‹ Back to … returns); Strong's numbers (G3704, H430) show as the Greek or Hebrew word
+// and open its entry. Swiping sideways changes commentary (the next one slides in, as a new chapter does); the bars slide
+// away while reading on down and come back on scrolling up or a tap. Holding a word selects it (a tap then extends the
+// selection); highlights and notes made on the selection go on the Bible text, as the web app's (they aren't drawn on the
+// commentary text there either). A double tap on a word of an English commentary looks it up in the dictionary.
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Linking,
   PanResponder,
   Platform,
@@ -20,9 +25,11 @@ import {
   type LayoutChangeEvent,
   type ScrollViewInstance,
   type TextStyle,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { toast } from '../../components/overlay';
 import { Button, Swatch } from '../../components/ui';
 import { BOOKS, COLORS, bookName, cmpPlace, inRange, type Color, type Place, type Verse } from '../../lib/bible';
 import { t, useLang } from '../../lib/i18n';
@@ -77,14 +84,14 @@ export default function CommentaryScreen() {
   const [data, setData] = useState<ChapterData | null>(null);
   const [verses, setVerses] = useState<Verse[]>([]);
   const [status, setStatus] = useState<Status>(null);
-  const [notice, setNotice] = useState('');
   const [sel, setSel] = useState<Selection | null>(null);
   const [flash, setFlash] = useState<Flash>(null);
   const [strongs, setStrongs] = useState<Map<string, StrongsWord>>(new Map());
   const [strongsBox, setStrongsBox] = useState<{ id: string; w: StrongsWord } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [awayFromHome, setAwayFromHome] = useState(0);
-  const [toast, setToast] = useState('');
+  const [bars, setBars] = useState(true);
+  const [headH, setHeadH] = useState(0);
 
   const scroll = useRef<ScrollViewInstance>(null);
   const scrollY = useRef(0);
@@ -93,13 +100,28 @@ export default function CommentaryScreen() {
   const paraY = useRef<Record<string, number>>({});
   const pending = useRef<{ v: number; para: number } | { y: number } | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const touched = useRef(false); // (scrolled by the reader: on the web, by a click, the wheel or a key)
+  const lastY = useRef(0);
+  const headRef = useRef(0);
+  headRef.current = headH;
 
-  const showToast = useCallback((s: string) => {
-    setToast(s);
-    clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(''), 2600);
+  // The bars slide up out of sight, and back.
+  const barsY = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(barsY, { toValue: bars ? 0 : -(headH + 4), duration: 180, useNativeDriver: Platform.OS !== 'web' }).start();
+  }, [bars, headH, barsY]);
+  useEffect(() => {
+    if (manage) setBars(true);
+  }, [manage]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const on = () => (touched.current = true);
+    for (const ev of ['wheel', 'pointerdown', 'keydown']) document.addEventListener(ev, on, { passive: true });
+    return () => {
+      for (const ev of ['wheel', 'pointerdown', 'keydown']) document.removeEventListener(ev, on);
+    };
   }, []);
+  const showToast = useCallback((s: string) => toast(s), []);
 
   // The commentary shown: one opened from a quote; else the one last read, if it's in the list; else the list's first.
   const list = cms.list;
@@ -122,6 +144,8 @@ export default function CommentaryScreen() {
     : null;
   const chipIds = current && !ids.includes(current) ? [...ids, current] : ids;
   const meta: CommentaryMeta | undefined = list?.find((x) => x.id === current);
+  // (The dictionary is English–Chinese: for an English commentary's words.)
+  const canLookUp = hasDictionary && !/^zh/.test(meta?.lang || '');
   const waitingForQuote = !!quote && !pinned && !!list?.some((x) => x.name === quote.name);
 
   const choose = useCallback(
@@ -138,7 +162,6 @@ export default function CommentaryScreen() {
     let live = true;
     setData(null);
     setSel(null);
-    setNotice('');
     setStrongsBox(null);
     sectionY.current = [];
     paraY.current = {};
@@ -231,7 +254,7 @@ export default function CommentaryScreen() {
         lightUp({ v: i + 1, a: 0, b: -1 });
         return;
       }
-      setNotice(t(`No comment on verse ${focus} in ${meta.name}. Showing the whole chapter.`));
+      showToast(t(`No comment on verse ${focus} in ${meta.name}. Showing the whole chapter.`));
     }
     pending.current = null;
     homeY.current = 0;
@@ -256,11 +279,12 @@ export default function CommentaryScreen() {
     else {
       const top = sectionY.current[p.v - 1];
       if (top == null) return;
-      if (p.para < 0) y = top - 8;
+      // (Below the bars.)
+      if (p.para < 0) y = top - 8 - headRef.current;
       else {
         const py = paraY.current[`${p.v}:${p.para}`];
         if (py == null) return;
-        y = top + py - 60;
+        y = top + py - 60 - headRef.current;
       }
     }
     pending.current = null;
@@ -320,6 +344,7 @@ export default function CommentaryScreen() {
     if (ch < 1) { if (b === 0) return; b -= 1; ch = BOOKS[b].chapters; }
     else if (ch > BOOKS[b].chapters) { if (b === BOOKS.length - 1) return; b += 1; ch = 1; }
     arrived.current = '';
+    slideFrom.current = d;
     setFocus(null);
     setBackStack([]);
     setPlace({ book: BOOKS[b].id, chapter: ch });
@@ -330,20 +355,57 @@ export default function CommentaryScreen() {
     const next = chipIds[i + dir];
     if (!next) {
       showToast(t(dir > 0 ? 'That was the last commentary in your list.' : 'That was the first commentary in your list.'));
-      return;
+      return false;
     }
     arrived.current = '';
+    slideFrom.current = dir;
     choose(next);
+    return true;
   };
-  const live = useRef({ switchCommentary, blocked: false });
-  live.current = { switchCommentary, blocked: manage || !!sel };
-  // Swiping sideways over the text changes commentary (a mostly vertical move is left to scrolling).
+
+  // The new commentary or chapter slides in from the side it was turned towards (once it's there to show).
+  const { width: screenW } = useWindowDimensions();
+  const slideX = useRef(new Animated.Value(0)).current;
+  const fade = useRef(new Animated.Value(1)).current;
+  const slideFrom = useRef(0);
+  const native = Platform.OS !== 'web';
+  const settle = () =>
+    Animated.parallel([
+      Animated.timing(slideX, { toValue: 0, duration: 180, useNativeDriver: native }),
+      Animated.timing(fade, { toValue: 1, duration: 180, useNativeDriver: native }),
+    ]).start();
+  useEffect(() => {
+    if (!slideFrom.current || status?.kind === 'loading' || (!data && !status)) return;
+    slideX.setValue(slideFrom.current * Math.min(120, screenW * 0.3));
+    fade.setValue(0.3);
+    slideFrom.current = 0;
+    Animated.parallel([
+      Animated.timing(slideX, { toValue: 0, duration: 220, useNativeDriver: native }),
+      Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: native }),
+    ]).start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, status?.kind]);
+
+  const live = useRef({ switchCommentary, blocked: false, hideBars: () => {} });
+  live.current = { switchCommentary, blocked: manage || !!sel, hideBars: () => setBars(false) };
+  // Swiping sideways over the text changes commentary: the text follows the finger, and past a point the next one comes
+  // in (a mostly vertical move is left to scrolling). The responder system works the same on iOS, Android and the web.
   const swipe = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponderCapture: (_e, g) => !live.current.blocked && Math.abs(g.dx) > 28 && Math.abs(g.dx) > Math.abs(g.dy) * 2.5,
-      onPanResponderRelease: (_e, g) => {
-        if (Math.abs(g.dx) > 60) live.current.switchCommentary(g.dx < 0 ? 1 : -1);
+      onMoveShouldSetPanResponderCapture: (_e, g) => !live.current.blocked && Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_e, g) => {
+        slideX.setValue(g.dx * 0.5);
+        fade.setValue(1 - Math.min(Math.abs(g.dx) / 500, 0.4));
       },
+      onPanResponderRelease: (_e, g) => {
+        if (Math.abs(g.dx) > 75) {
+          live.current.hideBars();
+          if (live.current.switchCommentary(g.dx < 0 ? 1 : -1)) return; // (it slides in once loaded)
+        }
+        settle();
+      },
+      onPanResponderTerminate: () => settle(),
     }),
   ).current;
   useEffect(() => {
@@ -361,26 +423,47 @@ export default function CommentaryScreen() {
   }, []);
 
   /* ----- Selecting words ----- */
+  // A Strong's number (G3704, H430: shown as the Greek or Hebrew word once known): its entry (/strongs?id=).
   const strongsTap = (id: string, v: number) => {
     const w = strongs.get(id) || null;
     const s = sections[v - 1];
-    if (w && openCommentaryDictionary({ word: w.lemma, strongs: id, lang: meta?.lang || 'en', context: { commentary: meta?.id || '', book: place.book, chapter: place.chapter, verse: s?.from || 0 } })) return;
-    setStrongsBox({ id, w });
+    if (openCommentaryDictionary({ word: w?.lemma || id, strongs: id, lang: meta?.lang || 'en', context: { commentary: meta?.id || '', book: place.book, chapter: place.chapter, verse: s?.from || 0 } })) return;
+    if (w) setStrongsBox({ id, w });
   };
-  const handlers = useRef({ tap: (_v: number, _p: Piece) => {}, press: (_v: number, _w: number) => {} });
+  // As the Bible reader (and the web app's commentary page): a tap shows or hides the bars, a second tap on the same word
+  // looks it up in the dictionary, holding a word selects it; with words selected, a tap extends the selection to there
+  // (or, on the one selected word, clears it). A reference or a Strong's number does its own thing at once.
+  const lastTap = useRef<{ v: number; w: number; time: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  useEffect(() => () => clearTimeout(lastTap.current?.timer), []);
+  const handlers = useRef({ tap: (_v: number, _p: Piece | null) => {}, press: (_v: number, _w: number) => {} });
   handlers.current = {
     tap: (v, p) => {
-      const at = { verse: v, word: p.w };
       if (sel) {
+        if (!p) return setSel(null);
+        const at = { verse: v, word: p.w };
         if (!cmpPlace(sel.start, sel.end) && !cmpPlace(sel.start, at)) setSel(null);
         else setSel(extend(sel.anchor, at));
         tick();
         return;
       }
-      if (p.kind === 'w' && p.ref != null) return openRef(sections[v - 1].wrapped.refs[p.ref]);
-      if (p.kind === 'w' && p.strongs && strongs.get(p.strongs)) return strongsTap(p.strongs, v);
-      setSel({ anchor: at, start: at, end: at });
-      tick();
+      if (p?.kind === 'w' && p.ref != null) return openRef(sections[v - 1].wrapped.refs[p.ref]);
+      if (p?.kind === 'w' && p.strongs) return strongsTap(p.strongs, v);
+      const now = Date.now();
+      const last = lastTap.current;
+      if (p && last && last.v === v && last.w === p.w && now - last.time < 320) {
+        clearTimeout(last.timer);
+        lastTap.current = null;
+        setBars(false);
+        lookUpWord(v, p.w);
+        return;
+      }
+      if (last) clearTimeout(last.timer);
+      if (!p || !canLookUp) {
+        lastTap.current = null;
+        setBars((b) => !b);
+        return;
+      }
+      lastTap.current = { v, w: p.w, time: now, timer: setTimeout(() => ((lastTap.current = null), setBars((b) => !b)), 280) };
     },
     press: (v, w) => {
       const at = { verse: v, word: w };
@@ -388,7 +471,7 @@ export default function CommentaryScreen() {
       tick();
     },
   };
-  const onTap = useCallback((v: number, p: Piece) => handlers.current.tap(v, p), []);
+  const onTap = useCallback((v: number, p: Piece | null) => handlers.current.tap(v, p), []);
   const onPress = useCallback((v: number, w: number) => handlers.current.press(v, w), []);
   const onLabel = useCallback((from: number) => backToBible(from), // eslint-disable-next-line react-hooks/exhaustive-deps
     [place, entry, focus]);
@@ -434,11 +517,16 @@ export default function CommentaryScreen() {
     showToast(t('Copied'));
   };
   const singleWord = sel && !cmpPlace(sel.start, sel.end) ? sections[sel.start.verse - 1]?.wrapped.words[sel.start.word] : null;
+  // HOOK: the word-tools dictionary panel (see ./dictionaryHook). The button only shows once one is registered.
+  const lookUpWord = (v: number, w: number) => {
+    const s = sections[v - 1];
+    const word = s?.wrapped.words[w];
+    if (!word) return;
+    openCommentaryDictionary({ word: word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''), lang: meta?.lang || 'en', context: { commentary: meta?.id || '', book: place.book, chapter: place.chapter, verse: s?.from || 0 } });
+  };
   const dictionary = () => {
     if (!sel || !singleWord) return;
-    const s = sections[sel.start.verse - 1];
-    // HOOK: the word-tools dictionary panel (see ./dictionaryHook). The button only shows once one is registered.
-    openCommentaryDictionary({ word: singleWord.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''), lang: meta?.lang || 'en', context: { commentary: meta?.id || '', book: place.book, chapter: place.chapter, verse: s?.from || 0 } });
+    lookUpWord(sel.start.verse, sel.start.word);
   };
 
   /* ----- Drawing ----- */
@@ -448,8 +536,9 @@ export default function CommentaryScreen() {
   const hereTitle = `${bookName(place.book, chinese)} ${place.chapter}`;
   const backFrom = backStack[backStack.length - 1];
 
-  return (
-    <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: c.background }}>
+  // The bars on top (title bar and the commentaries): over the text, sliding away while reading on down.
+  const header = (
+    <>
       <View style={[styles.bar, { borderBottomColor: c.border }]}>
         <Pressable accessibilityRole="button" accessibilityLabel={t(`Back to ${entryTitle}`)} onPress={() => backToBible()} hitSlop={8} style={styles.back}>
           <Text style={[styles.backText, { color: c.primary }]} numberOfLines={1}>‹ {entryTitle}</Text>
@@ -462,166 +551,191 @@ export default function CommentaryScreen() {
           <Text style={[styles.editText, { color: c.primary }]}>{manage ? t('Done') : tc('Edit list')}</Text>
         </Pressable>
       </View>
-
-      {manage && list ? (
-        <EditList
-          list={list}
-          ids={ids}
-          onChange={cms.saveIds}
-          onDone={() => setManage(false)}
-          rename={cms.rename}
-          remove={cms.remove}
-        />
-      ) : (
-        <>
-          {list ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.chips} accessibilityLabel={t('Commentary')}>
-              {chipIds.map((id) => {
-                const x = list.find((y) => y.id === id);
-                if (!x) return null;
-                const on = id === current;
-                const unavailable = x.missingBooks.includes(place.book);
-                return (
-                  <Pressable
-                    key={id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                    accessibilityHint={unavailable ? t(`${x.name} doesn't cover ${bookName(place.book, chinese)}`) : t(x.about)}
-                    onPress={() => { arrived.current = ''; choose(id); }}
-                    style={[styles.chip, { borderColor: on ? c.surface : c.border, backgroundColor: on ? c.surface : 'transparent' }, unavailable && { opacity: 0.5 }]}>
-                    <Text style={{ color: c.text, fontSize: 14, fontWeight: on ? '700' : '500' }}>{x.name}</Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          ) : null}
-
-          <View style={{ flex: 1 }} {...swipe.panHandlers}>
-            <ScrollView
-              key={`${current}/${place.book}/${place.chapter}`}
-              ref={scroll}
-              accessibilityLabel={t('Commentary text')}
-              contentContainerStyle={styles.page}
-              scrollEventThrottle={64}
-              onContentSizeChange={(_w, h) => {
-                const p = pending.current;
-                if (p && 'y' in p) tryScroll(h);
-              }}
-              onScroll={(e) => {
-                const y = e.nativeEvent.contentOffset.y;
-                scrollY.current = y;
-                const dir = y > homeY.current + 300 ? 1 : y < homeY.current - 300 ? -1 : 0;
-                if (dir !== awayFromHome) setAwayFromHome(dir);
-              }}>
-              {status ? (
-                <View style={{ gap: 12, alignItems: 'flex-start', paddingVertical: 8 }}>
-                  {status.kind === 'loading' ? <ActivityIndicator color={c.primary} /> : null}
-                  <Text style={{ color: status.kind === 'error' ? c.danger : c.muted, fontSize: 15 }}>{status.text}</Text>
-                  {status.kind === 'error' ? <Button label={t('Try again')} variant="outline" onPress={() => setAttempt((n) => n + 1)} /> : null}
-                </View>
-              ) : null}
-              {meta && data && !data.lib ? (
-                <View style={styles.meta}>
-                  <Text
-                    style={{ color: c.muted, fontSize: 12, flexShrink: 1, ...(meta.licenseUrl ? { textDecorationLine: 'underline' } : null) }}
-                    onPress={meta.licenseUrl ? () => Linking.openURL(meta.licenseUrl!).catch(() => {}) : undefined}>
-                    {meta.license}
-                  </Text>
-                  {chipIds.length > 1 ? <Text style={{ color: c.muted, fontSize: 12 }}>{t(`‹ swipe › · ${chipIds.indexOf(current || '') + 1} of ${chipIds.length}`)}</Text> : null}
-                </View>
-              ) : null}
-              {notice ? <Text style={{ color: c.muted, fontSize: 14 }}>{notice}</Text> : null}
-
-              {sections.map((s, i) => {
-                const v = i + 1;
-                const inSel = sel && v >= sel.start.verse && v <= sel.end.verse;
-                return (
-                  <SectionView
-                    key={s.key}
-                    s={s}
-                    v={v}
-                    lang={meta?.lang || 'en'}
-                    zh={zhText}
-                    selA={inSel ? (v === sel!.start.verse ? sel!.start.word : 0) : -1}
-                    selB={inSel ? (v === sel!.end.verse ? sel!.end.word : 1e9) : -1}
-                    flashA={flash?.v === v ? flash.a : -1}
-                    flashB={flash?.v === v ? (flash.b < 0 ? 1e9 : flash.b) : -1}
-                    flashAll={flash?.v === v && flash.b < 0}
-                    strongs={strongs}
-                    fontSize={fontSize}
-                    c={c}
-                    onTap={onTap}
-                    onPress={onPress}
-                    onLabel={onLabel}
-                    onSectionLayout={onSectionLayout}
-                    onParaLayout={onParaLayout}
-                  />
-                );
-              })}
-
-              {status?.kind === 'emptyList' ? <Button label={tc('Edit list')} onPress={() => setManage(true)} /> : null}
-              {(data && !status) || status?.kind === 'empty' ? (
-                <View style={styles.footerNav}>
-                  <Button label={`‹ ${t('Previous')}`} variant="outline" onPress={() => turnChapter(-1)} style={{ flex: 1 }} />
-                  <Button label={`${t('Next')} ›`} variant="outline" onPress={() => turnChapter(1)} style={{ flex: 1 }} />
-                </View>
-              ) : null}
-            </ScrollView>
-
-            {awayFromHome && !sel ? (
+      {list && !manage ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.chips} accessibilityLabel={t('Commentary')}>
+          {chipIds.map((id) => {
+            const x = list.find((y) => y.id === id);
+            if (!x) return null;
+            const on = id === current;
+            const unavailable = x.missingBooks.includes(place.book);
+            return (
               <Pressable
+                key={id}
                 accessibilityRole="button"
-                accessibilityLabel={t(awayFromHome > 0 ? 'Back up to where you started' : 'Back down to where you started')}
-                onPress={() => scroll.current?.scrollTo({ y: homeY.current, animated: true })}
-                style={[styles.toTop, { backgroundColor: c.card, borderColor: c.border }]}>
-                <Text style={{ color: c.primary, fontSize: 20 }}>{awayFromHome > 0 ? '↑' : '↓'}</Text>
+                accessibilityState={{ selected: on }}
+                accessibilityHint={unavailable ? t(`${x.name} doesn't cover ${bookName(place.book, chinese)}`) : t(x.about)}
+                onPress={() => {
+                  if (id === current) return;
+                  arrived.current = '';
+                  slideFrom.current = chipIds.indexOf(id) > chipIds.indexOf(current || '') ? 1 : -1;
+                  choose(id);
+                }}
+                style={[styles.chip, { borderColor: on ? c.surface : c.border, backgroundColor: on ? c.surface : 'transparent' }, unavailable && { opacity: 0.5 }]}>
+                <Text style={{ color: c.text, fontSize: 14, fontWeight: on ? '700' : '500' }}>{x.name}</Text>
               </Pressable>
-            ) : null}
-            {backFrom && !sel ? (
-              <Pressable accessibilityRole="button" onPress={refBack} style={[styles.backPill, { backgroundColor: c.primary }]}>
-                <Text style={{ color: c.onPrimary, fontWeight: '600' }}>{t(`‹ Back to ${bookName(backFrom.book, chinese)} ${backFrom.chapter}`)}</Text>
-              </Pressable>
-            ) : null}
-            {toast ? (
-              <View pointerEvents="none" style={[styles.toast, { backgroundColor: c.text }]}>
-                <Text style={{ color: c.background, fontSize: 14 }}>{toast}</Text>
-              </View>
-            ) : null}
-          </View>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+    </>
+  );
 
-          {strongsBox && !sel ? (
-            <View style={[styles.actions, { backgroundColor: c.card, borderTopColor: c.border }]}>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={{ color: c.text, fontSize: 20 }}>
-                    {strongsBox.w?.lemma} <Text style={{ color: c.muted, fontSize: 15 }}>{strongsBox.w?.translit} · {strongsBox.id}</Text>
-                  </Text>
-                  <Text style={{ color: c.text, fontSize: 15 }}>{strongsBox.w?.def}</Text>
-                  {strongsBox.w?.kjv ? <Text style={{ color: c.muted, fontSize: 13 }}>KJV: {strongsBox.w.kjv}</Text> : null}
+  return (
+    <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: c.background }}>
+      <View style={{ flex: 1, overflow: 'hidden' }}>
+        {manage && list ? (
+          <>
+            {header}
+            <EditList
+              list={list}
+              ids={ids}
+              onChange={cms.saveIds}
+              onDone={() => setManage(false)}
+              rename={cms.rename}
+              remove={cms.remove}
+            />
+          </>
+        ) : (
+          <>
+            <View style={{ flex: 1 }} {...swipe.panHandlers}>
+              <Animated.View style={{ flex: 1, transform: [{ translateX: slideX }], opacity: fade }}>
+                <ScrollView
+                  key={`${current}/${place.book}/${place.chapter}`}
+                  ref={scroll}
+                  accessibilityLabel={t('Commentary text')}
+                  contentContainerStyle={[styles.page, { paddingTop: headH + 10 }]}
+                  scrollEventThrottle={32}
+                  onScrollBeginDrag={() => (touched.current = true)}
+                  onTouchStart={() => (touched.current = true)}
+                  onContentSizeChange={(_w, h) => {
+                    const p = pending.current;
+                    if (p && 'y' in p) tryScroll(h);
+                  }}
+                  onScroll={(e) => {
+                    const y = e.nativeEvent.contentOffset.y;
+                    // Reading on down slides the bars away (your own scrolling, not a jump to a place, nor with words
+                    // selected); scrolling back up brings them back.
+                    if (touched.current && !live.current.blocked) {
+                      if (y > lastY.current + 6 && y > 60) setBars(false);
+                      else if (y < lastY.current - 12 || y <= 0) setBars(true);
+                    }
+                    lastY.current = y;
+                    scrollY.current = y;
+                    const dir = y > homeY.current + 300 ? 1 : y < homeY.current - 300 ? -1 : 0;
+                    if (dir !== awayFromHome) setAwayFromHome(dir);
+                  }}>
+                  {status ? (
+                    <View style={{ gap: 12, alignItems: 'flex-start', paddingVertical: 8 }}>
+                      {status.kind === 'loading' ? <ActivityIndicator color={c.primary} /> : null}
+                      <Text style={{ color: status.kind === 'error' ? c.danger : c.muted, fontSize: 15 }}>{status.text}</Text>
+                      {status.kind === 'error' ? <Button label={t('Try again')} variant="outline" onPress={() => setAttempt((n) => n + 1)} /> : null}
+                    </View>
+                  ) : null}
+                  {meta && data && !data.lib ? (
+                    <View style={styles.meta}>
+                      <Text
+                        style={{ color: c.muted, fontSize: 12, flexShrink: 1, ...(meta.licenseUrl ? { textDecorationLine: 'underline' } : null) }}
+                        onPress={meta.licenseUrl ? () => Linking.openURL(meta.licenseUrl!).catch(() => {}) : undefined}>
+                        {meta.license}
+                      </Text>
+                      {chipIds.length > 1 ? <Text style={{ color: c.muted, fontSize: 12 }}>{t(`‹ swipe › · ${chipIds.indexOf(current || '') + 1} of ${chipIds.length}`)}</Text> : null}
+                    </View>
+                  ) : null}
+
+                  {sections.map((s, i) => {
+                    const v = i + 1;
+                    const inSel = sel && v >= sel.start.verse && v <= sel.end.verse;
+                    return (
+                      <SectionView
+                        key={s.key}
+                        s={s}
+                        v={v}
+                        lang={meta?.lang || 'en'}
+                        zh={zhText}
+                        selA={inSel ? (v === sel!.start.verse ? sel!.start.word : 0) : -1}
+                        selB={inSel ? (v === sel!.end.verse ? sel!.end.word : 1e9) : -1}
+                        flashA={flash?.v === v ? flash.a : -1}
+                        flashB={flash?.v === v ? (flash.b < 0 ? 1e9 : flash.b) : -1}
+                        flashAll={flash?.v === v && flash.b < 0}
+                        strongs={strongs}
+                        fontSize={fontSize}
+                        c={c}
+                        onTap={onTap}
+                        onPress={onPress}
+                        onLabel={onLabel}
+                        onSectionLayout={onSectionLayout}
+                        onParaLayout={onParaLayout}
+                      />
+                    );
+                  })}
+
+                  {status?.kind === 'emptyList' ? <Button label={tc('Edit list')} onPress={() => setManage(true)} /> : null}
+                  {(data && !status) || status?.kind === 'empty' ? (
+                    <View style={styles.footerNav}>
+                      <Button label={`‹ ${t('Previous')}`} variant="outline" onPress={() => turnChapter(-1)} style={{ flex: 1 }} />
+                      <Button label={`${t('Next')} ›`} variant="outline" onPress={() => turnChapter(1)} style={{ flex: 1 }} />
+                    </View>
+                  ) : null}
+                </ScrollView>
+              </Animated.View>
+
+              {awayFromHome && !sel ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t(awayFromHome > 0 ? 'Back up to where you started' : 'Back down to where you started')}
+                  onPress={() => scroll.current?.scrollTo({ y: homeY.current, animated: true })}
+                  style={[styles.toTop, { backgroundColor: c.card, borderColor: c.border }]}>
+                  <Text style={{ color: c.primary, fontSize: 20 }}>{awayFromHome > 0 ? '↑' : '↓'}</Text>
+                </Pressable>
+              ) : null}
+              {backFrom && !sel ? (
+                <Pressable accessibilityRole="button" onPress={refBack} style={[styles.backPill, { backgroundColor: c.primary }]}>
+                  <Text style={{ color: c.onPrimary, fontWeight: '600' }}>{t(`‹ Back to ${bookName(backFrom.book, chinese)} ${backFrom.chapter}`)}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+
+            {strongsBox && !sel ? (
+              <View style={[styles.actions, { backgroundColor: c.card, borderTopColor: c.border }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={{ color: c.text, fontSize: 20 }}>
+                      {strongsBox.w?.lemma} <Text style={{ color: c.muted, fontSize: 15 }}>{strongsBox.w?.translit} · {strongsBox.id}</Text>
+                    </Text>
+                    <Text style={{ color: c.text, fontSize: 15 }}>{strongsBox.w?.def}</Text>
+                    {strongsBox.w?.kjv ? <Text style={{ color: c.muted, fontSize: 13 }}>KJV: {strongsBox.w.kjv}</Text> : null}
+                  </View>
+                  <Button label="✕" variant="plain" onPress={() => setStrongsBox(null)} />
                 </View>
-                <Button label="✕" variant="plain" onPress={() => setStrongsBox(null)} />
               </View>
-            </View>
-          ) : null}
+            ) : null}
 
-          {sel ? (
-            <View style={[styles.actions, { backgroundColor: c.card, borderTopColor: c.border }]}>
-              <Text style={{ color: c.muted, fontSize: 12, textAlign: 'center' }}>{t('Highlight color')} · {t('Note on the Bible text, linking to this quote')}</Text>
-              <View style={styles.swatches}>
-                {COLORS.map((col) => (
-                  <Swatch key={col} color={col} onPress={() => highlight(col)} />
-                ))}
+            {sel ? (
+              <View style={[styles.actions, { backgroundColor: c.card, borderTopColor: c.border }]}>
+                <Text style={{ color: c.muted, fontSize: 12, textAlign: 'center' }}>{t('Highlight color')} · {t('Note on the Bible text, linking to this quote')}</Text>
+                <View style={styles.swatches}>
+                  {COLORS.map((col) => (
+                    <Swatch key={col} color={col} onPress={() => highlight(col)} />
+                  ))}
+                </View>
+                <View style={styles.actionRow}>
+                  <Button label={t('Note')} onPress={writeNote} style={{ flex: 1 }} />
+                  <Button label={t('Copy')} variant="outline" onPress={copy} style={{ flex: 1 }} />
+                  {canLookUp && singleWord ? <Button label={t('Dictionary')} variant="outline" onPress={dictionary} style={{ flex: 1 }} /> : null}
+                  <Button label="✕" variant="plain" onPress={() => setSel(null)} />
+                </View>
               </View>
-              <View style={styles.actionRow}>
-                <Button label={t('Note')} onPress={writeNote} style={{ flex: 1 }} />
-                <Button label={t('Copy')} variant="outline" onPress={copy} style={{ flex: 1 }} />
-                {hasDictionary && singleWord ? <Button label={t('Dictionary')} variant="outline" onPress={dictionary} style={{ flex: 1 }} /> : null}
-                <Button label="✕" variant="plain" onPress={() => setSel(null)} />
-              </View>
-            </View>
-          ) : null}
-        </>
-      )}
+            ) : null}
+
+            <Animated.View
+              onLayout={(e) => setHeadH(e.nativeEvent.layout.height)}
+              pointerEvents={bars ? 'box-none' : 'none'}
+              style={[styles.head, { backgroundColor: c.background, transform: [{ translateY: barsY }] }]}>
+              {header}
+            </Animated.View>
+          </>
+        )}
+      </View>
     </SafeAreaView>
   );
 }
@@ -642,7 +756,7 @@ const SectionView = memo(function SectionView({
   strongs: Map<string, StrongsWord>;
   fontSize: number;
   c: Colors;
-  onTap: (v: number, p: Piece) => void;
+  onTap: (v: number, p: Piece | null) => void;
   onPress: (v: number, w: number) => void;
   onLabel: (from: number) => void;
   onSectionLayout: (v: number, y: number) => void;
@@ -655,7 +769,8 @@ const SectionView = memo(function SectionView({
   const wordStyle = (p: Piece): TextStyle | undefined => {
     const st: { -readonly [K in keyof TextStyle]: TextStyle[K] } = {};
     if (p.kind === 'w' && p.ref != null) Object.assign(st, { color: c.primary, textDecorationLine: 'underline' });
-    if (p.kind === 'w' && p.strongs && strongs.get(p.strongs)) Object.assign(st, { color: c.primary });
+    // (A Strong's number: a link to its entry, shown as the Greek or Hebrew word once known.)
+    if (p.kind === 'w' && p.strongs) Object.assign(st, { color: c.primary, textDecorationLine: 'underline', textDecorationStyle: 'dotted' });
     if (on(p.w, selA, selB)) st.backgroundColor = selBg;
     else if (!flashAll && on(p.w, flashA, flashB)) st.backgroundColor = flashBg;
     return st;
@@ -692,12 +807,23 @@ const SectionView = memo(function SectionView({
           <Text
             key={k}
             onLayout={(e: LayoutChangeEvent) => onParaLayout(v, k, e.nativeEvent.layout.y)}
+            onPress={() => onTap(v, null)}
             style={[paraStyle, k ? { marginTop: Math.round(fontSize * 0.5) } : null, Platform.OS === 'web' ? ({ userSelect: 'none' } as TextStyle) : null]}>
             {para.map((p, i) =>
               p.kind === 'g' ? (
                 <Text key={i} style={gapStyle(p)}>{' '}</Text>
+              ) : p.strongs ? (
+                <Text
+                  key={i}
+                  accessibilityRole="link"
+                  accessibilityLabel={strongs.get(p.strongs) ? `${strongs.get(p.strongs)!.lemma}, ${strongs.get(p.strongs)!.translit} · Strong's ${p.strongs}` : `Strong's ${p.strongs}`}
+                  onPress={() => onTap(v, p)}
+                  onLongPress={() => onPress(v, p.w)}
+                  style={[wordStyle(p), strongs.get(p.strongs) ? { writingDirection: p.strongs[0] === 'H' ? 'rtl' : 'ltr' } : null]}>
+                  {shown(p)}
+                </Text>
               ) : (
-                <Text key={i} onPress={() => onTap(v, p)} onLongPress={() => onPress(v, p.w)} style={wordStyle(p)}>
+                <Text key={i} accessibilityRole={p.ref != null ? 'link' : undefined} onPress={() => onTap(v, p)} onLongPress={() => onPress(v, p.w)} style={wordStyle(p)}>
                   {shown(p)}
                 </Text>
               ),
@@ -731,5 +857,5 @@ const styles = StyleSheet.create({
   actionRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   toTop: { position: 'absolute', right: 16, bottom: 16, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
   backPill: { position: 'absolute', alignSelf: 'center', bottom: 16, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20 },
-  toast: { position: 'absolute', alignSelf: 'center', top: 12, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, maxWidth: '90%' },
+  head: { position: 'absolute', top: 0, left: 0, right: 0 },
 });
