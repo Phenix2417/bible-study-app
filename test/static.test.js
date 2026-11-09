@@ -53,3 +53,27 @@ test('JSON answers are compressed too', async () => {
   const small = await get('/api/no-such-thing', { 'accept-encoding': 'gzip' }); // (a short answer goes as it is)
   assert.equal(small.res.headers['content-encoding'], undefined);
 });
+
+test('the Expo web build is served under /app, with its own page for every route', async () => {
+  const fsP = fs.promises;
+  const os = await import('node:os');
+  const appDir = await fsP.mkdtemp(path.join(os.tmpdir(), 'expo-dist-'));
+  await fsP.mkdir(path.join(appDir, '_expo/static/js/web'), { recursive: true });
+  await fsP.writeFile(path.join(appDir, 'index.html'), '<!doctype html><div id="root"></div>');
+  await fsP.writeFile(path.join(appDir, '_expo/static/js/web/entry-abc.js'), 'console.log(1)');
+  const s = createServer(openDb(':memory:'), { publicDir, appDir });
+  await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  const b = `http://127.0.0.1:${s.address().port}`;
+  try {
+    for (const p of ['/app', '/app/', '/app/notes', '/app/sign-in']) {
+      const r = await fetch(b + p);
+      assert.equal(r.status, 200, p);
+      assert.match(await r.text(), /id="root"/, p);
+    }
+    const js = await fetch(b + '/app/_expo/static/js/web/entry-abc.js');
+    assert.equal(js.status, 200);
+    assert.match(js.headers.get('cache-control'), /immutable/);
+    assert.equal((await fetch(b + '/app/../server/app.js')).status, 404);
+    assert.match(await (await fetch(b + '/')).text(), /app\.js/); // the old web app is still at /
+  } finally { s.close(); }
+});

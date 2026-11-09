@@ -1,5 +1,8 @@
 {
   "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "buildCommand": "cd mobile && npm ci && npx expo export --platform web --output-dir dist"
+  },
   "deploy": {
     "startCommand": "npm start",
     "healthcheckPath": "/api/health",

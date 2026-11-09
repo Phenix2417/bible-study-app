@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { createApi, normalizeServer, type Api } from '../lib/api';
+import { createApi, FIXED_SERVER, normalizeServer, type Api } from '../lib/api';
 import { FALLBACK_VERSIONS, isChineseLang, type Note, type Verse, type Version } from '../lib/bible';
 import { getJson, getToken, setJson, setToken } from '../lib/storage';
 
@@ -13,7 +13,7 @@ export type FriendsPayload = { friends: Friend[]; incoming: User[]; outgoing: Us
 type Saved = { server: string; position: Position; prefs: Prefs };
 const SAVED_KEY = 'app.state';
 const DEFAULT_SAVED: Saved = {
-  server: normalizeServer(process.env.EXPO_PUBLIC_API_URL || ''),
+  server: FIXED_SERVER || normalizeServer(process.env.EXPO_PUBLIC_API_URL || ''),
   position: { book: 'john', chapter: 1, version: 'web' },
   prefs: { fontSize: 18 },
 };
@@ -85,6 +85,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     (async () => {
       const s = await getJson(SAVED_KEY, DEFAULT_SAVED);
+      if (FIXED_SERVER) s.server = FIXED_SERVER;
       setSaved(s);
       const t = await getToken();
       if (t && s.server) {

@@ -48,7 +48,7 @@ const pronounce = createPronounceService({ cacheDir: path.join(dataDir, 'audio-c
 const phonetics = createPhoneticsService({ cacheDir: path.join(dataDir, 'phonetics-cache'), freeDict });
 const translate = createTranslateService({ cacheDir: path.join(dataDir, 'translate-cache') });
 
-const server = createServer(db, { publicDir: path.join(root, 'public'), trustProxy, commentary, pronounce, phonetics, translate, bibleDict: createBibleDictionary({ cacheDir: path.join(dataDir, 'bibledict-cache') }),
+const server = createServer(db, { publicDir: path.join(root, 'public'), appDir: path.join(root, 'mobile', 'dist'), trustProxy, commentary, pronounce, phonetics, translate, bibleDict: createBibleDictionary({ cacheDir: path.join(dataDir, 'bibledict-cache') }),
   library: createLibraryStore({ dir: libraryDir, blobs }), freeDict,
   versions: createVersionService({ cacheDir: path.join(dataDir, 'bible-cache') }),
   wiki: createWikiService({ cacheDir: path.join(dataDir, 'wiki-cache') }), encyclopedias: createEncyclopedias(),

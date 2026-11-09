@@ -26,6 +26,7 @@ const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
   '.webmanifest': 'application/manifest+json',
+  '.ico': 'image/x-icon', '.ttf': 'font/ttf', '.woff': 'font/woff', '.woff2': 'font/woff2', // (the Expo web build)
   '.mjs': 'text/javascript; charset=utf-8', // (PDF.js, for previewing PDFs sent in chat)
 };
 
@@ -101,7 +102,7 @@ export function seedTestUsers(db, users) {
   return created;
 }
 
-export function createApp(db, { publicDir, trustProxy = false, commentary = null, pronounce = null, phonetics = null, translate = null, bibleDict = null, library = null, freeDict = null, versions = null, wiki = null, encyclopedias = null, chatFiles = null, strongsAudio = null, defaultSettingsFrom = '', lookup = dns.promises.lookup, uploadsDir = path.join(os.tmpdir(), 'bible-study-uploads') } = {}) {
+export function createApp(db, { publicDir, appDir = null, trustProxy = false, commentary = null, pronounce = null, phonetics = null, translate = null, bibleDict = null, library = null, freeDict = null, versions = null, wiki = null, encyclopedias = null, chatFiles = null, strongsAudio = null, defaultSettingsFrom = '', lookup = dns.promises.lookup, uploadsDir = path.join(os.tmpdir(), 'bible-study-uploads') } = {}) {
   const q = (sql) => db.prepare(sql);
   const stmt = {
     userByName: q('SELECT * FROM users WHERE username = ?'),
@@ -1586,18 +1587,21 @@ export function createApp(db, { publicDir, trustProxy = false, commentary = null
     res.end(res.req?.method === 'HEAD' ? undefined : data);
   }
 
+  // The Expo app's web build (mobile/dist) is served under /app; everything else comes from public/.
   function serveStatic(req, res, pathname) {
-    if (!publicDir) return send(res, 404, { error: 'Not found' });
+    let dir = publicDir;
     let rel = decodeURIComponent(pathname);
+    if (appDir && (rel === '/app' || rel.startsWith('/app/'))) { dir = appDir; rel = rel.slice(4) || '/'; }
+    if (!dir) return send(res, 404, { error: 'Not found' });
     if (rel === '/' || !path.extname(rel)) rel = '/index.html'; // SPA fallback
-    const file = path.resolve(publicDir, '.' + rel);
-    if (!file.startsWith(path.resolve(publicDir) + path.sep)) return send(res, 404, { error: 'Not found' });
+    const file = path.resolve(dir, '.' + rel);
+    if (!file.startsWith(path.resolve(dir) + path.sep)) return send(res, 404, { error: 'Not found' });
     fs.stat(file, (err, st) => {
       if (err || !st.isFile()) return send(res, 404, { error: 'Not found' });
       const ext = path.extname(file);
       const headers = {
         'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': rel.startsWith('/bible/') ? 'public, max-age=604800' : 'no-cache',
+        'Cache-Control': dir === appDir && rel.startsWith('/_expo/static/') ? 'public, max-age=31536000, immutable' : rel.startsWith('/bible/') ? 'public, max-age=604800' : 'no-cache',
         ...(ext === '.html' ? {
           'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://player.bilibili.com https://platform.twitter.com https://www.instagram.com https://www.tiktok.com https://open.douyin.com https://www.facebook.com https://open.spotify.com https://w.soundcloud.com https://www.dailymotion.com https://www.mixcloud.com https://player.twitch.tv https://clips.twitch.tv https://embed.music.apple.com https://player.kick.com; base-uri 'none'; frame-ancestors 'none'",
         } : {}),

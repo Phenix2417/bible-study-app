@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, ErrorText, Field } from '../components/ui';
+import { FIXED_SERVER } from '../lib/api';
 import { useApp } from '../state/AppState';
 import { useColors } from '../theme';
 
@@ -38,14 +39,14 @@ export default function SignIn() {
             <Text style={[styles.subtitle, { color: c.muted }]}>Read, highlight, take notes, and see the notes your friends share.</Text>
           </View>
 
-          <Field
+          {!FIXED_SERVER && <Field
             label="Server"
             value={server}
             onChangeText={setServer}
             placeholder="your-app.up.railway.app"
             keyboardType="url"
             textContentType="URL"
-          />
+          />}
           <Field label="Username" value={username} onChangeText={setUsername} textContentType="username" autoComplete="username" />
           <Field
             label="Password"

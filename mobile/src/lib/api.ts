@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -17,6 +19,11 @@ export function normalizeServer(input: string) {
   }
   return s;
 }
+
+/** In a browser the app is served by its own server (under /app), so that's the one it uses; EXPO_PUBLIC_WEB_API_URL
+ * names another for `expo start --web`. Empty on phones, where the person picks the server. */
+export const FIXED_SERVER =
+  Platform.OS === 'web' && typeof location !== 'undefined' ? normalizeServer(process.env.EXPO_PUBLIC_WEB_API_URL || location.origin) : '';
 
 export type Api = <T = any>(method: string, path: string, body?: unknown) => Promise<T>;
 
