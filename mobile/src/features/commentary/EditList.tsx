@@ -4,6 +4,8 @@ import * as Haptics from 'expo-haptics';
 import { useRef, useState } from 'react';
 import { Alert, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { router } from 'expo-router';
+
 import { Button } from '../../components/ui';
 import { t } from '../../lib/i18n';
 import { useColors } from '../../theme';
@@ -208,10 +210,9 @@ export function EditList({
           <Button label={t('Add')} variant="outline" onPress={() => onChange([...ids, x.id])} style={{ paddingVertical: 6 }} />
         </View>
       ))}
-      {/* TODO(shelf): "Add a commentary" from a book on the shelf or a file (web app: addCommentarySheet). The server
-          (POST /api/my-commentaries) only takes a commentary read from a shelf book — an EPUB/MOBI parsed on the phone
-          (public/epub.js parseCommentaryBook) into an index of where each comment is in that book — so it needs the
-          shelf's book reader first. shortCommentaryName() in ./text is ported for it. */}
+      {/* Shelf: "Add a commentary" from a book on the shelf or a file (web app: addCommentarySheet) —
+          app/library/add-commentary.tsx, which reads it (shelf/commentaryBook.ts) and adds it to this list. */}
+      <Button label={t('Add a commentary')} variant="outline" onPress={() => router.push('/library/add-commentary')} style={{ marginTop: 12 }} />
     </ScrollView>
   );
 }
