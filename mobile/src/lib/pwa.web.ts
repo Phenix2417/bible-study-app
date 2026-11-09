@@ -1,5 +1,5 @@
-// The web build as an installable app that works offline, as the web app at / (public/app.js, "The version of the
-// app running" and "Sent by the service worker"): its service worker (/app/sw.js, made by scripts/web-offline.mjs)
+// The web build as an installable app that works offline, as the old web app (public/app.js, now at /web/, "The version of the
+// app running" and "Sent by the service worker"): its service worker (/sw.js, made by scripts/web-offline.mjs)
 // saves the app and everything it loads; a new version is picked up within a minute and the page reloads to show it
 // when nothing would be lost; and large files sent in chat go from the service worker, so they carry on when the tab
 // is hidden or closed.
@@ -10,8 +10,8 @@ import type { BackgroundUpload, BackgroundUploadOptions } from './pwa';
 
 export type { BackgroundUpload, BackgroundUploadOptions } from './pwa';
 
-const SW_URL = '/app/sw.js';
-const SCOPE = '/app';
+const SW_URL = '/sw.js';
+const SCOPE = '/';
 const VERSION_KEY = 'app.webVersion';
 const sw = () => (typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined);
 let version: string | null = null;

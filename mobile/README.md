@@ -29,7 +29,7 @@ same server as the web app (`server/`), so accounts, notes, highlights and frien
 - **Opens where you left it**: the screen you were on (a chat, a book, the commentary…) comes back when the app opens.
 - **Offline**: notes and highlights written offline are saved on the device and sent when you're back online;
   chapters you've read open again offline.
-- **On the web** (`/app`): installable (Add to Home Screen / Install app) and usable offline like the web app — a
+- **On the web** (the site's main address, `/`): installable (Add to Home Screen / Install app) and usable offline like the web app — a
   service worker keeps the whole app (every screen's code), the Bible text and the dictionaries, picks up a new
   version within a minute (reloading when nothing would be lost, then saying "App updated"), and sends large chat files
   in the background, so they carry on when the tab is hidden or closed. Slide in from the left edge to go back, from
@@ -183,8 +183,8 @@ npx eas-cli@latest build --profile production --platform ios
 `node scripts/web-offline.mjs dist`, which writes `dist/sw.js` (from `scripts/sw.template.js`) with the build's version
 and the list of its files. The manifest and icons are in `public/` (`public/icons/*.png` were made from the web app's
 `public/icon.svg`); `public/index.html` is Expo's HTML template for `web.output: "single"` and links them. The server
-serves `dist` at `/app` (with `Service-Worker-Allowed: /app` on `sw.js`). A plain `expo export` still works; it just
-has no service worker.
+serves `dist` at `/` (the old web app, `public/`, is kept at `/web/`). A plain `expo export` still works; it just has no
+service worker.
 
 ## Code layout
 

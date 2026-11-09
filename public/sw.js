@@ -1,9 +1,10 @@
 // Offline support: app shell is network-first, Bible text is cache-first, API is never cached here
 // (the app keeps its own saved copy of notes).
-const CACHE = 'bible-study-v372';
+const CACHE = 'bible-study-v373';
 // Bible text saved for reading offline is kept across new versions of the app (its own cache, never cleared here).
 const TEXT_CACHE = 'bible-text';
-const SHELL = ['/', '/index.html', '/app.js', '/epub.js', '/mobi.js', '/i18n.js', '/video.js', '/booknames.js', '/styles.css', '/manifest.webmanifest', '/icon.svg', '/theology.json'];
+// (This is the old web app, kept at /web/; the app at / is the Expo app, with its own service worker.)
+const SHELL = ['/web/', '/web/index.html', '/web/app.js', '/web/epub.js', '/web/mobi.js', '/web/i18n.js', '/web/video.js', '/web/booknames.js', '/web/styles.css', '/web/manifest.webmanifest', '/icon.svg', '/theology.json'];
 
 // A new version takes over at once — unless the one running is sending files: then it waits until they're done.
 const channel = new BroadcastChannel('bs-uploads');
@@ -25,7 +26,7 @@ channel.addEventListener('message', (m) => { if (m.data === 'busy?' && [...jobs.
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    // (Only this app's older versions: the Expo app at /app keeps its own caches, bible-study-app-…, in the same browser.)
+    // (Only this app's older versions: the app at / keeps its own caches, bible-study-app-…, in the same browser.)
     .then((keys) => Promise.all(keys.filter((k) => k.startsWith('bible-study-v') && k !== CACHE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
@@ -33,8 +34,6 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
-  // The Expo app (/app) has its own service worker and caches: its pages are never saved here as this app's.
-  if (url.pathname === '/app' || url.pathname.startsWith('/app/')) return;
 
   if (url.pathname.startsWith('/bible/')) {
     e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
@@ -44,7 +43,8 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  const key = url.pathname.includes('.') ? e.request : '/index.html';
+  // (Pages of this app, under /web/: the saved shell offline. Anything else — the data at / — saved as it's fetched.)
+  const key = url.pathname.includes('.') ? e.request : '/web/index.html';
   e.respondWith(fetch(e.request).then((res) => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(key, copy)); }
     return res;

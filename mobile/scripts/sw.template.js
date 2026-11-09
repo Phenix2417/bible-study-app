@@ -1,4 +1,4 @@
-// The Expo app's service worker on the web (served at /app/sw.js, controlling /app and everything under it), as the
+// The app's service worker on the web (served at /sw.js, controlling the whole site except the old web app at /web/), as the
 // web app's public/sw.js. Made by scripts/web-offline.mjs after `expo export`, which fills in the build's version and
 // its files, so a new build is a new service worker (the browser sees the bytes change) and is picked up by itself.
 // - The app shell and every one of its files (all the JS chunks — the screens not opened yet load offline too — the
@@ -12,8 +12,8 @@ const VERSION = '__VERSION__';
 const CACHE = `bible-study-app-${VERSION}`;
 const TEXT_CACHE = 'bible-text';
 const DATA_CACHE = 'bible-study-app-data';
-const BASE = '/app';
-const FILES = __FILES__; // (the build's files, as served: '/app/…')
+const BASE = '';
+const FILES = __FILES__; // (the build's files, as served: '/…')
 const DATA = ['/theology.json', '/origins.json']; // (small, and used for the dictionary counts on the Bible text)
 const isData = (p) => /^\/(dict|wikt|wordnet|vendor)\//.test(p) || /^\/(theology|origins)\.json$/.test(p);
 
@@ -38,7 +38,7 @@ function othersBusy() {
 }
 channel.addEventListener('message', (m) => { if (m.data === 'busy?' && [...jobs.values()].some((j) => !j.finished)) channel.postMessage('busy'); });
 
-// (Only this app's older versions are cleared: the web app at / keeps its own caches in the same browser.)
+// (Only this app's older versions are cleared: the old web app at /web/ keeps its own caches in the same browser.)
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
     .then((keys) => Promise.all(keys.filter((k) => k.startsWith('bible-study-app-') && k !== CACHE && k !== DATA_CACHE).map((k) => caches.delete(k))))
@@ -68,8 +68,9 @@ self.addEventListener('fetch', (e) => {
     }));
     return;
   }
-  if (p !== BASE && !p.startsWith(BASE + '/')) return;
-  if (p === BASE + '/sw.js') return;
+  // The old web app at /web/ has its own service worker; the server's own pages (none yet) aren't this app's.
+  if (p === '/web' || p.startsWith('/web/')) return;
+  if (p === '/sw.js') return;
 
   // A page of the app (any route): the newest from the server, or the saved shell offline.
   if (req.mode === 'navigate' || !/\.[a-z0-9]+$/i.test(p)) {

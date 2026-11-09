@@ -47,9 +47,6 @@
     "scheme": "biblestudy",
     "runtimeVersion": {
       "policy": "appVersion"
-    },
-    "experiments": {
-      "baseUrl": "/app"
     }
   }
 }

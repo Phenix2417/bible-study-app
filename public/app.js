@@ -8435,7 +8435,7 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) { pendingReload = true; reloadIfIdle(); } });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reloadIfIdle(); });
   document.addEventListener('click', () => setTimeout(reloadIfIdle, 0));
-  navigator.serviceWorker.register('/sw.js').then((reg) => {
+  navigator.serviceWorker.register('/web/sw.js', { scope: '/web/' }).then((reg) => { // (the app at / has its own)
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg?.update?.().catch(() => {}); });
     setInterval(() => { if (document.visibilityState === 'visible') reg?.update?.().catch(() => {}); }, 60000); // (a new version, within a minute)
   }).catch(() => {});

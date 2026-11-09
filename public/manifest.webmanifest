@@ -1,7 +1,9 @@
 {
-  "name": "Bible Study",
+  "id": "/web/",
+  "name": "Bible Study (classic)",
   "short_name": "Bible Study",
-  "start_url": "/",
+  "start_url": "/web/",
+  "scope": "/web/",
   "display": "standalone",
   "background_color": "#0f1514",
   "theme_color": "#0f1514",

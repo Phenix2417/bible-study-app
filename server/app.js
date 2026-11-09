@@ -1587,24 +1587,41 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     res.end(res.req?.method === 'HEAD' ? undefined : data);
   }
 
-  // The Expo app's web build (mobile/dist) is served under /app; everything else comes from public/.
+  // The app (the Expo app's web build, mobile/dist) is at /; the old web app (public/) is kept at /web/. The data both
+  // use (public/bible, dict, wikt, wordnet, vendor, theology.json…) is served at / too, after the app's own files.
+  // Without a build (mobile/dist/index.html missing, e.g. tests), public/ is served at / as before.
+  const hasApp = () => !!appDir && fs.existsSync(path.join(appDir, 'index.html'));
   function serveStatic(req, res, pathname) {
-    let dir = publicDir;
-    let rel = decodeURIComponent(pathname);
-    if (appDir && (rel === '/app' || rel.startsWith('/app/'))) { dir = appDir; rel = rel.slice(4) || '/'; }
-    if (!dir) return send(res, 404, { error: 'Not found' });
-    if (rel === '/' || !path.extname(rel)) rel = '/index.html'; // SPA fallback
-    const file = path.resolve(dir, '.' + rel);
-    if (!file.startsWith(path.resolve(dir) + path.sep)) return send(res, 404, { error: 'Not found' });
-    fs.stat(file, (err, st) => {
-      if (err || !st.isFile()) return send(res, 404, { error: 'Not found' });
+    let rel;
+    try { rel = decodeURIComponent(pathname); } catch { return send(res, 404, { error: 'Not found' }); }
+    const page = (r) => r === '/' || !path.extname(r);
+    if (rel === '/web') {
+      res.writeHead(301, { Location: '/web/' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '') });
+      return res.end();
+    }
+    // (The app used to be at /app while it was being built: that address is gone.)
+    if (rel === '/app' || rel.startsWith('/app/')) return send(res, 404, { error: 'Not found' });
+    let tries; // [dir, rel] in order: the first that exists is sent
+    if (rel.startsWith('/web/')) { const r = rel.slice(4); tries = [[publicDir, page(r) ? '/index.html' : r]]; }
+    else if (hasApp()) tries = page(rel) ? [[appDir, '/index.html']] : [[appDir, rel], [publicDir, rel]];
+    else tries = [[publicDir, page(rel) ? '/index.html' : rel]];
+    tries = tries.filter(([d]) => d);
+    const next = () => {
+      const t = tries.shift();
+      if (!t) return send(res, 404, { error: 'Not found' });
+      const [dir, r] = t;
+      const file = path.resolve(dir, '.' + r);
+      if (!file.startsWith(path.resolve(dir) + path.sep)) return send(res, 404, { error: 'Not found' });
+      fs.stat(file, (err, st) => (err || !st.isFile() ? next() : sendStatic(req, res, dir, r, file, st)));
+    };
+    next();
+  }
+  function sendStatic(req, res, dir, rel, file, st) {
+    {
       const ext = path.extname(file);
       const headers = {
         'Content-Type': MIME[ext] || 'application/octet-stream',
         'Cache-Control': dir === appDir && rel.startsWith('/_expo/static/') ? 'public, max-age=31536000, immutable' : rel.startsWith('/bible/') ? 'public, max-age=604800' : 'no-cache',
-        // The Expo app's service worker (/app/sw.js) looks after /app itself as well as /app/… (its default reach is
-        // only /app/), so the page at /app opens offline too.
-        ...(dir === appDir && rel === '/sw.js' ? { 'Service-Worker-Allowed': '/app' } : {}),
         ...(ext === '.html' ? {
           'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://player.bilibili.com https://platform.twitter.com https://www.instagram.com https://www.tiktok.com https://open.douyin.com https://www.facebook.com https://open.spotify.com https://w.soundcloud.com https://www.dailymotion.com https://www.mixcloud.com https://player.twitch.tv https://clips.twitch.tv https://embed.music.apple.com https://player.kick.com; base-uri 'none'; frame-ancestors 'none'",
         } : {}),
@@ -1629,7 +1646,7 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
         }
         send(res, 200, f.data, headers, f.br ? { br: f.br, gzip: f.gzip } : null);
       }, () => send(res, 404, { error: 'Not found' }));
-    });
+    }
   }
   const staticCache = new Map();
 

@@ -17,7 +17,7 @@ export function loadPdfjs(server: string): Promise<any> {
     const s = document.createElement('script');
     s.type = 'module';
     // (The app's own files are under /app; the loader then imports PDF.js from the server.)
-    s.src = `${location.pathname.startsWith('/app') ? '/app' : ''}/pdfjs-loader.js`;
+    s.src = '/pdfjs-loader.js';
     s.onerror = () => reject(new Error("PDF reader couldn't load"));
     document.head.append(s);
   });

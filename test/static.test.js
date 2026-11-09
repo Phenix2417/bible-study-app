@@ -54,61 +54,59 @@ test('JSON answers are compressed too', async () => {
   assert.equal(small.res.headers['content-encoding'], undefined);
 });
 
-test('the Expo web build is served under /app, with its own page for every route', async () => {
+test('the app (the Expo web build) is at /, the old web app at /web/, and /app is gone', async () => {
   const fsP = fs.promises;
   const os = await import('node:os');
   const appDir = await fsP.mkdtemp(path.join(os.tmpdir(), 'expo-dist-'));
   await fsP.mkdir(path.join(appDir, '_expo/static/js/web'), { recursive: true });
-  await fsP.writeFile(path.join(appDir, 'index.html'), '<!doctype html><div id="root"></div>');
+  await fsP.writeFile(path.join(appDir, 'index.html'), '<!doctype html><link rel="manifest" href="/manifest.webmanifest"><div id="root"></div>');
   await fsP.writeFile(path.join(appDir, '_expo/static/js/web/entry-abc.js'), 'console.log(1)');
+  await fsP.writeFile(path.join(appDir, 'sw.js'), 'self.addEventListener("fetch", () => {});');
+  await fsP.writeFile(path.join(appDir, 'manifest.webmanifest'), JSON.stringify({ name: 'Bible Study', start_url: '/', scope: '/', display: 'standalone' }));
   const s = createServer(openDb(':memory:'), { publicDir, appDir });
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   const b = `http://127.0.0.1:${s.address().port}`;
   try {
-    for (const p of ['/app', '/app/', '/app/notes', '/app/sign-in']) {
+    // The app: its page for every route, its files cached for good, its worker and manifest.
+    for (const p of ['/', '/notes', '/chat/friend-2', '/library/abc123']) {
       const r = await fetch(b + p);
       assert.equal(r.status, 200, p);
       assert.match(await r.text(), /id="root"/, p);
     }
-    const js = await fetch(b + '/app/_expo/static/js/web/entry-abc.js');
+    const js = await fetch(b + '/_expo/static/js/web/entry-abc.js');
     assert.equal(js.status, 200);
     assert.match(js.headers.get('cache-control'), /immutable/);
-    assert.equal((await fetch(b + '/app/../server/app.js')).status, 404);
-    assert.match(await (await fetch(b + '/')).text(), /app\.js/); // the old web app is still at /
-  } finally { s.close(); }
-});
-
-test('the Expo web build is installable and works offline: its service worker reaches /app, its manifest is served', async () => {
-  const fsP = fs.promises;
-  const os = await import('node:os');
-  const appDir = await fsP.mkdtemp(path.join(os.tmpdir(), 'expo-dist-'));
-  await fsP.writeFile(path.join(appDir, 'index.html'), '<!doctype html><link rel="manifest" href="/app/manifest.webmanifest"><div id="root"></div>');
-  await fsP.writeFile(path.join(appDir, 'sw.js'), 'self.addEventListener("fetch", () => {});');
-  await fsP.writeFile(path.join(appDir, 'manifest.webmanifest'), JSON.stringify({ name: 'Bible Study', start_url: '/app', scope: '/app', display: 'standalone' }));
-  const s = createServer(openDb(':memory:'), { publicDir, appDir });
-  await new Promise((r) => s.listen(0, '127.0.0.1', r));
-  const b = `http://127.0.0.1:${s.address().port}`;
-  try {
-    const sw = await fetch(b + '/app/sw.js');
-    assert.equal(sw.status, 200);
-    assert.match(sw.headers.get('content-type'), /javascript/);
-    assert.equal(sw.headers.get('service-worker-allowed'), '/app');
-    assert.equal(sw.headers.get('cache-control'), 'no-cache'); // (a new version is seen at once)
-    const m = await fetch(b + '/app/manifest.webmanifest');
-    assert.equal(m.status, 200);
-    assert.match(m.headers.get('content-type'), /manifest\+json/);
-    assert.equal((await m.json()).start_url, '/app');
-    // The page's CSP lets the app register its worker and read its manifest (both from its own origin).
-    const page = await fetch(b + '/app');
-    const csp = page.headers.get('content-security-policy');
+    const sw = await fetch(b + '/sw.js');
+    assert.equal(await sw.text(), 'self.addEventListener("fetch", () => {});'); // (the app's, not the old one's)
+    assert.equal(sw.headers.get('cache-control'), 'no-cache');
+    assert.equal((await (await fetch(b + '/manifest.webmanifest')).json()).start_url, '/');
+    const csp = (await fetch(b + '/')).headers.get('content-security-policy');
     assert.match(csp, /default-src 'self'/);
-    assert.doesNotMatch(csp, /worker-src|manifest-src/);
-    assert.equal((await fetch(b + '/sw.js')).headers.get('service-worker-allowed'), null); // (the web app's own is as it was)
+    // The data both apps use is still at / (from public/).
+    assert.equal((await fetch(b + '/bible/john.json')).status, 200);
+    assert.equal((await fetch(b + '/theology.json')).status, 200);
+    // The old web app at /web/ (its files, its pages, its own worker and manifest).
+    const web = await fetch(b + '/web', { redirect: 'manual' });
+    assert.equal(web.status, 301);
+    assert.equal(web.headers.get('location'), '/web/');
+    for (const p of ['/web/', '/web/anything']) assert.match(await (await fetch(b + p)).text(), /\/web\/app\.js/, p);
+    assert.equal((await fetch(b + '/web/app.js')).status, 200);
+    assert.match(await (await fetch(b + '/web/sw.js')).text(), /bible-study-v/);
+    assert.equal((await (await fetch(b + '/web/manifest.webmanifest')).json()).scope, '/web/');
+    // /app is no longer the app's: no page of its own and no files under it.
+    assert.equal((await fetch(b + '/app/_expo/static/js/web/entry-abc.js')).status, 404);
+    assert.equal((await fetch(b + '/app/sw.js')).status, 404);
+    for (const p of ['/app', '/app/', '/app/notes']) assert.equal((await fetch(b + p)).status, 404, p);
+    // Nothing outside the two folders.
+    assert.equal((await fetch(b + '/../server/app.js')).status, 404);
+    assert.equal((await fetch(b + '/web/../server/app.js')).status, 404);
   } finally { s.close(); }
 });
 
-test("the web app's service worker leaves /app and the Expo app's caches alone", () => {
+test("the old web app's service worker keeps to /web/ and leaves the app's caches alone", () => {
   const sw = fs.readFileSync(path.join(publicDir, 'sw.js'), 'utf8');
-  assert.match(sw, /url\.pathname === '\/app' \|\| url\.pathname\.startsWith\('\/app\/'\)/);
+  assert.match(sw, /'\/web\/index\.html'/);
   assert.match(sw, /k\.startsWith\('bible-study-v'\)/);
+  const app = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8');
+  assert.match(app, /register\('\/web\/sw\.js', \{ scope: '\/web\/' \}\)/);
 });

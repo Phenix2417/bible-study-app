@@ -106,9 +106,15 @@ Read the Bible, highlight passages, write notes, and see the notes your friends 
 Requires Node.js 22.13 or newer. No npm packages to install (uses Node's built-in SQLite).
 
 ```sh
-npm start          # http://localhost:3000
+(cd mobile && npm ci && npm run export:web)   # build the app's web version (mobile/dist)
+npm start          # http://localhost:3000 — the app; the old web app at http://localhost:3000/web/
 npm test
 ```
+
+**Two web apps, one server.** The site's main address (`/`) is the Expo app (`mobile/`, the same code as the phone
+app), built into `mobile/dist`. The original plain-JavaScript web app (`public/`) is kept at `/web/`. Both use the same
+accounts, notes and data; the Bible text and dictionary data in `public/` are served at `/` for both. Without a build,
+the server falls back to serving `public/` at `/`.
 
 Environment variables: `PORT` (default 3000), `HOST` (default 0.0.0.0), `DB_FILE` (default `data/bible-study.db`).
 
@@ -121,7 +127,7 @@ that runs Node with a persistent disk for the database file.
 2. In the service, add a **Volume** (mount path `/data`). The app stores its database there automatically.
 3. **Settings → Networking → Generate Domain** to get the public HTTPS link.
 
-`railway.json` sets the start command and health check.
+`railway.json` builds the app's web version (in `mobile/`) and sets the start command and health check.
 
 ## Test accounts
 
@@ -132,8 +138,9 @@ before real use, and change the passwords.
 ## Layout
 
 - `server/` — HTTP API + static files (`app.js`), database schema (`db.js`), book list.
-- `public/` — the app (plain HTML/CSS/JS, no build step) and `bible/*.json` scripture text.
-- `mobile/` — the native phone app (Expo / React Native), using the same server API. See `mobile/README.md`.
+- `public/` — the original web app (plain HTML/CSS/JS, no build step), served at `/web/`, and the data both apps use
+  (`bible/*.json` scripture text, dictionaries).
+- `mobile/` — the app (Expo / React Native): the phone app, and the web app at `/`. See `mobile/README.md`.
 - `scripts/build-bible.mjs` — regenerates `public/bible` from the `world-english-bible` npm package.
 - `test/` — API tests, including the sharing/privacy rules.
 
