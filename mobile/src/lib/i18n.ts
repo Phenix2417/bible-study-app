@@ -592,6 +592,7 @@ const ZH: Record<string, string> = {
   "Move up": "上移",
   "Move down": "下移",
   "Couldn't play the recording. Check your connection.": "无法播放录音，请检查网络连接。",
+  "Select text; tap another word to select up to it": "选择文字；再点另一个词，选到那里",
 };
 const ZH_TEMPLATES: [string, string][] = [
   ['Edited today, {0}', '今天 {0} 编辑'], ['Today, {0}', '今天 {0}'], ['Edited {0}', '{0} 编辑'],

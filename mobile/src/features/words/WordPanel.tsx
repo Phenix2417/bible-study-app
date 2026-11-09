@@ -358,6 +358,9 @@ function WordEntry({ w, token, openSrc, flash, oldTestament, onEdit, scrollTo }:
   const live = useRef(true);
   // Opened from a link (or another word's button): the word lights up for a moment.
   const [lit, setLit] = useState(flash);
+  const [litSection, setLitSection] = useState<SectionKey | null>(null);
+  const litTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(litTimer.current), []);
   useEffect(() => {
     if (!flash) return;
     const tm = setTimeout(() => setLit(false), 900);
@@ -461,6 +464,10 @@ function WordEntry({ w, token, openSrc, flash, oldTestament, onEdit, scrollTo }:
       setBusy(null);
     }
     setOpen((o) => (o.includes(k) ? o : [...o, k]));
+    // (Lit up for a moment, as every place a link goes to is.)
+    setLitSection(k);
+    clearTimeout(litTimer.current);
+    litTimer.current = setTimeout(() => live.current && setLitSection(null), 900);
     if (!quiet) {
       if (ys.current[k] != null && open.includes(k)) scrollTo(ys.current[k]!);
       else pendingScroll.current = k; // once it's laid out
@@ -646,7 +653,8 @@ function WordEntry({ w, token, openSrc, flash, oldTestament, onEdit, scrollTo }:
                 pendingScroll.current = null;
                 scrollTo(ev.nativeEvent.layout.y);
               }
-            }}>
+            }}
+            style={[styles.sectionWrap, litSection === k && { backgroundColor: c.highlight.yellow }]}>
             {sectionFor(k)}
           </View>
         ))}
@@ -838,6 +846,7 @@ const styles = StyleSheet.create({
   word: { fontSize: 24, fontWeight: '700', marginRight: 4 },
   edit: { paddingHorizontal: 4 },
   defs: { gap: 6 },
+  sectionWrap: { borderRadius: 8, marginHorizontal: -6, paddingHorizontal: 6 },
   zh: { fontSize: 16, lineHeight: 24 },
   en: { fontSize: 15, lineHeight: 22 },
   pos: { fontSize: 13, fontStyle: 'italic' },

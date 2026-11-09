@@ -29,8 +29,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { toast } from '../../components/overlay';
-import { Button, Swatch } from '../../components/ui';
+import { confirmSheet, openSheet, toast } from '../../components/overlay';
+import { Button, MoreButton, Swatch } from '../../components/ui';
 import { BOOKS, COLORS, bookName, cmpPlace, inRange, type Color, type Place, type Verse } from '../../lib/bible';
 import { t, useLang } from '../../lib/i18n';
 import { tc } from './strings';
@@ -529,6 +529,11 @@ export default function CommentaryScreen() {
     lookUpWord(sel.start.verse, sel.start.word);
   };
 
+  const deleteOwn = async (id: string) => {
+    if (!(await confirmSheet({ title: t('Delete this commentary?'), message: t('It goes from your list; the book it came from stays on your shelf.') }))) return;
+    cms.remove(id).catch((e: any) => showToast(e?.message || String(e)));
+  };
+
   /* ----- Drawing ----- */
   const fontSize = Math.max(15, app.prefs.fontSize - 1);
   const zhText = /^zh/.test(meta?.lang || '');
@@ -547,9 +552,21 @@ export default function CommentaryScreen() {
           <Text style={[styles.title, { color: c.text }]}>{t('Commentary')}</Text>
           <Text style={[styles.sub, { color: c.muted }]}>{hereTitle}</Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityState={{ selected: manage }} onPress={() => setManage((m) => !m)} hitSlop={8} style={styles.edit}>
-          <Text style={[styles.editText, { color: c.primary }]}>{manage ? t('Done') : tc('Edit list')}</Text>
-        </Pressable>
+        {manage ? (
+          <Pressable accessibilityRole="button" onPress={() => setManage(false)} hitSlop={8} style={styles.edit}>
+            <Text style={[styles.editText, { color: c.primary }]}>{t('Done')}</Text>
+          </Pressable>
+        ) : (
+          // (As the web app's ⋯: the list, deleting one's own commentary, the gestures.)
+          <MoreButton
+            color={c.primary}
+            items={() => [
+              { id: 'edit-list', label: 'Edit commentary list', icon: 'list-outline', action: () => setManage(true) },
+              meta?.own ? { id: 'delete', label: 'Delete this commentary', icon: 'trash-outline', danger: true, action: () => deleteOwn(meta.id) } : null,
+              { id: 'gestures', label: 'Gestures', icon: 'hand-left-outline', action: showGestures },
+            ]}
+          />
+        )}
       </View>
       {list && !manage ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.chips} accessibilityLabel={t('Commentary')}>
@@ -737,6 +754,32 @@ export default function CommentaryScreen() {
         )}
       </View>
     </SafeAreaView>
+  );
+}
+
+// What the fingers do here (the web app's Gestures sheet for the commentary page).
+const GESTURES: [string, string][] = [
+  ['Swipe', 'Next or previous commentary'],
+  ['Tap in the middle', 'Show or hide the bars'],
+  ['Hold a word', 'Select text; tap another word to select up to it'],
+  ['Double tap a word', 'Its dictionary entry'],
+];
+function showGestures() {
+  openSheet(() => <GesturesList />, { label: 'Gestures' });
+}
+function GesturesList() {
+  const c = useColors();
+  useLang();
+  return (
+    <View style={{ gap: 12 }}>
+      <Text style={{ color: c.text, fontSize: 20, fontWeight: '700' }}>{t('Gestures')}</Text>
+      {GESTURES.map(([g, does]) => (
+        <View key={g} style={{ flexDirection: 'row', gap: 12 }}>
+          <Text style={{ color: c.muted, fontSize: 15, width: 140 }}>{t(g)}</Text>
+          <Text style={{ color: c.text, fontSize: 15, flex: 1 }}>{t(does)}</Text>
+        </View>
+      ))}
+    </View>
   );
 }
 
