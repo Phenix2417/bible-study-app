@@ -30,9 +30,10 @@ export function openChat(x: ChatTarget, prefill?: string) {
  * Send a verse picked in the reader to a chat: to the one it was picked for (Chat's + → Verse), else to one chosen
  * now. It waits in that chat's box, so a comment can be written before it's sent.
  */
-export async function shareVerseToChat(api: Api, verse: BibleRef) {
+export async function shareVerseToChat(api: Api, verse: BibleRef, text?: string) {
   const attach = (chat: ChatTarget) => {
     setAttach(chatKeyOf(chat), verse);
+    if (text) setPrefill(chatKeyOf(chat), text); // (a note's own words, sent with it)
     openChat(chat);
   };
   const target = chatState().shareTarget;

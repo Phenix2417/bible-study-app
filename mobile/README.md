@@ -3,23 +3,32 @@
 A native iOS and Android app for Bible Study, built with Expo (SDK 58), React Native and Expo Router. It talks to the
 same server as the web app (`server/`), so accounts, notes, highlights and friends are shared between the two.
 
-## What it does (phase 1)
+## What it does
 
 - **Sign in / create an account** on your server. The sign-in token is kept in the phone's secure storage.
-- **Read** every book and chapter. Switch versions (WEB, BSB, KJV, NET, ASV, 和合本, 当代译本 and Bibles you imported on
-  the web app). Chinese versions show Chinese book names.
-- **Highlight and take notes.** Tap a word to select it, tap another to extend the selection, or tap a verse number for
-  the whole verse. Long-press also starts a selection. Pick a colour to highlight, tap **Note** to write a note, or tap
-  **Copy**. Tap a highlighted word to read, edit or remove its notes.
-- **Friends' notes** are underlined in their colour. Tap one to read it.
+- **Read** every book and chapter, one verse per line as on the web, in any version (WEB, BSB, KJV, NET, ASV, 和合本,
+  当代译本 and Bibles you imported on the web app), or **two side by side** (the second under each verse). Swipe
+  sideways or tap near either edge to change chapter; the bars slide away while you read and come back with a tap in
+  the middle. "Chapter 3 of 21" and how far through the Bible are shown below the text.
+- **Highlight and take notes.** Hold a word to select it (keep sliding to extend), double-tap or hold a verse number
+  for the whole verse, and drag the handles. Pick a colour, tap **Note**, or **Copy** (a whole sentence is copied with
+  its reference). A selection can run across both versions read side by side. Tap a highlighted word to read its
+  notes; each note's ⋯ edits, shares or deletes it (deleting asks first).
+- **Friends' notes** are underlined in their colour with a badge of the friend's initial (Read ⋯ → Friends' notes
+  turns them off). A friend's note in a Bible you don't have offers to read the place in yours.
+- **Notes**: yours and your friends', newest first, with search; a tap opens the note in the reader with its
+  translations, lit up.
+- **Bookmarks**: one per chapter (the bookmark at the top); Read ⋯ → Bookmarks lists them.
+- **Settings kept with your account** (version, side-by-side version, text size, friends' notes, interface language),
+  the same ones as the web app, so every device starts from them.
+- **Offline**: notes and highlights written offline are saved on the device and sent when you're back online;
+  chapters you've read open again offline.
 - **Commentary**: select verses and tap **Commentary** to read Matthew Henry, JFB, Adam Clarke, John Gill, Calvin,
   Keil & Delitzsch, Tyndale Open Study Notes, 信望愛站註釋 (简/繁) or 串珠 cross references at those verses. Each comment
   shows the verses it explains (tap the label to read them); references in the text are links; swipe sideways for the
   next commentary. Select words in a comment to highlight the Bible text or write a note with the quote, which links
   back to it. **Edit list** adds and removes commentaries; press and hold one to drag it into a new place. The list is
   saved to your account, shared with the web app.
-- **Notes**: your notes and the ones friends share with you, newest first, with search. Tap one to open it in the
-  reader.
 - **Chat** (as in the web app, where it replaced Friends): private chats with friends and group chats, newest first,
   with search, All / Private / Groups, unread counts, and friend requests on top. **+** adds a friend or starts a group.
   In a conversation: send words, a verse (select it in the reader and tap **Share**), one of your notes, photos and
@@ -42,8 +51,12 @@ on the phone shows in the same place on the web, and the other way round.
   (`WordPanel`, or the `/dictionary` route via `openDictionary()`), so other readers can open it too; `/strongs?id=G5485`
   shows one Strong's number, and `useWordMarks()` gives the reader the web app's dictionary counts.
 
+
 Not in the app yet (still in the web app): commentaries read from your own books, the book shelf
-(EPUB/MOBI/PDF), importing Bibles, side-by-side versions and bookmarks.
+(EPUB/MOBI/PDF) and importing Bibles.
+
+Other parts of the app plug into the reader through `src/lib/hooks.ts` (share to chat, the dictionary, commentaries)
+and the selection bar's `SELECTION_ACTIONS` list in `src/app/(tabs)/index.tsx`.
 
 ## Run it
 

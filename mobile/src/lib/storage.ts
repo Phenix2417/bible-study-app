@@ -29,6 +29,24 @@ export async function getJson<T>(key: string, fallback: T): Promise<T> {
   }
 }
 
+/** A stored value as it was saved (an array stays an array), or the fallback. */
+export async function getValue<T>(key: string, fallback: T): Promise<T> {
+  try {
+    const raw = await AsyncStorage.getItem(key);
+    return raw ? (JSON.parse(raw) ?? fallback) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function removeKey(key: string) {
+  try {
+    await AsyncStorage.removeItem(key);
+  } catch {
+    /* best effort */
+  }
+}
+
 export async function setJson(key: string, value: unknown) {
   try {
     await AsyncStorage.setItem(key, JSON.stringify(value));

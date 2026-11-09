@@ -1,378 +1,1157 @@
+// The Bible reader, as the web app's Read tab (public/app.js renderReader, paint, the gestures and the selection):
+// - one verse per line block, its number in the margin; a second version under each verse (reading two side by side);
+// - my highlights (the newest on top) filling each line exactly, friends' notes underlined in their colour with a badge
+//   of their initial, a pencil after my notes that have text; tap a word with notes to read them;
+// - hold a word to select it (slide on to extend), double tap or hold a verse number for the whole verse, drag the
+//   handles; the selection bar below: colours, Note, Copy and the other parts' actions (SELECTION_ACTIONS);
+// - swipe sideways, or tap near either side, to change chapter (the new one slides in); the bars slide away while
+//   reading on down and come back with a tap in the middle; "Chapter 3 of 21" and how far through the Bible below;
+// - a bookmark per chapter, and the ⋯ menu (versions, notes, bookmarks, friends' notes, text size, language…).
+import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
-import { router } from 'expo-router';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { router, useFocusEffect, useNavigation } from 'expo-router';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Modal,
+  Animated,
   Platform,
   Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
+  type GestureResponderEvent,
+  type LayoutChangeEvent,
+  type LayoutRectangle,
   type ScrollViewInstance,
+  type ViewInstance,
   type TextStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button, Card, Swatch } from '../../components/ui';
-import { BOOKS, COLORS, bookName, cmpPlace, inRange, newId, noteRef, verseTokens, type Color, type Note, type Place, type Verse } from '../../lib/bible';
-import { extend, partsOf, quoteOf, type Selection } from '../../lib/selection';
+import { NoteCard, noteActions, openFriendNote, openNoteEditor, openNoteViewer } from '../../components/notes';
+import { closeAll, openSheet, toast, type IconName, type MenuItem } from '../../components/overlay';
+import { menuEnd, TextSize } from '../../components/settings';
+import { Button, IconButton, MoreButton, Swatch } from '../../components/ui';
+import { BADGE, BOOKS, COLORS, UNDERLINE, bookName, cmpPlace, inRange, newId, versionYear, verseTokens, type Color, type Note, type Place, type Verse } from '../../lib/bible';
+import { dn, firstChar, partOfWhole, ref, uiBookName } from '../../lib/format';
+import { hooks, type SharedVerse } from '../../lib/hooks';
+import { t, useLang } from '../../lib/i18n';
+import { hasFullSentence, isAltPlace, readerWords, selectedParts, selectedQuote, type ReaderWord } from '../../lib/selection';
 import { useApp } from '../../state/AppState';
-import { HIGHLIGHT } from '../../lib/bible';
-import { useColors } from '../../theme';
-import { doubleTap, openDictionary, selectionWords } from '../../features/words'; // word tools: Dictionary (see below)
-import { shareVerseToChat } from '../../features/chat/nav'; // Chat: "Share to chat" in the selection bar
+import { SERIF, useColors } from '../../theme';
 
-const isDoubleTap = doubleTap(); // word tools: double-tap a word for its dictionary entry
-const covers = (n: Note, p: Place) => inRange(p, n.start, n.end);
-const tick = () => {
-  if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+const LONG_PRESS_MS = 400;
+const KNOB = 22;
+const tick = (strong = false) => {
+  if (Platform.OS !== 'web') (strong ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light) : Haptics.selectionAsync()).catch(() => {});
 };
+const key = (p: Place) => `${p.verse}:${p.word}`;
+type Sel = { start: Place; end: Place };
+/** A word's box in the chapter (with its space), and the width of its letters alone. */
+type Box = { x: number; y: number; w: number; h: number; tw: number };
+/** A note shown on the text: on the version read first, or (verse + 0.5) on the second; `orig` is the note itself. */
+type Shown = Note & { orig?: Note; shadow?: boolean };
+
+// ---------------------------------------------------------------------------------------------------------------
+// The selection bar's extra actions. Other parts of the app add theirs here (Share to chat, Dictionary, Commentary):
+// one entry each, with a comment saying whose it is. `show` can hide it (e.g. the dictionary on Chinese text).
+// ---------------------------------------------------------------------------------------------------------------
+export type SelectionContext = {
+  /** The selection: from start to end, in reading order. A word of the second version has verse v + 0.5. */
+  start: Place;
+  end: Place;
+  book: string;
+  chapter: number;
+  /** The version the selection starts in (its note goes there), and the one read first. */
+  textVersion: string;
+  version: string;
+  parallel: string | null;
+  /** The selected words (all of them), and each version's apart. */
+  quote: string;
+  mainQuote: string;
+  altQuote: string;
+  /** The selection as a verse to send in a chat (as the web app's Share to chat). */
+  sharedVerse: SharedVerse;
+  /** Each selected word, in order (verse may be v + 0.5 in the second version). */
+  words: ReaderWord[];
+  /** Whether the text the selection starts in is Chinese. */
+  chinese: boolean;
+  /** Clear the selection (most actions do, first). */
+  clear: () => void;
+};
+export type SelectionAction = { id: string; label: string; icon: IconName; onPress: (ctx: SelectionContext) => void; show?: (ctx: SelectionContext) => boolean };
+export const SELECTION_ACTIONS: SelectionAction[] = [
+  // (Other parts of the app add their actions here.)
+];
+
+// ---------------------------------------------------------------------------------------------------------------
+// A word: its own box, so its highlight fills the line exactly (rows meet, no gap and no overlap), and so the reader
+// knows where it is (for the handles, a press, the word nearest a finger).
+// ---------------------------------------------------------------------------------------------------------------
+type WordLook = { bg?: string; gapBg?: string; over?: boolean; gapOver?: boolean; under?: string; gapUnder?: boolean };
+const Word = memo(function Word({
+  id,
+  t: text,
+  gap,
+  look,
+  font,
+  onBox,
+}: {
+  id: string;
+  t: string;
+  gap: string;
+  look: WordLook | undefined;
+  font: TextStyle;
+  onBox: (id: string, l: LayoutRectangle) => void;
+}) {
+  const c = useColors();
+  const lineH = font.lineHeight as number;
+  // The selection over a highlight (its colour showing through), and a friend's underline: drawn over the word (and
+  // its space, when the next word has them too).
+  const extras = (over?: boolean, under?: string) => (
+    <>
+      {over ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: c.selOver }]} /> : null}
+      {under ? <View pointerEvents="none" style={[styles.underline, { backgroundColor: under, bottom: Math.round(lineH * 0.13) }]} /> : null}
+    </>
+  );
+  const wordText = (
+    <Text style={[font, look?.bg ? { backgroundColor: look.bg } : null]} onLayout={(e) => onBox(`${id}:t`, e.nativeEvent.layout)}>
+      {text}
+    </Text>
+  );
+  const gapText = gap ? <Text style={[font, look?.gapBg ? { backgroundColor: look.gapBg } : null]}>{gap}</Text> : null;
+  return (
+    <View onLayout={(e) => onBox(id, e.nativeEvent.layout)} style={styles.cell}>
+      {look?.over || look?.under ? (
+        <View>
+          {wordText}
+          {extras(look.over, look.under)}
+        </View>
+      ) : (
+        wordText
+      )}
+      {gapText && (look?.gapOver || look?.gapUnder) ? (
+        <View>
+          {gapText}
+          {extras(look.gapOver, look.gapUnder ? look.under : undefined)}
+        </View>
+      ) : (
+        gapText
+      )}
+    </View>
+  );
+});
+
+/** A note marker after the last word: a pencil on my notes with text, a friend's initial on theirs. */
+function Mark({ kind, color, letter, font, onPress, label }: { kind: 'mine' | 'friend'; color: Color; letter: string; font: TextStyle; onPress: () => void; label: string }) {
+  const c = useColors();
+  const size = Math.round((font.fontSize as number) * 0.62);
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={8} style={[styles.markCell, { height: font.lineHeight as number }]}>
+      <View style={[styles.mark, { width: size + 6, height: size + 6, borderRadius: (size + 6) / 2, backgroundColor: kind === 'mine' ? c.surface : BADGE[color], marginBottom: size * 0.7 }]}>
+        {kind === 'mine' ? (
+          <Ionicons name="pencil" size={size * 0.8} color={c.primary} />
+        ) : (
+          <Text style={{ color: '#fff', fontSize: size * 0.8, fontWeight: '700', lineHeight: size + 2 }}>{letter}</Text>
+        )}
+      </View>
+    </Pressable>
+  );
+}
 
 export default function Reader() {
   const c = useColors();
   const app = useApp();
-  const { position, setPosition, loadChapter, isChinese, versionInfo, prefs } = app;
-  const { book, chapter, version, verse: focusVerse } = position;
+  const lang = useLang();
+  const nav = useNavigation();
+  const { width: screenW } = useWindowDimensions();
+  const { position, loadChapter, isChinese, versionInfo, prefs, parallel, showFriends } = app;
+  const { book, chapter, version } = position;
   const chinese = isChinese(version);
 
   const [verses, setVerses] = useState<Verse[] | null>(null);
-  const [error, setError] = useState('');
-  const [sel, setSel] = useState<Selection | null>(null);
-  const [notesAt, setNotesAt] = useState<Place | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const [alt, setAlt] = useState<Verse[] | null>(null);
+  const [error, setError] = useState<{ text: string; own?: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [sel, setSelState] = useState<Sel | null>(null);
+  const [dragging, setDragging] = useState(false); // a handle or a held finger moving the selection
+  const [bars, setBarsState] = useState(true);
+  const [flash, setFlash] = useState<{ from: number; to: number; id: number } | null>(null);
+  const [progress, setProgress] = useState(0);
+  const flashAnim = useRef(new Animated.Value(0)).current;
+  const slideX = useRef(new Animated.Value(0)).current;
+  const fade = useRef(new Animated.Value(1)).current;
+  const barsY = useRef(new Animated.Value(0)).current;
   const scroll = useRef<ScrollViewInstance>(null);
-  const paraY = useRef<number[]>([]);
+  const selRef = useRef<Sel | null>(null);
+  selRef.current = sel;
+  const setSel = (s: Sel | null) => {
+    selRef.current = s;
+    setSelState(s);
+  };
 
+  const altVersion = parallel && parallel !== version ? parallel : null;
+  const fontSize = prefs.fontSize;
+  const lh = Math.round(fontSize * 1.9);
+  const gutter = Math.round(fontSize * 1.5);
+
+  // ---- the chapter (and the second version's) ----
+  const slideFrom = useRef(0);
   useEffect(() => {
     let live = true;
     setVerses(null);
-    setError('');
+    setAlt(null);
+    setError(null);
     setSel(null);
-    paraY.current = [];
+    boxes.current = { verse: new Map(), row: new Map(), word: new Map() };
     loadChapter(version, book, chapter)
-      .then((v) => live && setVerses(v))
-      .catch((e) => live && setError(e?.message || "Couldn't load this chapter."));
+      .then(async (v) => {
+        if (!live) return;
+        const second = altVersion ? await loadChapter(altVersion, book, chapter).catch(() => null) : null;
+        if (!live) return;
+        setAlt(second);
+        setVerses(v);
+        if (slideFrom.current) {
+          slideX.setValue(slideFrom.current * Math.min(120, screenW * 0.3));
+          fade.setValue(0);
+          Animated.parallel([
+            Animated.timing(slideX, { toValue: 0, duration: 220, useNativeDriver: Platform.OS !== 'web' }),
+            Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: Platform.OS !== 'web' }),
+          ]).start();
+          slideFrom.current = 0;
+        }
+      })
+      .catch((e) => {
+        if (!live) return;
+        const vi = versionInfo(version);
+        const own = !!vi.mine && e?.status === 404;
+        // Say which version and why (no connection, the server restarting…), with a button to try again.
+        const text = own
+          ? t(`${vi.short} doesn't have this chapter — adding it may not have finished. Repair it from the EPUB it came from.`)
+          : e?.status === 0
+            ? t(`${vi.name} needs a connection the first time you open a chapter.`)
+            : !e?.status || e.status >= 500
+              ? t(`${vi.short}: the server isn't answering right now (${e?.status || e?.message}). Try again in a moment.`)
+              : `${vi.short}: ${t(e.message)}`;
+        setError({ text, own });
+      });
     return () => {
       live = false;
     };
-  }, [version, book, chapter, loadChapter, attempt]);
+  }, [version, altVersion, book, chapter, loadChapter, attempt]);
 
-  const tokens = useMemo(() => (verses || []).map(([t]) => verseTokens(t, chinese)), [verses, chinese]);
-  const here = (n: Note) => n.book === book && n.chapter === chapter && n.version === version;
-  const mine = useMemo(() => app.myNotes.filter(here).sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0)), [app.myNotes, book, chapter, version]);
-  const friends = useMemo(() => app.friendNotes.filter(here), [app.friendNotes, book, chapter, version]);
+  const tokens = useMemo(() => (verses || []).map(([s]) => verseTokens(s, chinese)), [verses, chinese]);
+  const altChinese = altVersion ? isChinese(altVersion) : false;
+  const altTokens = useMemo(() => (alt ? alt.map(([s]) => verseTokens(s, altChinese)) : null), [alt, altChinese]);
+  const words = useMemo(() => readerWords(tokens, altTokens), [tokens, altTokens]);
 
-  // Each word's highlight colour (the newest of my notes wins) and whether a friend's note covers it.
-  const marks = useMemo(() => {
-    const color = new Map<string, Color>();
-    const friend = new Map<string, Color>();
-    tokens.forEach((verse, vi) =>
-      verse.forEach((_, w) => {
-        const p = { verse: vi + 1, word: w };
-        const k = `${p.verse}:${w}`;
-        for (const n of mine) if (covers(n, p)) color.set(k, n.color);
-        for (const n of friends) if (covers(n, p)) friend.set(k, n.color);
-      }),
-    );
-    return { color, friend };
-  }, [tokens, mine, friends]);
+  // ---- the notes on this page (as pageNotes in the web app) ----
+  const { mine, friends } = useMemo(() => {
+    const inChapter = (n: Note) => n.book === book && n.chapter === chapter;
+    const byCreated = (a: Note, b: Note) => (a.createdAt || 0) - (b.createdAt || 0);
+    const here = (v: string) => (n: Note) => inChapter(n) && (n.version || 'web') === v;
+    const allFriends = showFriends ? app.friendNotes : [];
+    const m: Shown[] = app.myNotes.filter(here(version)).sort(byCreated);
+    const f: Shown[] = allFriends.filter(here(version));
+    if (!altVersion || !altTokens) return { mine: m, friends: f };
+    const shift = (n: Note): Shown => ({ ...n, start: { ...n.start, verse: n.start.verse + 0.5 }, end: { ...n.end, verse: n.end.verse + 0.5 }, orig: n });
+    // A note covering both versions also highlights its words in the other one (same colour, no second marker).
+    const shadows = (list: Note[]): Shown[] =>
+      list
+        .filter((n) => inChapter(n) && n.alt?.start && n.alt?.end)
+        .flatMap((n) => {
+          const a = n.alt!;
+          if ((n.version || 'web') === version && a.version === altVersion)
+            return [{ ...n, body: '', shadow: true, start: { ...a.start!, verse: a.start!.verse + 0.5 }, end: { ...a.end!, verse: a.end!.verse + 0.5 }, orig: n }];
+          if ((n.version || 'web') === altVersion && a.version === version) return [{ ...n, body: '', shadow: true, start: a.start!, end: a.end!, orig: n }];
+          return [];
+        });
+    return {
+      mine: [...m, ...app.myNotes.filter(here(altVersion)).sort(byCreated).map(shift), ...shadows(app.myNotes)],
+      friends: [...f, ...allFriends.filter(here(altVersion)).map(shift), ...shadows(allFriends)],
+    };
+  }, [app.myNotes, app.friendNotes, showFriends, book, chapter, version, altVersion, altTokens]);
 
-  // Paragraphs of verse indexes (a verse with the paragraph mark starts a new one).
-  const paragraphs = useMemo(() => {
-    const out: number[][] = [];
-    (verses || []).forEach(([, para], vi) => {
-      if (!out.length || (para && vi)) out.push([]);
-      out[out.length - 1].push(vi);
-    });
+  const notesAt = useCallback(
+    (p: Place) => {
+      const at = (n: Shown) => inRange(p, n.start, n.end);
+      const orig = (n: Shown) => (n.orig || n) as Note;
+      // A note on both versions is placed twice (its words in each): list it once.
+      const once = (list: Shown[]) => [...new Map(list.filter(at).map(orig).map((n) => [n.id, n])).values()];
+      return { mine: once(mine), friends: once(friends) };
+    },
+    [mine, friends],
+  );
+
+  // ---- how each word looks: highlight (the newest note on top), friends' underline, the selection ----
+  const looks = useMemo(() => {
+    const out = new Map<string, WordLook>();
+    const top = (list: Shown[], p: Place) => {
+      let hit: Shown | null = null;
+      for (const n of list) if (inRange(p, n.start, n.end)) hit = n;
+      return hit;
+    };
+    const inSel = (p: Place) => !!sel && inRange(p, sel.start, sel.end);
+    const rows: [number, ReturnType<typeof verseTokens>][] = [];
+    tokens.forEach((v, i) => rows.push([i + 1, v]));
+    altTokens?.forEach((v, i) => rows.push([i + 1.5, v]));
+    for (const [verse, list] of rows) {
+      list.forEach((tok, w) => {
+        const p = { verse, word: w };
+        const q = { verse, word: w + 1 };
+        const m = top(mine, p);
+        const f = top(friends, p);
+        const s = inSel(p);
+        if (!m && !f && !s) return;
+        const m2 = tok.gap ? top(mine, q) : null;
+        const f2 = tok.gap ? top(friends, q) : null;
+        const sGap = s && !!tok.gap && inSel(q);
+        const look: WordLook = {};
+        if (m) look.bg = c.highlight[m.color];
+        else if (s) look.bg = c.sel;
+        if (m && m2 === m) look.gapBg = c.highlight[m.color];
+        else if (sGap && !m) look.gapBg = c.sel;
+        if (s && m) {
+          look.over = true;
+          look.gapOver = sGap;
+        }
+        if (f) {
+          look.under = UNDERLINE[f.color];
+          look.gapUnder = f2 === f;
+        }
+        out.set(key(p), look);
+      });
+    }
     return out;
+  }, [tokens, altTokens, mine, friends, sel, c]);
+
+  // ---- markers: one per note (a note on both versions only at its own place) ----
+  const marks = useMemo(() => {
+    const out = new Map<string, { kind: 'mine' | 'friend'; color: Color; letter: string; label: string; at: Place }[]>();
+    const marked = new Set<string>();
+    const once = (n: Shown) => {
+      const id = (n.orig || n).id;
+      if (marked.has(id)) return false;
+      marked.add(id);
+      return true;
+    };
+    const ownFirst = (list: Shown[]) => [...list].sort((a, b) => (a.shadow ? 1 : 0) - (b.shadow ? 1 : 0));
+    const add = (n: Shown, kind: 'mine' | 'friend') => {
+      const k = key(n.end);
+      const who = dn(n.author);
+      out.set(k, [...(out.get(k) || []), { kind, color: n.color, letter: firstChar(who), label: kind === 'mine' ? t('Your note') : t(`Note from ${who}`), at: n.end }]);
+    };
+    for (const n of ownFirst(mine)) if (n.body && once(n)) add(n, 'mine');
+    for (const n of ownFirst(friends)) if (once(n)) add(n, 'friend');
+    return out;
+  }, [mine, friends, lang]);
+
+  // ---- where everything is (relative to the chapter's box) ----
+  const boxes = useRef({ verse: new Map<number, LayoutRectangle>(), row: new Map<number, LayoutRectangle>(), word: new Map<string, LayoutRectangle>() });
+  const [layoutTick, setLayoutTick] = useState(0);
+  const layoutTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const relayout = () => {
+    if (layoutTimer.current) return;
+    layoutTimer.current = setTimeout(() => {
+      layoutTimer.current = null;
+      setLayoutTick((n) => n + 1);
+    }, 30);
+  };
+  const onWordBox = useCallback((id: string, l: LayoutRectangle) => {
+    boxes.current.word.set(id, l);
+    if (selRef.current) relayout();
+  }, []);
+  const wordBox = (p: Place): Box | null => {
+    const b = boxes.current;
+    const v = Math.floor(p.verse);
+    const vb = b.verse.get(v);
+    const rb = b.row.get(p.verse);
+    const wb = b.word.get(key(p));
+    if (!vb || !rb || !wb) return null;
+    return { x: vb.x + rb.x + wb.x, y: vb.y + rb.y + wb.y, w: wb.width, h: wb.height, tw: b.word.get(`${key(p)}:t`)?.width ?? wb.width };
+  };
+  // The word at a point of the chapter's box: exactly (a press on the space after a word counts as that word), or the
+  // nearest one (preferring the same line), for a finger moving a selection.
+  const wordAt = (x: number, y: number, nearest: boolean): Place | null => {
+    let best: Place | null = null;
+    let bestD = Infinity;
+    for (const w of words) {
+      const r = wordBox(w);
+      if (!r) continue;
+      const dx = x < r.x ? r.x - x : x > r.x + r.w ? x - (r.x + r.w) : 0;
+      const dy = y < r.y ? r.y - y : y > r.y + r.h ? y - (r.y + r.h) : 0;
+      if (!dx && !dy) return { verse: w.verse, word: w.word };
+      const d = dy * 4 + dx;
+      if (d < bestD) {
+        bestD = d;
+        best = { verse: w.verse, word: w.word };
+      }
+    }
+    return nearest ? best : null;
+  };
+  // A verse number (or the second version's arrow) at a point: its verse (v, or v + 0.5).
+  const markAt = (x: number, y: number): number | null => {
+    for (const [v, vb] of boxes.current.verse) {
+      if (x > vb.x + gutter + 2 || x < vb.x - 4) continue;
+      for (const rv of [v, v + 0.5]) {
+        const rb = boxes.current.row.get(rv);
+        if (!rb) continue;
+        const top = vb.y + rb.y;
+        if (y >= top && y <= top + lh) return rv;
+      }
+    }
+    return null;
+  };
+  const versesOf = (v: number) => words.filter((w) => w.verse === v);
+
+  // ---- the scroller: where it is on the screen, and how far down ----
+  const scrollY = useRef(0);
+  const viewport = useRef({ x: 0, y: 0, w: 0, h: 0 });
+  const chapterTop = useRef(0);
+  const scrollerRef = useRef<ViewInstance>(null);
+  // Where the chapter's box was on the screen, and how far down the page was then.
+  const chapterWin = useRef({ x: 0, y: 0, scroll: 0 });
+  const measureChapter = () => {
+    const at = scrollY.current;
+    chapterRef.current?.measureInWindow((x, y) => {
+      chapterWin.current = { x, y, scroll: at };
+    });
+  };
+  const measureScroller = () => {
+    scrollerRef.current?.measureInWindow((x, y, w, h) => {
+      viewport.current = { x, y, w, h };
+    });
+    measureChapter();
+  };
+  // A point on the screen, in the chapter's box.
+  const toChapter = (pageX: number, pageY: number) => ({
+    x: pageX - chapterWin.current.x,
+    y: pageY - chapterWin.current.y + (scrollY.current - chapterWin.current.scroll),
+  });
+  const contentH = useRef(1);
+  const touched = useRef(false);
+  const lastTop = useRef(0);
+  const onScroll = (y: number) => {
+    scrollY.current = y;
+    const frac = Math.min(1, Math.max(0, y / Math.max(1, contentH.current - viewport.current.h)));
+    setProgress(frac);
+    // Reading on down slides the bars away (the reader's own scrolling, not while text is selected).
+    if (touched.current && y > lastTop.current + 6 && y > 60 && !selRef.current) setBars(false);
+    lastTop.current = y;
+    if (selRef.current) relayout();
+  };
+  const topVisibleVerse = () => {
+    for (const [v, vb] of [...boxes.current.verse].sort((a, b) => a[0] - b[0])) if (vb.y + vb.height + chapterTop.current > scrollY.current + 8) return v;
+    return 1;
+  };
+
+  // ---- the bars ----
+  const setBars = (show: boolean) => setBarsState(show);
+  useEffect(() => {
+    Animated.timing(barsY, { toValue: bars ? 0 : -80, duration: 180, useNativeDriver: Platform.OS !== 'web' }).start();
+    (nav as any).setOptions({ tabBarStyle: bars ? { backgroundColor: c.background, borderTopColor: c.border } : { display: 'none' } });
+  }, [bars, c]);
+  useEffect(() => {
+    const unsub = (nav as any).addListener?.('blur', () => setBars(true));
+    return unsub;
+  }, [nav]);
+  // Coming back to the Bible: friends' new notes (and any notes written offline sent).
+  useFocusEffect(
+    useCallback(() => {
+      app.refreshNotes().catch(() => {});
+    }, [app.refreshNotes]),
+  );
+
+  // ---- turning the page ----
+  const neighbour = (dir: number) => {
+    const i = BOOKS.findIndex((b) => b.id === book);
+    let b = i;
+    let ch = chapter + dir;
+    if (ch < 1) {
+      if (b === 0) return null;
+      b -= 1;
+      ch = BOOKS[b].chapters;
+    } else if (ch > BOOKS[b].chapters) {
+      if (b === BOOKS.length - 1) return null;
+      b += 1;
+      ch = 1;
+    }
+    return { book: BOOKS[b].id, chapter: ch };
+  };
+  const goChapter = (dir: number) => {
+    const to = neighbour(dir);
+    setBars(false); // turning the page hides the bars (a tap in the middle brings them back)
+    if (!to) {
+      toast(dir > 0 ? 'This is the last chapter of the Bible.' : 'This is the first chapter of the Bible.');
+      return;
+    }
+    slideFrom.current = dir;
+    scrollY.current = 0;
+    app.setPosition(to);
+  };
+  // Which side of the page a tap is on: -1 near the left edge, 1 near the right, 0 elsewhere (12%, at least 42).
+  const sideOf = (pageX: number) => {
+    const { x, w } = viewport.current;
+    const zone = Math.max(42, w * 0.12);
+    return pageX < x + zone ? -1 : pageX > x + w - zone ? 1 : 0;
+  };
+
+  // ---- arriving at a place (a note, a bookmark, a shared verse): there, lit up for a moment ----
+  const arrived = useRef(0);
+  useEffect(() => {
+    const a = app.arrival;
+    if (!a || a.id === arrived.current || a.book !== book || a.chapter !== chapter || !verses) return;
+    const go = () => {
+      const vb = a.verse ? boxes.current.verse.get(a.verse) : null;
+      if (a.verse && !vb) return false;
+      arrived.current = a.id;
+      if (vb) {
+        const y = chapterTop.current + vb.y - Math.max(0, viewport.current.h / 2 - vb.height / 2);
+        scroll.current?.scrollTo({ y: Math.max(0, y), animated: false });
+        const last = Math.min(verses.length, Math.max(a.verse!, a.select ? Math.floor(a.select.end.verse) : a.until || a.verse!));
+        setFlash({ from: a.verse!, to: last, id: a.id });
+        flashAnim.setValue(1);
+        Animated.timing(flashAnim, { toValue: 0, duration: 1600, delay: 150, useNativeDriver: false }).start();
+      } else scroll.current?.scrollTo({ y: 0, animated: false });
+      if (a.select) setSel(a.select);
+      return true;
+    };
+    if (go()) return;
+    const id = setInterval(() => go() && clearInterval(id), 60);
+    const stop = setTimeout(() => clearInterval(id), 3000);
+    return () => {
+      clearInterval(id);
+      clearTimeout(stop);
+    };
+  }, [app.arrival, verses, book, chapter, layoutTick]);
+
+  // ---- gestures on the text ----
+  type Press = {
+    x: number; y: number; t: number; word: Place | null; mark: number | null; timer?: ReturnType<typeof setTimeout>;
+    sliding?: boolean; done?: boolean; horiz: boolean | null; dx: number; moved: boolean; lastX: number; lastY: number;
+  };
+  const press = useRef<Press | null>(null);
+  const lastTap = useRef<{ word: Place; time: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const lastMarkTap = useRef<{ v: number; time: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const [scrollOk, setScrollOk] = useState(true);
+  const holding = useRef(false); // (web: stop the page scrolling while a finger moves the selection)
+  const auto = useRef<ReturnType<typeof setInterval> | null>(null);
+  const stopAuto = () => {
+    if (auto.current) clearInterval(auto.current);
+    auto.current = null;
+  };
+  // Scroll when the finger nears the top or bottom of the text.
+  const autoScrollFor = (pageY: number, onTick: () => void) => {
+    stopAuto();
+    const { y, h } = viewport.current;
+    const top = y + 50;
+    const bottom = y + h - 60;
+    const speed = pageY < top ? -(top - pageY) / 4 : pageY > bottom ? (pageY - bottom) / 4 : 0;
+    if (!speed) return;
+    auto.current = setInterval(() => {
+      const max = Math.max(0, contentH.current - viewport.current.h);
+      const next = Math.max(0, Math.min(max, scrollY.current + speed));
+      if (next === scrollY.current) return;
+      scrollY.current = next;
+      scroll.current?.scrollTo({ y: next, animated: false });
+      onTick();
+    }, 16);
+  };
+
+  const showNotesAt = (p: Place) => {
+    const here = notesAt(p);
+    if (!here.mine.length && !here.friends.length) return;
+    if (here.mine.length === 1 && !here.friends.length) return openNoteViewer(here.mine[0]);
+    openSheet((close) => <NotesHere at={p} notesAt={notesAt} close={close} />, { label: 'Notes on this passage' });
+  };
+
+  const selectVerse = (v: number) => {
+    const ws = versesOf(v);
+    if (!ws.length) return;
+    tick(true);
+    setSel({ start: { verse: v, word: 0 }, end: { verse: v, word: ws[ws.length - 1].word } });
+  };
+
+  const endPress = (pageX: number, pageY: number, cancelled: boolean) => {
+    const p = press.current;
+    press.current = null;
+    if (!p) return;
+    if (p.timer) clearTimeout(p.timer);
+    stopAuto();
+    if (p.sliding) {
+      holding.current = false;
+      setScrollOk(true);
+      setDragging(false);
+      return;
+    }
+    if (p.horiz) {
+      Animated.timing(slideX, { toValue: 0, duration: 160, useNativeDriver: Platform.OS !== 'web' }).start();
+      if (!cancelled && Math.abs(p.dx) > 75) goChapter(p.dx < 0 ? 1 : -1);
+      return;
+    }
+    if (p.done || cancelled || p.moved || Date.now() - p.t > 600) return;
+    const now = Date.now();
+    const side = sideOf(p.x);
+    // Double tap a verse number (or the arrow): select the verse. A single tap there acts like any other tap.
+    if (p.mark != null) {
+      const v = p.mark;
+      if (lastMarkTap.current && lastMarkTap.current.v === v && now - lastMarkTap.current.time < 350) {
+        clearTimeout(lastMarkTap.current.timer);
+        lastMarkTap.current = null;
+        setBars(false);
+        selectVerse(v);
+        return;
+      }
+      if (lastMarkTap.current) clearTimeout(lastMarkTap.current.timer);
+      lastMarkTap.current = {
+        v, time: now,
+        timer: setTimeout(() => {
+          lastMarkTap.current = null;
+          if (selRef.current) setSel(null);
+          else if (side) goChapter(side);
+          else setBars(!barsRef.current);
+        }, 300),
+      };
+      return;
+    }
+    const single = () => {
+      if (selRef.current) return setSel(null);
+      if (side) return goChapter(side); // a tap near a side turns the page, and only that
+      // A tap on a word with notes opens them; any other tap shows or hides the bars.
+      const here = p.word ? notesAt(p.word) : { mine: [], friends: [] };
+      if (here.mine.length || here.friends.length) showNotesAt(p.word!);
+      else setBars(!barsRef.current);
+    };
+    if (!p.word || !hooks.openDictionary) return single();
+    // A second tap on the same word soon after is a double tap: straight to the dictionary (when it's in the app).
+    if (lastTap.current && now - lastTap.current.time < 320 && !cmpPlace(lastTap.current.word, p.word)) {
+      clearTimeout(lastTap.current.timer);
+      lastTap.current = null;
+      setBars(false);
+      const w = words.find((x) => !cmpPlace(x, p.word!));
+      if (w) hooks.openDictionary(w.t, { book, chapter, version: w.alt ? altVersion! : version, verse: Math.floor(w.verse), word: w.word });
+      return;
+    }
+    if (lastTap.current) clearTimeout(lastTap.current.timer);
+    lastTap.current = { word: p.word, time: now, timer: setTimeout(() => ((lastTap.current = null), single()), 280) };
+  };
+  const barsRef = useRef(bars);
+  barsRef.current = bars;
+
+  const responder = {
+    onStartShouldSetResponder: () => true,
+    onMoveShouldSetResponderCapture: (e: GestureResponderEvent) => {
+      // A sideways swipe is the reader's even if a marker took the press.
+      const p = press.current;
+      if (!p) return false;
+      const dx = e.nativeEvent.pageX - p.x;
+      const dy = e.nativeEvent.pageY - p.y;
+      return !p.sliding && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.3;
+    },
+    onResponderTerminationRequest: () => !(press.current?.sliding || press.current?.horiz),
+    onResponderGrant: (e: GestureResponderEvent) => {
+      measureScroller();
+      touched.current = true;
+      const { pageX, pageY } = e.nativeEvent;
+      if (press.current?.timer) clearTimeout(press.current.timer);
+      const pt = toChapter(pageX, pageY);
+      const mark = markAt(pt.x, pt.y);
+      const word = mark == null ? wordAt(pt.x, pt.y, false) : null;
+      const p: Press = { x: pageX, y: pageY, t: Date.now(), word, mark, dx: 0, moved: false, horiz: null, lastX: pageX, lastY: pageY };
+      press.current = p;
+      // A long press on a verse number or the arrow selects that whole verse.
+      if (mark != null) {
+        p.timer = setTimeout(() => {
+          if (press.current !== p) return;
+          p.done = true;
+          selectVerse(mark);
+        }, LONG_PRESS_MS);
+        return;
+      }
+      if (!word) return;
+      // Hold a word: it's selected, and sliding on extends the selection from it.
+      p.timer = setTimeout(() => {
+        if (press.current !== p) return;
+        p.sliding = true;
+        holding.current = true;
+        setScrollOk(false);
+        setDragging(true);
+        tick(true);
+        setSel({ start: word, end: word });
+      }, LONG_PRESS_MS);
+    },
+    onResponderMove: (e: GestureResponderEvent) => {
+      const p = press.current;
+      if (!p) return;
+      const { pageX, pageY } = e.nativeEvent;
+      p.lastX = pageX;
+      p.lastY = pageY;
+      const dx = pageX - p.x;
+      const dy = pageY - p.y;
+      if (p.sliding) {
+        const update = () => {
+          const pt = toChapter(p.lastX, p.lastY);
+          const q = wordAt(pt.x, pt.y, true);
+          if (!q || !p.word) return;
+          const next = cmpPlace(q, p.word) < 0 ? { start: q, end: p.word } : { start: p.word, end: q };
+          const s = selRef.current;
+          if (!s || cmpPlace(s.start, next.start) || cmpPlace(s.end, next.end)) setSel(next);
+        };
+        update();
+        autoScrollFor(pageY, update);
+        return;
+      }
+      if (!p.moved && Math.hypot(dx, dy) > 10) {
+        p.moved = true;
+        if (p.timer) clearTimeout(p.timer);
+        if (p.horiz == null) p.horiz = Math.abs(dx) > Math.abs(dy) * 1.3 && !selRef.current;
+      }
+      if (p.horiz) {
+        p.dx = dx;
+        slideX.setValue(dx * 0.5);
+      }
+    },
+    onResponderRelease: (e: GestureResponderEvent) => endPress(e.nativeEvent.pageX, e.nativeEvent.pageY, false),
+    onResponderTerminate: () => endPress(0, 0, true),
+  };
+
+  // Web: a finger moving the selection doesn't scroll the page, a long press doesn't open the browser's menu.
+  const chapterRef = useRef<ViewInstance>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const el = chapterRef.current as unknown as HTMLElement | null;
+    if (!el?.addEventListener) return;
+    const move = (ev: TouchEvent) => {
+      if (holding.current) ev.preventDefault();
+    };
+    const menu = (ev: Event) => ev.preventDefault();
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('contextmenu', menu);
+    (el.style as any).webkitTouchCallout = 'none';
+    el.style.userSelect = 'none';
+    (el.style as any).webkitUserSelect = 'none';
+    return () => {
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('contextmenu', menu);
+    };
   }, [verses]);
 
-  const lastWord = (v: number) => Math.max(0, (tokens[v - 1]?.length || 1) - 1);
-
-  // word tools: the selected words' dictionary entry (the dictionary is English–Chinese: not on Chinese text).
-  const dictionary = (s: Selection) =>
-    openDictionary({ words: selectionWords(tokens, s.start, s.end), book, chapter, verse: s.start.verse, lang: versionInfo(version).lang });
-  const tapWord = (p: Place) => {
-    if (!chinese && isDoubleTap(`${book}/${chapter}/${p.verse}:${p.word}`)) { // word tools: double tap
-      setSel({ anchor: p, start: p, end: p });
-      dictionary({ anchor: p, start: p, end: p });
-      return;
-    }
-    if (sel) {
-      if (!cmpPlace(sel.start, sel.end) && !cmpPlace(sel.start, p)) setSel(null);
-      else setSel(extend(sel.anchor, p));
-      tick();
-      return;
-    }
-    if (mine.some((n) => covers(n, p)) || friends.some((n) => covers(n, p))) {
-      setNotesAt(p);
-      return;
-    }
-    setSel({ anchor: p, start: p, end: p });
-    tick();
-  };
-  const pressWord = (p: Place) => {
-    setSel(sel ? extend(sel.anchor, p) : { anchor: p, start: p, end: p });
-    tick();
-  };
-  const tapVerse = (v: number) => {
-    const s = { verse: v, word: 0 };
-    const e = { verse: v, word: lastWord(v) };
-    if (!sel) setSel({ anchor: s, start: s, end: e });
-    else setSel({ anchor: sel.anchor, start: cmpPlace(s, sel.start) < 0 ? s : sel.start, end: cmpPlace(e, sel.end) > 0 ? e : sel.end });
-    tick();
-  };
-
-  const draft = (color: Color): Note => {
-    const { start, end } = sel!;
+  // ---- the selection handles ----
+  const handleGesture = (role: 'start' | 'end') => {
+    let grab = { dx: 0, dy: 0 };
+    let anchor: Place | null = null;
+    let last = { x: 0, y: 0 };
+    let mine: 'start' | 'end' = role;
+    const update = () => {
+      const pt = toChapter(last.x - grab.dx, last.y - grab.dy);
+      const q = wordAt(pt.x, pt.y, true);
+      if (!q || !anchor) return;
+      const before = cmpPlace(q, anchor) < 0;
+      mine = before ? 'start' : 'end'; // (crossed the other handle: the finger keeps "its" end)
+      const next = before ? { start: q, end: anchor } : { start: anchor, end: q };
+      const s = selRef.current;
+      if (!s || cmpPlace(s.start, next.start) || cmpPlace(s.end, next.end)) setSel(next);
+    };
     return {
-      id: newId(), book, chapter, version, start: { ...start }, end: { ...end }, color,
-      quote: quoteOf(tokens, start, end), body: '', parts: { main: partsOf(tokens, start, end), alt: [] }, createdAt: Date.now(),
+      onStartShouldSetResponder: () => true,
+      onResponderTerminationRequest: () => false,
+      onResponderGrant: (e: GestureResponderEvent) => {
+        measureScroller();
+        const s = selRef.current;
+        if (!s) return;
+        mine = role;
+        anchor = role === 'start' ? s.end : s.start;
+        const b = wordBox(role === 'start' ? s.start : s.end);
+        const pt = toChapter(e.nativeEvent.pageX, e.nativeEvent.pageY);
+        // Aim at the word the handle is on: keep the finger's offset from that word's edge.
+        grab = b ? { dx: pt.x - (role === 'start' ? b.x + 2 : b.x + b.tw - 2), dy: pt.y - (b.y + b.h / 2) } : { dx: 0, dy: role === 'start' ? -24 : 24 };
+        last = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
+        holding.current = true;
+        setScrollOk(false);
+        setDragging(true);
+      },
+      onResponderMove: (e: GestureResponderEvent) => {
+        last = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
+        update();
+        autoScrollFor(last.y, update);
+      },
+      onResponderRelease: () => {
+        stopAuto();
+        holding.current = false;
+        setScrollOk(true);
+        setDragging(false);
+      },
+      onResponderTerminate: () => {
+        stopAuto();
+        holding.current = false;
+        setScrollOk(true);
+        setDragging(false);
+      },
     };
   };
-  const sameRange = (n: Note) => sel && !cmpPlace(n.start, sel.start) && !cmpPlace(n.end, sel.end);
+  const startHandle = useMemo(() => handleGesture('start'), [words, verses]);
+  const endHandle = useMemo(() => handleGesture('end'), [words, verses]);
 
-  const highlight = async (color: Color) => {
-    const existing = mine.find(sameRange);
-    const note = existing ? { ...existing, color } : draft(color);
-    setSel(null);
-    try {
-      await app.saveNote(note);
-    } catch (e: any) {
-      setError(e?.message || "Couldn't save the highlight.");
-    }
+  // ---- what the selection makes ----
+  const ctx = useMemo((): SelectionContext | null => {
+    if (!sel) return null;
+    const { start, end } = sel;
+    const inAlt = isAltPlace(start);
+    const textVersion = inAlt && altVersion ? altVersion : version;
+    const main = selectedQuote(words, sel, 'main');
+    const second = altVersion ? selectedQuote(words, sel, 'alt') : '';
+    const mainVersion = main ? version : altVersion || version;
+    const sharedVerse: SharedVerse = {
+      book, chapter, start: Math.floor(start.verse), end: Math.floor(end.verse), version: mainVersion, label: versionInfo(mainVersion).short,
+      text: (main || second).slice(0, 2000),
+      parts: main ? { main: selectedParts(words, sel, 'main'), alt: second ? selectedParts(words, sel, 'alt') : [] } : { main: selectedParts(words, sel, 'alt'), alt: [] },
+      ...(main && second && altVersion ? { alt: { version: altVersion, label: versionInfo(altVersion).short, text: second.slice(0, 2000) } } : {}),
+    };
+    return {
+      start, end, book, chapter, textVersion, version, parallel: altVersion, quote: selectedQuote(words, sel), mainQuote: main, altQuote: second,
+      sharedVerse, words: words.filter((w) => inRange(w, start, end)), chinese: isChinese(textVersion), clear: () => setSel(null),
+    };
+  }, [sel, words, version, altVersion, book, chapter]);
+
+  // A new note on the selection: on the version it starts in, keeping each version's words apart.
+  const draft = (color: Color): Note => {
+    const { start, end } = sel!;
+    const inAlt = isAltPlace(start);
+    const textVersion = inAlt && altVersion ? altVersion : version;
+    const ownQ = selectedQuote(words, sel!, inAlt ? 'alt' : 'main');
+    const otherQ = altVersion ? selectedQuote(words, sel!, inAlt ? 'main' : 'alt') : '';
+    const inSel = words.filter((x) => inRange(x, start, end));
+    const own = inSel.filter((x) => x.alt === inAlt);
+    const others = inSel.filter((x) => x.alt !== inAlt);
+    const from = own[0] || start;
+    const to = own[own.length - 1] || end;
+    const otherRange = others.length
+      ? { start: { verse: Math.floor(others[0].verse), word: others[0].word }, end: { verse: Math.floor(others[others.length - 1].verse), word: others[others.length - 1].word } }
+      : {};
+    return {
+      id: newId(), book, chapter, version: textVersion, color, body: '', createdAt: Date.now(),
+      start: { verse: Math.floor(from.verse), word: from.word }, end: { verse: Math.floor(to.verse), word: to.word },
+      quote: ownQ || selectedQuote(words, sel!),
+      parts: { main: selectedParts(words, sel!, inAlt ? 'alt' : 'main'), alt: ownQ && otherQ ? selectedParts(words, sel!, inAlt ? 'main' : 'alt') : [] },
+      ...(ownQ && otherQ && altVersion ? { alt: { version: inAlt ? version : altVersion, quote: otherQ, ...otherRange } } : {}),
+    };
   };
-  const openEditor = (note: Note) => {
-    app.setDraft(note);
-    setNotesAt(null);
+  const sameRange = (n: Note) => {
+    if (!sel) return false;
+    const d = draft(n.color);
+    return n.version === d.version && !cmpPlace(n.start, d.start) && !cmpPlace(n.end, d.end);
+  };
+  const existing = sel ? app.myNotes.find((n) => n.book === book && n.chapter === chapter && sameRange(n)) : undefined;
+  const highlight = (color: Color) => {
+    app.saveNote(existing ? { ...existing, color } : draft(color));
     setSel(null);
-    router.push('/note');
+    toast('Highlighted');
   };
   const copy = async () => {
     if (!sel) return;
-    await Clipboard.setStringAsync(`${quoteOf(tokens, sel.start, sel.end)} — ${noteRef({ book, chapter, ...sel }, chinese)} (${versionInfo(version).short})`);
+    // A complete sentence gets its reference; a word or phrase is copied as is.
+    const q = selectedQuote(words, sel);
+    const text = hasFullSentence(words, sel) ? `${q} — ${ref(draft('yellow'))}` : q;
+    try {
+      await Clipboard.setStringAsync(text);
+      toast('Copied');
+    } catch {
+      toast("Couldn't copy");
+    }
     setSel(null);
   };
 
-  const go = (delta: number) => {
-    const i = BOOKS.findIndex((b) => b.id === book);
-    let b = i, ch = chapter + delta;
-    if (ch < 1) { if (b === 0) return; b -= 1; ch = BOOKS[b].chapters; }
-    else if (ch > BOOKS[b].chapters) { if (b === BOOKS.length - 1) return; b += 1; ch = 1; }
-    setPosition({ book: BOOKS[b].id, chapter: ch });
+  // ---- the title bar ----
+  const versionsLabel = altVersion ? `${versionInfo(version).short} + ${versionInfo(altVersion).short}` : versionInfo(version).short;
+  const bookmarkPlace = () => {
+    const v = topVisibleVerse();
+    return { kind: 'bible' as const, book, chapter, verse: v, version, label: `${uiBookName(book)} ${chapter}:${v}` };
   };
+  const marked = !!app.bookmarkAt('bible', book, chapter);
+  const menu = (): MenuItem[] => [
+    { id: 'bible-version', label: 'Bible versions', icon: 'language-outline', action: () => router.push('/versions') },
+    {
+      id: 'open-commentary', label: 'Commentary', icon: 'chatbox-ellipses-outline',
+      // Set by the commentary part of the app.
+      action: () => (hooks.openCommentary ? hooks.openCommentary(topVisibleVerse()) : toast("Commentaries aren't in this app yet.")),
+    },
+    { id: 'bible-notes', label: 'Notes', icon: 'document-text-outline', action: () => router.navigate('/notes') },
+    { id: 'bookmarks', label: 'Bookmarks', icon: 'bookmarks-outline', action: () => router.push('/bookmarks') },
+    { id: 'show-friends', label: "Friends' notes", icon: 'people-outline', toggle: { get: () => app.showFriends, set: (on) => app.setSetting('showFriends', on) } },
+    { id: 'text-size', label: 'Text size', icon: 'text-outline', popover: () => <TextSize /> },
+    { id: 'bible-info', label: 'Bible info', icon: 'information-circle-outline', action: () => openSheet(() => <BibleInfo id={version} second={altVersion} />, { label: 'Bible info' }) },
+    ...menuEnd(),
+  ];
 
-  const fontSize = prefs.fontSize;
-  const selBg = c.scheme === 'dark' ? 'rgba(143,220,196,0.35)' : 'rgba(0,107,88,0.22)';
-  const wordStyle = (p: Place): TextStyle | undefined => {
-    const k = `${p.verse}:${p.word}`;
-    if (sel && inRange(p, sel.start, sel.end)) return { backgroundColor: selBg };
-    const mc = marks.color.get(k);
-    const fc = marks.friend.get(k);
-    if (!mc && !fc) return undefined;
-    return {
-      ...(mc ? { backgroundColor: c.highlight[mc] } : null),
-      ...(fc ? { textDecorationLine: 'underline', textDecorationColor: HIGHLIGHT[c.scheme === 'dark' ? 'light' : 'dark'][fc], textDecorationStyle: 'solid' } : null),
-    };
-  };
-  // A space between two words takes their colour when both have it.
-  const gapStyle = (p: Place): TextStyle | undefined => {
-    const next = { verse: p.verse, word: p.word + 1 };
-    if (sel && inRange(p, sel.start, sel.end) && inRange(next, sel.start, sel.end)) return { backgroundColor: selBg };
-    const a = marks.color.get(`${p.verse}:${p.word}`);
-    return a && a === marks.color.get(`${p.verse}:${p.word + 1}`) ? { backgroundColor: c.highlight[a] } : undefined;
-  };
+  const font: TextStyle = useMemo(
+    () => ({ fontSize, lineHeight: lh, color: c.text, ...(chinese ? {} : { fontFamily: SERIF }) }),
+    [fontSize, lh, c.text, chinese],
+  );
+  const altFont: TextStyle = useMemo(
+    () => ({ fontSize, lineHeight: lh, color: c.text, ...(altChinese ? { letterSpacing: fontSize * 0.02 } : { fontFamily: SERIF }) }),
+    [fontSize, lh, c.text, altChinese],
+  );
+  const flashBg = flashAnim.interpolate({ inputRange: [0, 1], outputRange: [c.flash.replace(/[\d.]+\)$/, '0)'), c.flash] });
+  const idx = BOOKS.findIndex((b) => b.id === book);
+  const meta = BOOKS[idx] || BOOKS[42];
+  const before = BOOKS.slice(0, idx).reduce((s, b) => s + b.chapters, 0);
+  const total = BOOKS.reduce((s, b) => s + b.chapters, 0);
+  const pct = ((before + chapter - 1 + progress) / total) * 100;
 
-  const title = `${bookName(book, chinese)} ${chapter}`;
-  const atNotes = notesAt ? { mine: mine.filter((n) => covers(n, notesAt)), friends: friends.filter((n) => covers(n, notesAt)) } : null;
+  const hs = sel ? wordBox(sel.start) : null;
+  const he = sel ? wordBox(sel.end) : null;
+  void layoutTick;
+
+  const row = (v: number, toks: ReturnType<typeof verseTokens>, f: TextStyle, children?: ReactNode) => (
+    <View style={styles.row} onLayout={(e: LayoutChangeEvent) => boxes.current.row.set(v, e.nativeEvent.layout)}>
+      {children}
+      {toks.map((tok, w) => {
+        const id = `${v}:${w}`;
+        const m = marks.get(id);
+        return (
+          <WordAndMarks key={w} id={id} tok={tok} look={looks.get(id)} font={f} onBox={onWordBox} marks={m} onMark={(at) => showNotesAt(at)} />
+        );
+      })}
+    </View>
+  );
 
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.background }}>
-      <View style={[styles.bar, { borderBottomColor: c.border }]}>
-        <Pressable accessibilityLabel="Previous chapter" onPress={() => go(-1)} hitSlop={8} style={styles.arrow}>
-          <Text style={[styles.arrowText, { color: c.text }]}>‹</Text>
-        </Pressable>
-        <Pressable onPress={() => router.push('/picker')} style={[styles.pill, { backgroundColor: c.surface }]}>
-          <Text style={[styles.pillText, { color: c.text }]} numberOfLines={1}>{title} ▾</Text>
-        </Pressable>
-        <Pressable onPress={() => router.push('/versions')} style={[styles.pill, { backgroundColor: c.surface }]}>
-          <Text style={[styles.pillText, { color: c.text }]} numberOfLines={1}>{versionInfo(version).short} ▾</Text>
-        </Pressable>
-        <View style={{ flex: 1 }} />
-        <Pressable accessibilityLabel="Next chapter" onPress={() => go(1)} hitSlop={8} style={styles.arrow}>
-          <Text style={[styles.arrowText, { color: c.text }]}>›</Text>
-        </Pressable>
+      <View style={{ flex: 1, overflow: 'hidden' }}>
+      {/* What's being read, above the text (the title bar slides over it). */}
+      <Text numberOfLines={1} style={[styles.running, { color: c.muted }]}>
+        {bookName(book, chinese)} {chapter} · {versionsLabel}
+      </Text>
+
+      <View ref={scrollerRef} style={{ flex: 1 }} onLayout={(e) => ((viewport.current.h = e.nativeEvent.layout.height), measureScroller())}>
+        <ScrollView
+          key={`${version}/${altVersion}/${book}/${chapter}`}
+          ref={scroll}
+          scrollEnabled={scrollOk}
+          scrollEventThrottle={16}
+          onScroll={(e) => onScroll(e.nativeEvent.contentOffset.y)}
+          onContentSizeChange={(_w, h) => (contentH.current = h)}
+          contentContainerStyle={styles.page}>
+          <Animated.View style={{ transform: [{ translateX: slideX }], opacity: fade }}>
+            <View style={{ height: 54 }} />
+            {error ? (
+              <View style={{ gap: 12, alignItems: 'flex-start' }}>
+                <Text style={{ color: c.danger, fontSize: 15, lineHeight: 21 }}>{error.text}</Text>
+                <Button label="Try again" variant="outline" onPress={() => setAttempt((n) => n + 1)} />
+              </View>
+            ) : null}
+            {!verses && !error ? <ActivityIndicator color={c.primary} style={{ marginTop: 60 }} /> : null}
+
+            <View
+              ref={chapterRef}
+              onLayout={(e) => ((chapterTop.current = e.nativeEvent.layout.y), measureChapter())}
+              {...responder}
+              style={Platform.OS === 'web' ? ({ cursor: 'default', touchAction: 'pan-y' } as any) : undefined}>
+              {(verses || []).map((_, vi) => {
+                const v = vi + 1;
+                const lit = flash && v >= flash.from && v <= flash.to;
+                const altToks = altTokens?.[vi];
+                return (
+                  <Animated.View
+                    key={v}
+                    onLayout={(e) => boxes.current.verse.set(v, e.nativeEvent.layout)}
+                    style={[{ paddingLeft: gutter }, lit ? { backgroundColor: flashBg, borderRadius: 4 } : null]}>
+                    <Text style={[styles.vnum, { color: c.muted, fontSize: Math.round(fontSize * 0.62), lineHeight: lh, width: gutter - 2 }]}>{v}</Text>
+                    {row(v, tokens[vi], font)}
+                    {altToks?.length
+                      ? row(
+                          v + 0.5,
+                          altToks,
+                          altFont,
+                          <View pointerEvents="none" style={[styles.altMark, { left: -gutter, width: gutter, height: lh }]}>
+                            <Ionicons name="return-down-forward" size={Math.round(fontSize * 0.7)} color={c.muted} />
+                          </View>,
+                        )
+                      : null}
+                  </Animated.View>
+                );
+              })}
+
+              {/* The selection's handles: a bar the height of the word, a knob above the start and below the end. */}
+              {sel && hs ? (
+                <View {...startHandle} accessibilityLabel={t('Selection start')} style={[styles.handle, { left: hs.x - 22, top: hs.y - KNOB + 2, height: hs.h + KNOB }]}>
+                  <View style={[styles.knob, { top: 0, backgroundColor: c.handle }]} />
+                  <View style={[styles.hbar, { top: KNOB - 2, height: hs.h, backgroundColor: c.handle }]} />
+                </View>
+              ) : null}
+              {sel && he ? (
+                <View {...endHandle} accessibilityLabel={t('Selection end')} style={[styles.handle, { left: he.x + he.tw - 22, top: he.y, height: he.h + KNOB }]}>
+                  <View style={[styles.hbar, { top: 0, height: he.h, backgroundColor: c.handle }]} />
+                  <View style={[styles.knob, { top: he.h - 2, backgroundColor: c.handle }]} />
+                </View>
+              ) : null}
+            </View>
+
+            {verses && version !== 'web' ? <Text style={[styles.credit, { color: c.muted }]}>{versionInfo(version).credit || versionInfo(version).name}</Text> : null}
+            {verses ? (
+              <View style={styles.footerNav}>
+                <Button label="‹ Previous" variant="outline" onPress={() => goChapter(-1)} style={{ flex: 1 }} />
+                <Button label="Next ›" variant="outline" onPress={() => goChapter(1)} style={{ flex: 1 }} />
+              </View>
+            ) : null}
+          </Animated.View>
+        </ScrollView>
       </View>
 
-      <ScrollView
-        key={`${version}/${book}/${chapter}`}
-        ref={scroll}
-        contentContainerStyle={styles.page}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            tintColor={c.primary}
-            onRefresh={async () => {
-              setRefreshing(true);
-              await app.refreshNotes().catch(() => {});
-              setRefreshing(false);
-            }}
-          />
-        }>
-        <Text style={[styles.title, { color: c.text }]}>{title}</Text>
-        {error ? (
-          <View style={{ gap: 12, alignItems: 'flex-start' }}>
-            <Text style={{ color: c.danger, fontSize: 15 }}>{error}</Text>
-            {!verses ? <Button label="Try again" variant="outline" onPress={() => setAttempt((n) => n + 1)} /> : null}
-          </View>
-        ) : null}
-        {!verses && !error ? <ActivityIndicator color={c.primary} style={{ marginTop: 40 }} /> : null}
+      {/* Where in the Bible, below the text. */}
+      <View style={[styles.progress]}>
+        <Text style={{ color: c.muted, fontSize: 12 }}>{partOfWhole(chapter, meta.chapters)}</Text>
+        <Text style={{ color: c.muted, fontSize: 12 }}>{`${Math.min(100, Math.max(0, pct)).toFixed(1).replace(/\.0$/, '')}%`}</Text>
+      </View>
 
-        {paragraphs.map((para, pi) => (
-          <Text
-            key={pi}
-            onLayout={(e) => {
-              paraY.current[pi] = e.nativeEvent.layout.y;
-              if (focusVerse && para.includes(focusVerse - 1)) scroll.current?.scrollTo({ y: Math.max(0, e.nativeEvent.layout.y - 12), animated: false });
-            }}
-            style={[styles.para, { color: c.text, fontSize, lineHeight: Math.round(fontSize * 1.65) }]}>
-            {para.map((vi, i) => {
-              const v = vi + 1;
-              return (
-                <Fragment key={v}>
-                  <Text onPress={() => tapVerse(v)} style={[styles.vnum, { color: c.primary, fontSize: Math.round(fontSize * 0.62) }]}>
-                    {v}
-                    {chinese ? '' : ' '}
-                  </Text>
-                  {tokens[vi].map((tok, w) => (
-                    <Fragment key={w}>
-                      <Text onPress={() => tapWord({ verse: v, word: w })} onLongPress={() => pressWord({ verse: v, word: w })} style={wordStyle({ verse: v, word: w })}>
-                        {tok.t}
-                      </Text>
-                      {tok.gap ? <Text style={gapStyle({ verse: v, word: w })}>{tok.gap}</Text> : null}
-                    </Fragment>
-                  ))}
-                  {i < para.length - 1 && !chinese ? ' ' : ''}
-                </Fragment>
-              );
-            })}
-          </Text>
-        ))}
-
-        {verses ? <Text style={[styles.credit, { color: c.muted }]}>{versionInfo(version).credit || versionInfo(version).name}</Text> : null}
-        {verses ? (
-          <View style={styles.footerNav}>
-            <Button label="‹ Previous" variant="outline" onPress={() => go(-1)} style={{ flex: 1 }} />
-            <Button label="Next ›" variant="outline" onPress={() => go(1)} style={{ flex: 1 }} />
-          </View>
-        ) : null}
-        <Text style={[styles.hint, { color: c.muted }]}>
-          Tap a word to select it, tap another to extend. Tap a verse number for the whole verse. Underlined words have friends' notes.
-        </Text>
-      </ScrollView>
-
-      {sel ? (
-        <View style={[styles.actions, { backgroundColor: c.card, borderTopColor: c.border }]}>
-          <View style={styles.swatches}>
+      {/* The selection bar: colours, Note, Copy, the other parts' actions (SELECTION_ACTIONS), done. */}
+      {sel && ctx && !dragging ? (
+        <View accessibilityLabel={t('Selection actions')} style={[styles.actions, { backgroundColor: c.card, borderTopColor: c.border }]}>
+          <View style={styles.swatches} accessibilityLabel={t('Highlight color')}>
             {COLORS.map((col) => (
-              <Swatch key={col} color={col} onPress={() => highlight(col)} selected={mine.find(sameRange)?.color === col} />
+              <Swatch key={col} color={col} onPress={() => highlight(col)} selected={existing?.color === col} />
             ))}
           </View>
           <View style={styles.actionRow}>
-            <Button label="Note" onPress={() => openEditor(mine.find(sameRange) || draft('yellow'))} style={{ flex: 1 }} />
+            <Button label="Note" onPress={() => { const n = existing || draft('yellow'); setSel(null); openNoteEditor(app, n); }} style={{ flex: 1 }} />
             <Button label="Copy" variant="outline" onPress={copy} style={{ flex: 1 }} />
-            {/* Commentary (src/features/commentary): opens at the selected verses; the selection stays for coming back. */}
-            <Button
-              label="Commentary"
-              variant="outline"
-              style={{ flex: 1 }}
-              onPress={() => router.push({ pathname: '/commentary', params: { book, chapter: String(chapter), verse: String(sel.start.verse), sv: String(sel.start.verse), sw: String(sel.start.word), ev: String(sel.end.verse), ew: String(sel.end.word) } })}
-            />
-            {!chinese ? <Button label="Dictionary" variant="outline" onPress={() => dictionary(sel)} style={{ flex: 1 }} /> : null /* word tools */}
-            {/* Chat: send the selected verses to a chat (features/chat/nav.ts) */}
-            <Button label="Share" variant="outline" style={{ flex: 1 }} onPress={() => {
-              shareVerseToChat(app.api, { book, chapter, version, label: versionInfo(version).short, start: sel.start.verse, end: sel.end.verse, text: quoteOf(tokens, sel.start, sel.end).slice(0, 2000), parts: { main: partsOf(tokens, sel.start, sel.end) } });
-              setSel(null);
-            }} />
-            <Button label="✕" variant="plain" onPress={() => setSel(null)} />
+            {SELECTION_ACTIONS.filter((a) => !a.show || a.show(ctx)).map((a) => (
+              <IconButton key={a.id} icon={a.icon} label={a.label} color={c.primary} onPress={() => a.onPress(ctx)} />
+            ))}
+            <IconButton icon="close" label="Done" onPress={() => setSel(null)} />
           </View>
         </View>
       ) : null}
 
-      <Modal visible={!!atNotes} transparent animationType="slide" onRequestClose={() => setNotesAt(null)}>
-        <Pressable style={styles.backdrop} onPress={() => setNotesAt(null)}>
-          <Pressable style={[styles.sheet, { backgroundColor: c.background }]} onPress={() => {}}>
-            <ScrollView contentContainerStyle={{ gap: 12 }}>
-              {atNotes?.mine.map((n) => (
-                <Card key={n.id} accent={c.highlight[n.color]}>
-                  <Text style={[styles.sheetRef, { color: c.muted }]}>{noteRef(n, chinese)} · Mine</Text>
-                  <Text style={{ color: c.text, fontStyle: 'italic' }}>“{n.quote}”</Text>
-                  {n.body ? <Text style={{ color: c.text, fontSize: 15 }}>{n.body}</Text> : null}
-                  <View style={styles.actionRow}>
-                    <Button label="Edit" variant="outline" onPress={() => openEditor(n)} style={{ flex: 1 }} />
-                    <Button
-                      label="Remove"
-                      variant="danger"
-                      style={{ flex: 1 }}
-                      onPress={async () => {
-                        await app.deleteNote(n.id).catch((e) => setError(e?.message));
-                        setNotesAt(null);
-                      }}
-                    />
-                  </View>
-                </Card>
-              ))}
-              {atNotes?.friends.map((n) => (
-                <Card key={n.id} accent={c.highlight[n.color]}>
-                  <Text style={[styles.sheetRef, { color: c.muted }]}>
-                    {noteRef(n, chinese)} · {n.author?.displayName || 'Friend'}
-                  </Text>
-                  <Text style={{ color: c.text, fontStyle: 'italic' }}>“{n.quote}”</Text>
-                  {n.body ? <Text style={{ color: c.text, fontSize: 15 }}>{n.body}</Text> : null}
-                </Card>
-              ))}
-              <View style={styles.actionRow}>
-                <Button
-                  label="Select from here"
-                  variant="outline"
-                  style={{ flex: 1 }}
-                  onPress={() => {
-                    if (notesAt) setSel({ anchor: notesAt, start: notesAt, end: notesAt });
-                    setNotesAt(null);
-                  }}
-                />
-                <Button label="Close" style={{ flex: 1 }} onPress={() => setNotesAt(null)} />
-              </View>
-            </ScrollView>
+        {/* The title bar: the book (choose a book), the chapter (choose a chapter), the versions; the bookmark; ⋯. */}
+        <Animated.View style={[styles.bar, { backgroundColor: c.background, borderBottomColor: c.border, transform: [{ translateY: barsY }] }]} pointerEvents={bars ? 'auto' : 'none'}>
+          <Pressable accessibilityLabel={t(`${bookName(book, chinese)}. Choose a book`)} onPress={() => router.push('/picker')} style={styles.titleBtn}>
+            <Text style={[styles.titleText, { color: c.text }]} numberOfLines={1}>
+              {bookName(book, chinese)}
+            </Text>
           </Pressable>
-        </Pressable>
-      </Modal>
+          <Pressable accessibilityLabel={t(`Chapter ${chapter}. Choose a chapter`)} onPress={() => router.push({ pathname: '/picker', params: { chapters: '1' } })} style={styles.titleBtn}>
+            <Text style={[styles.titleText, { color: c.text }]}>{chapter}</Text>
+          </Pressable>
+          <Pressable accessibilityLabel={t(`${versionInfo(version).name}. Choose a Bible version`)} onPress={() => router.push('/versions')} style={[styles.versionBtn, { backgroundColor: c.pill }]}>
+            <Text style={[styles.versionText, { color: c.text }]} numberOfLines={1}>
+              {versionsLabel}
+            </Text>
+          </Pressable>
+          <View style={{ flex: 1 }} />
+          <IconButton
+            icon={marked ? 'bookmark' : 'bookmark-outline'}
+            label={marked ? 'Remove bookmark' : 'Bookmark'}
+            pressed={marked}
+            color={marked ? c.primary : c.text}
+            onPress={() => toast(app.toggleBookmark(bookmarkPlace()) ? 'Bookmarked' : 'Bookmark removed')}
+          />
+          <MoreButton items={menu} />
+        </Animated.View>
+      </View>
     </SafeAreaView>
   );
 }
 
+function WordAndMarks({
+  id, tok, look, font, onBox, marks, onMark,
+}: {
+  id: string;
+  tok: { t: string; gap: string };
+  look: WordLook | undefined;
+  font: TextStyle;
+  onBox: (id: string, l: LayoutRectangle) => void;
+  marks?: { kind: 'mine' | 'friend'; color: Color; letter: string; label: string; at: Place }[];
+  onMark: (at: Place) => void;
+}) {
+  if (!marks?.length) return <Word id={id} t={tok.t} gap={tok.gap} look={look} font={font} onBox={onBox} />;
+  // (The markers go right after the word's letters, before its space.)
+  return (
+    <>
+      <Word id={id} t={tok.t} gap="" look={look} font={font} onBox={onBox} />
+      {marks.map((m, i) => (
+        <Mark key={i} kind={m.kind} color={m.color} letter={m.letter} font={font} label={m.label} onPress={() => onMark(m.at)} />
+      ))}
+      {tok.gap ? <Text style={font}>{tok.gap}</Text> : null}
+    </>
+  );
+}
+
+/** The notes on the passage tapped: mine (with their ⋯) and friends'. */
+function NotesHere({ at, notesAt, close }: { at: Place; notesAt: (p: Place) => { mine: Note[]; friends: Note[] }; close: () => void }) {
+  const app = useApp();
+  const c = useColors();
+  const here = notesAt(at);
+  useEffect(() => {
+    if (!here.mine.length && !here.friends.length) close();
+  }, [here.mine.length, here.friends.length]);
+  return (
+    <View style={{ gap: 12 }}>
+      <Text style={{ color: c.text, fontSize: 20, fontWeight: '600' }}>{t('Notes here')}</Text>
+      {here.mine.map((n) => (
+        <NoteCard key={n.id} note={n} menu={noteActions(app, n, { close })} onPress={() => openNoteViewer(n)} />
+      ))}
+      {here.friends.map((n) => (
+        <NoteCard key={n.id} note={n} friend onPress={n.versionLabel || n.alt?.label ? () => openFriendNote(app, n) : undefined} />
+      ))}
+    </View>
+  );
+}
+
+function BibleInfo({ id, second }: { id: string; second: string | null }) {
+  const app = useApp();
+  const c = useColors();
+  const one = (vid: string) => {
+    const v = app.versionInfo(vid);
+    const year = versionYear(v);
+    return (
+      <View key={vid} style={{ gap: 4 }}>
+        <Text style={{ color: c.text, fontSize: 18, fontWeight: '600' }}>
+          {v.short} · {v.name}
+          {year ? (/^zh/.test(v.lang || '') ? `（${year}）` : ` (${year})`) : ''}
+        </Text>
+        {v.credit ? <Text style={{ color: c.muted, fontSize: 14 }}>{v.credit}</Text> : null}
+        {v.mine ? <Text style={{ color: c.muted, fontSize: 14 }}>{t("A Bible you add is kept privately in your account; friends can't read it.")}</Text> : null}
+      </View>
+    );
+  };
+  return (
+    <View style={{ gap: 14 }}>
+      <Text style={{ color: c.text, fontSize: 20, fontWeight: '600' }}>{t('Bible info')}</Text>
+      {one(id)}
+      {second ? one(second) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  bar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
-  arrow: { width: 36, alignItems: 'center' },
-  arrowText: { fontSize: 30, lineHeight: 34 },
-  pill: { flexShrink: 1, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18 },
-  pillText: { fontSize: 15, fontWeight: '600' },
-  page: { padding: 20, paddingBottom: 48, gap: 14, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  title: { fontSize: 26, fontWeight: '700', marginBottom: 4 },
-  para: {},
-  vnum: { fontWeight: '700' },
-  credit: { fontSize: 12, marginTop: 12 },
-  footerNav: { flexDirection: 'row', gap: 12, marginTop: 8 },
-  hint: { fontSize: 12, lineHeight: 17, marginTop: 4 },
+  running: { textAlign: 'center', fontSize: 13, paddingTop: 6, paddingBottom: 6, paddingHorizontal: 60 },
+  bar: {
+    position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 8, paddingTop: 6, paddingBottom: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth, minHeight: 60,
+  },
+  titleBtn: { paddingHorizontal: 6, paddingVertical: 8, flexShrink: 1 },
+  titleText: { fontSize: 22, fontWeight: '500' },
+  versionBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, marginLeft: 4, flexShrink: 1 },
+  versionText: { fontSize: 14, fontWeight: '600' },
+  page: { paddingHorizontal: 20, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', position: 'relative' },
+  cell: { flexDirection: 'row' },
+  underline: { position: 'absolute', left: 0, right: 0, height: 3 },
+  vnum: { position: 'absolute', left: 0, top: 0, textAlign: 'left' },
+  altMark: { position: 'absolute', top: 0, alignItems: 'center', justifyContent: 'center' },
+  markCell: { justifyContent: 'center', marginHorizontal: 2 },
+  mark: { alignItems: 'center', justifyContent: 'center' },
+  handle: { position: 'absolute', width: 44 },
+  hbar: { position: 'absolute', left: 21, width: 2.5, borderRadius: 1 },
+  knob: { position: 'absolute', left: 11, width: KNOB, height: KNOB, borderRadius: KNOB / 2 },
+  credit: { fontSize: 12, marginTop: 20 },
+  footerNav: { flexDirection: 'row', gap: 12, marginTop: 20 },
+  progress: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 4 },
   actions: { borderTopWidth: StyleSheet.hairlineWidth, padding: 12, gap: 10 },
   swatches: { flexDirection: 'row', justifyContent: 'space-around' },
-  actionRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },
-  sheet: { maxHeight: '75%', padding: 16, paddingBottom: 32, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
-  sheetRef: { fontSize: 13, fontWeight: '600' },
+  actionRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
 });

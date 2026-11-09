@@ -1,39 +1,54 @@
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+// The Bible's highlights and notes (as the web app's Notes page): mine, or friends' shared with me, newest first. A
+// tap opens one in the reader with its translations, at its verses; its ⋯ edits, shares or deletes it. A friend's note
+// made in a Bible this person doesn't have offers to read the place in their own translation instead.
+import { useFocusEffect, useNavigation } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FlatList, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Card, Segmented } from '../../components/ui';
-import { noteRef, type Note } from '../../lib/bible';
+import { NoteCard, noteActions, openFriendNote, openNoteInReader } from '../../components/notes';
+import { Segmented } from '../../components/ui';
+import { newestFirst, ref } from '../../lib/format';
+import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
-import { NoteBodyText } from '../../features/commentary/QuoteText';
 
 export default function Notes() {
   const c = useColors();
   const app = useApp();
+  const lang = useLang();
+  const nav = useNavigation();
   const [tab, setTab] = useState<'mine' | 'friends'>('mine');
   const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState('');
 
+  const refresh = useCallback(async () => {
+    try {
+      await app.refreshNotes();
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, [app.refreshNotes]);
   useFocusEffect(
     useCallback(() => {
-      app.refreshNotes().catch(() => {});
-    }, [app.refreshNotes]),
+      refresh();
+    }, [refresh]),
   );
 
   const list = useMemo(() => {
     const src = tab === 'mine' ? app.myNotes : app.friendNotes;
     const q = query.trim().toLowerCase();
     return [...src]
-      .filter((n) => !q || `${n.quote} ${n.body} ${n.author?.displayName || ''}`.toLowerCase().includes(q))
-      .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
-  }, [tab, app.myNotes, app.friendNotes, query]);
+      .filter((n) => !q || `${ref(n)} ${n.quote} ${n.alt?.quote || ''} ${n.body} ${n.author?.displayName || ''} ${n.author?.username || ''}`.toLowerCase().includes(q))
+      .sort(newestFirst);
+  }, [tab, app.myNotes, app.friendNotes, query, lang]);
 
-  const open = (n: Note) => {
-    const known = /^u/.test(n.version) ? app.versions.some((v) => v.id === n.version) : true;
-    app.setPosition({ book: n.book, chapter: n.chapter, ...(known ? { version: n.version } : {}), verse: n.start.verse });
-    router.navigate('/');
-  };
+  // "My notes · 16" under the title.
+  const whose = t(tab === 'mine' ? 'My notes' : "Friends' notes");
+  const count = tab === 'mine' ? app.myNotes.length : app.friendNotes.length;
+  const sub = count ? `${whose} · ${count}${getLang() === 'zh' ? ' 条' : ''}` : whose;
+  useEffect(() => nav.setOptions({ title: t('Notes'), headerTitle: () => <Header sub={sub} /> }), [nav, sub, lang]);
 
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
@@ -42,10 +57,16 @@ export default function Notes() {
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'mine', label: `Mine (${app.myNotes.length})` },
-            { value: 'friends', label: `Friends' (${app.friendNotes.length})` },
+            { value: 'mine', label: 'Mine' },
+            { value: 'friends', label: "Friends'" },
           ]}
         />
+        {failed || app.offline ? <Text style={{ color: c.danger, fontSize: 14 }}>{t("Couldn't refresh. Showing saved notes.")}</Text> : null}
+        {tab === 'mine' && app.pendingSync ? (
+          <Text style={{ color: c.muted, fontSize: 13 }}>
+            {getLang() === 'zh' ? `${app.pendingSync} 处更改保存在这台设备上，联网后会同步。` : `${app.pendingSync} change${app.pendingSync === 1 ? '' : 's'} saved on this device, to sync when you're back online.`}
+          </Text>
+        ) : null}
       </View>
       <FlatList
         data={list}
@@ -57,7 +78,7 @@ export default function Notes() {
             tintColor={c.primary}
             onRefresh={async () => {
               setRefreshing(true);
-              await app.refreshNotes().catch(() => {});
+              await refresh();
               setRefreshing(false);
             }}
           />
@@ -66,34 +87,30 @@ export default function Notes() {
         ListEmptyComponent={
           <Text style={[styles.empty, { color: c.muted }]}>
             {query
-              ? 'No notes match.'
+              ? t('No notes match.')
               : tab === 'mine'
-                ? 'No notes yet. In the reader, tap a word to select it, then pick a colour or tap Note.'
-                : 'No shared notes yet. Friends who share their notes with you appear here.'}
+                ? t('No notes yet. In the Bible tab, hold a word to start a highlight.')
+                : t("Nothing here yet. Friends' notes appear once they turn on “Can see my notes” for you.")}
           </Text>
         }
-        renderItem={({ item: n }) => {
-          const chinese = app.isChinese(n.version);
-          const v = n.versionLabel || app.versionInfo(n.version).short;
-          return (
-            <Pressable onPress={() => open(n)}>
-              <Card accent={c.highlight[n.color]}>
-                <Text style={[styles.ref, { color: c.muted }]}>
-                  {noteRef(n, chinese)} · {v}
-                  {n.author ? ` · ${n.author.displayName}` : ''}
-                </Text>
-                <Text style={{ color: c.text, fontStyle: 'italic' }} numberOfLines={3}>
-                  “{n.quote}”
-                </Text>
-                {n.body ? (
-                  // (Commentary quotes in it are links to where they were quoted: src/features/commentary/QuoteText.)
-                  <NoteBodyText body={n.body} style={{ color: c.text, fontSize: 15 }} numberOfLines={6} />
-                ) : null}
-              </Card>
-            </Pressable>
-          );
-        }}
+        renderItem={({ item: n }) =>
+          tab === 'mine' ? (
+            <NoteCard note={n} compact onPress={() => openNoteInReader(app, n)} menu={noteActions(app, n)} />
+          ) : (
+            <NoteCard note={n} compact friend onPress={() => openFriendNote(app, n)} />
+          )
+        }
       />
+    </View>
+  );
+}
+
+function Header({ sub }: { sub: string }) {
+  const c = useColors();
+  return (
+    <View>
+      <Text style={{ color: c.text, fontSize: 17, fontWeight: '600' }}>{t('Notes')}</Text>
+      <Text style={{ color: c.muted, fontSize: 12 }}>{sub}</Text>
     </View>
   );
 }
@@ -104,7 +121,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (s: string) =
     <TextInput
       value={value}
       onChangeText={onChange}
-      placeholder="Search notes"
+      placeholder={t('Search notes')}
       placeholderTextColor={c.muted}
       clearButtonMode="while-editing"
       style={[styles.search, { color: c.text, backgroundColor: c.card, borderColor: c.border }]}
@@ -113,9 +130,8 @@ function SearchBox({ value, onChange }: { value: string; onChange: (s: string) =
 }
 
 const styles = StyleSheet.create({
-  top: { paddingHorizontal: 16, paddingTop: 12 },
-  list: { padding: 16, gap: 12, flexGrow: 1 },
-  ref: { fontSize: 13, fontWeight: '600' },
+  top: { paddingHorizontal: 16, paddingTop: 12, gap: 8, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  list: { padding: 16, gap: 12, flexGrow: 1, maxWidth: 720, width: '100%', alignSelf: 'center' },
   empty: { textAlign: 'center', marginTop: 40, fontSize: 15, lineHeight: 21, paddingHorizontal: 20 },
   search: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, fontSize: 16 },
 });
