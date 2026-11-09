@@ -1,5 +1,6 @@
 # Working on this repo
 
-- **Notify the owner when a task is done.** Whenever a task finishes — including background agents, builds, merges
-  or deploy-ready changes — send a push notification (the PushNotification tool) with a one-line summary of what's
-  ready or what needs their decision. Do this in every session, even if they seem to be watching.
+- **Notify the owner once, when everything they asked for is done.** Send a push notification (the PushNotification
+  tool) only when all the work of their request is complete — every background agent finished, merged, tested and
+  pushed — with a one-line summary of what's ready. No notifications for individual agents or intermediate steps.
+  Do this in every session, even if they seem to be watching.
