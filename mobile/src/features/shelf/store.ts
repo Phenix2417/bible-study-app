@@ -8,12 +8,15 @@ import type { Color } from '../../lib/bible';
 import { getJson, getToken, setJson } from '../../lib/storage';
 import { dataUri } from './bytes';
 import { openEbook, openText, type Ebook } from './epub';
+import { fetchLocal, libraryApi, localBooks, sendLocal, setLocalUser } from './local';
 
 export type Format = 'epub' | 'mobi' | 'pdf' | 'txt';
 export type BookPosition = { chapter: number; frac: number; progress?: number | null };
 export type ShelfBook = {
   id: string; title: string; author: string; format: Format; size: number; hasCover: boolean; sha256: string | null;
   position: BookPosition | null; createdAt: number; openedAt: number | null; year: number | null; opens: number; folderId: string | null;
+  /** kept on this device only (over 100 MB): see local.ts */
+  local?: boolean;
 };
 export type Folder = { id: string; name: string; createdAt: number };
 export type BookNote = {
@@ -37,6 +40,7 @@ export async function startShelf(userId: number) {
   const key = `shelf.${userId}`;
   if (key === userKey) return;
   userKey = key;
+  setLocalUser(userId);
   opened.clear();
   openedNow.clear();
   const saved = await getJson<{ books: ShelfBook[] | null; folders: Folder[] }>(key, { books: null, folders: [] });
@@ -49,6 +53,8 @@ export type Ctx = { api: Api; server: string };
 
 /** A file from the server (a book, a cover) as bytes, with the sign-in token. */
 export async function fetchBytes(server: string, path: string): Promise<Uint8Array> {
+  const local = await fetchLocal(path); // (a book kept on this device)
+  if (local) return local;
   const token = await getToken();
   let res: Awaited<ReturnType<typeof expoFetch>>;
   try {
@@ -64,6 +70,7 @@ export async function fetchBytes(server: string, path: string): Promise<Uint8Arr
 }
 /** Send bytes to the server (a cover, a Bible book's verses). */
 export async function sendBytes(server: string, method: 'PUT' | 'POST', path: string, bytes: Uint8Array, type = 'application/octet-stream') {
+  if (await sendLocal(path, bytes)) return { ok: true }; // (a book kept on this device)
   const token = await getToken();
   const res = await expoFetch(server + path, { method, headers: { 'Content-Type': type, ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: bytes as any });
   const d = await res.json().catch(() => ({}));
@@ -73,11 +80,15 @@ export async function sendBytes(server: string, method: 'PUT' | 'POST', path: st
 
 export async function loadLibrary({ api }: Ctx) {
   try {
-    const [{ books }, { folders }] = await Promise.all([api<{ books: ShelfBook[] }>('GET', '/api/library'), api<{ folders: Folder[] }>('GET', '/api/library-folders')]);
+    const [{ books: inAccount }, { folders }, here] = await Promise.all([api<{ books: ShelfBook[] }>('GET', '/api/library'), api<{ folders: Folder[] }>('GET', '/api/library-folders'), localBooks()]);
+    // (and those kept on this device only)
+    const books = [...inAccount, ...(here as ShelfBook[])];
     set({ books, folders, failed: false });
     keep();
     return books;
   } catch (e) {
+    const here = (await localBooks()) as ShelfBook[];
+    if (here.length) set({ books: [...(state.books || []).filter((b) => !b.local), ...here] });
     set({ failed: true });
     throw e;
   }
@@ -139,7 +150,8 @@ export const shelfOpenError = (e: any) =>
   e?.offline ? "You're offline. Books on your shelf need a connection to open." : `This book couldn't be opened (${e?.message || e}).`;
 
 /* ----- Notes in books ----- */
-export async function loadBookNotes({ api }: Ctx, id: string) {
+export async function loadBookNotes(ctx: Ctx, id: string) {
+  const api = libraryApi(ctx.api);
   try {
     const { notes } = await api<{ notes: BookNote[] }>('GET', `/api/library/${id}/notes`);
     set({ notes: { ...state.notes, [id]: notes } });
@@ -150,21 +162,25 @@ export async function loadBookNotes({ api }: Ctx, id: string) {
 }
 /** Friends' notes in their copies of this book (the same file). */
 export async function loadFriendBookNotes({ api }: Ctx, id: string) {
+  if (id.startsWith('local-')) return; // (a book kept on this device: in no one else's account)
   try {
     const { notes } = await api<{ notes: BookNote[] }>('GET', `/api/friends/library-notes?lib=${encodeURIComponent(id)}`);
-    set({ friendNotes: { ...state.friendNotes, [id]: notes } });
+    // (Only when they changed: an open book is redrawn only then.)
+    if (JSON.stringify(notes) !== JSON.stringify(state.friendNotes[id] || null)) set({ friendNotes: { ...state.friendNotes, [id]: notes } });
   } catch {
     /* offline: as before */
   }
 }
-export async function saveBookNote({ api }: Ctx, n: BookNote) {
+export async function saveBookNote(ctx: Ctx, n: BookNote) {
+  const api = libraryApi(ctx.api);
   const now = Date.now();
   const note = { ...n, updatedAt: now, createdAt: n.createdAt ?? now };
   set({ notes: { ...state.notes, [n.lib]: [...(state.notes[n.lib] || []).filter((x) => x.id !== n.id), note] } });
   const { author, libBook, ...body } = note;
   await api('PUT', `/api/library-notes/${n.id}`, body);
 }
-export async function deleteBookNote({ api }: Ctx, n: BookNote) {
+export async function deleteBookNote(ctx: Ctx, n: BookNote) {
+  const api = libraryApi(ctx.api);
   set({ notes: { ...state.notes, [n.lib]: (state.notes[n.lib] || []).filter((x) => x.id !== n.id) } });
   await api('DELETE', `/api/library-notes/${n.id}`);
 }
