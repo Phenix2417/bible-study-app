@@ -11,7 +11,8 @@ import { t } from '../../lib/i18n';
 import { cleanBookTitle } from './booknames';
 import { dataUri, fingerprint, fromBase64, imageType } from './bytes';
 import { openEbook } from './epub';
-import { pdfDetails } from './pdfTools';
+import { addLocalBook, localBooks } from './local';
+import { pdfDetails, pdfDetailsOnShelf } from './pdfTools';
 import { putBook, sendBytes, yearOf, type Ctx, type Format, type ShelfBook } from './store';
 
 export const SHELF_MAX = 100 * 1024 * 1024;
@@ -104,12 +105,16 @@ export type AddResult = { book: ShelfBook | null; message: string };
 export async function addOneBook(ctx: Ctx, f: Picked, onProgress: (p: number) => void = () => {}): Promise<AddResult> {
   const format = formatOf(f);
   if (!format) return { book: null, message: t(`${f.name}: only EPUB, MOBI, PDF and text files can be added.`) };
-  if ((f.size ?? 0) > SHELF_MAX) return { book: null, message: `${f.name}: ${t('That file is too large.')} (100 MB)` };
-  let bytes: Uint8Array;
-  try { bytes = await readPicked(f); } catch { return { book: null, message: t(`${f.name} couldn't be read. Try choosing it again.`) }; }
-  if (bytes.length > SHELF_MAX) return { book: null, message: `${f.name}: ${t('That file is too large.')} (100 MB)` };
+  // Over the 100 MB the server takes: kept on this device only (as the web app does). (A big PDF on a phone isn't read
+  // into the app at all: it's copied, fingerprinted by the phone, and read in parts.)
+  const phoneFile = Platform.OS !== 'web' && !f.file && !!f.uri;
+  const skipRead = phoneFile && format === 'pdf' && (f.size ?? 0) > SHELF_MAX;
+  let bytes: Uint8Array = new Uint8Array(0);
+  if (!skipRead) try { bytes = await readPicked(f); } catch { return { book: null, message: t(`${f.name} couldn't be read. Try choosing it again.`) }; }
+  const size = Math.max(f.size ?? 0, bytes.length);
+  const onDevice = size > SHELF_MAX;
   let title = cleanBookTitle(f.name.replace(/\.[^.]+$/, '')) || f.name, author = '', cover: Uint8Array | null = null, year: number | null = null;
-  if (format === 'pdf') {
+  if (format === 'pdf' && !onDevice) {
     const d = await pdfDetails(ctx.server, bytes);
     cover = d.cover; year = yearOf(d.date);
   }
@@ -122,7 +127,29 @@ export async function addOneBook(ctx: Ctx, f: Picked, onProgress: (p: number) =>
       return { book: null, message: `${f.name} couldn't be opened as a book (${e?.message || e}).` };
     }
   }
+  if (onDevice) {
+    try {
+      const sha = skipRead ? await new File(f.uri).digest('SHA-256').then((h) => String(h).toLowerCase()).catch(() => null) : await fingerprint(bytes);
+      const same = (await localBooks()).find((x) => sha && x.sha256 === sha);
+      if (same) return { book: same as ShelfBook, message: t(`“${same.title}” is already on your shelf`) };
+      const local = await addLocalBook({ title, author, format, size, sha256: sha, year }, phoneFile ? { uri: f.uri } : { bytes }, cover);
+      let b = local as ShelfBook;
+      // (a PDF's first page as its cover, once it's kept: read in parts)
+      if (format === 'pdf') {
+        const d = await pdfDetailsOnShelf(ctx.server, b);
+        const c2 = d.cover ? await makeCover(d.cover) : null;
+        if (c2) { await sendBytes(ctx.server, 'PUT', `/api/library/${b.id}/cover`, c2).catch(() => {}); b = { ...b, hasCover: true }; }
+        if (yearOf(d.date)) { await ctx.api('PUT', `/api/library/${b.id}`, { year: yearOf(d.date) }).catch(() => {}); b = { ...b, year: yearOf(d.date) }; }
+      }
+      putBook(b);
+      return { book: b, message: `${t(`Added “${title}”`)} · ${t('over 100 MB, so it stays on this device only')}` };
+    } catch (e: any) {
+      return { book: null, message: `${title}: ${t("couldn't be kept on this device")} (${e?.message || e})` };
+    }
+  }
   const after = async (b: ShelfBook) => {
+    // (a phone can't read a PDF before it's sent: its first page as the cover, read from the shelf now)
+    if (!cover && format === 'pdf') { const d = await pdfDetailsOnShelf(ctx.server, b); cover = d.cover ? await makeCover(d.cover) : null; year ||= yearOf(d.date); }
     if (cover) await uploadCover(ctx, b.id, cover).then(() => { b = { ...b, hasCover: true }; }).catch(() => {});
     if (year) await ctx.api('PUT', `/api/library/${b.id}`, { year }).then(() => { b = { ...b, year }; }).catch(() => {});
     putBook(b);

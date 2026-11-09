@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { BookOptions } from '../../../features/shelf/BookOptions';
 import { deleteFolder, renameFolder } from '../../../features/shelf/folders';
+import { libraryApi } from '../../../features/shelf/local';
 import { BookTile, SortSheet, openBook, useShelfSort, useTileWidth } from '../../../features/shelf/ShelfScreen';
 import { folderOf, sortShelf, useShelf, type ShelfBook } from '../../../features/shelf/store';
 import { IconButton, OptionRow, Sheet } from '../../../features/shelf/ui';
@@ -17,7 +18,7 @@ export default function FolderScreen() {
   const c = useColors();
   useLang();
   const app = useApp();
-  const ctx = { api: app.api, server: app.server };
+  const ctx = { api: libraryApi(app.api), server: app.server };
   const shelf = useShelf();
   const width = useTileWidth();
   const [sort, setSort] = useShelfSort();

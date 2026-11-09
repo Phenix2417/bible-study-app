@@ -39,7 +39,7 @@ export async function deleteFolder(ctx: Ctx, f: Folder): Promise<boolean> {
   if (!(await confirmSheet({ title: t('Delete this folder?'), message: t('Its books go back on the shelf; none are deleted.') }))) return false;
   try {
     await ctx.api('DELETE', `/api/library-folders/${f.id}`);
-    for (const b of getShelf().books || []) if (b.folderId === f.id) patchBook(b.id, { folderId: null });
+    for (const b of getShelf().books || []) if (b.folderId === f.id) { patchBook(b.id, { folderId: null }); if (b.local) ctx.api('PUT', `/api/library/${b.id}`, { folder: null }).catch(() => {}); }
     setFolders(getShelf().folders.filter((x) => x.id !== f.id));
     return true;
   } catch (e: any) {
