@@ -23,6 +23,7 @@ import { extend, partsOf, quoteOf, type Selection } from '../../lib/selection';
 import { useApp } from '../../state/AppState';
 import { HIGHLIGHT } from '../../lib/bible';
 import { useColors } from '../../theme';
+import { shareVerseToChat } from '../../features/chat/nav'; // Chat: "Share to chat" in the selection bar
 
 const covers = (n: Note, p: Place) => inRange(p, n.start, n.end);
 const tick = () => {
@@ -275,6 +276,11 @@ export default function Reader() {
           <View style={styles.actionRow}>
             <Button label="Note" onPress={() => openEditor(mine.find(sameRange) || draft('yellow'))} style={{ flex: 1 }} />
             <Button label="Copy" variant="outline" onPress={copy} style={{ flex: 1 }} />
+            {/* Chat: send the selected verses to a chat (features/chat/nav.ts) */}
+            <Button label="Share" variant="outline" style={{ flex: 1 }} onPress={() => {
+              shareVerseToChat(app.api, { book, chapter, version, label: versionInfo(version).short, start: sel.start.verse, end: sel.end.verse, text: quoteOf(tokens, sel.start, sel.end).slice(0, 2000), parts: { main: partsOf(tokens, sel.start, sel.end) } });
+              setSel(null);
+            }} />
             <Button label="✕" variant="plain" onPress={() => setSel(null)} />
           </View>
         </View>

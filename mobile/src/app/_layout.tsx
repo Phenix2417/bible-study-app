@@ -3,6 +3,7 @@ import Stack from 'expo-router/stack';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View, useColorScheme } from 'react-native';
 
+import { ChatOverlay } from '../features/chat/overlay';
 import { loadLang } from '../lib/i18n';
 import { AppProvider, useApp } from '../state/AppState';
 import { useColors } from '../theme';
@@ -27,6 +28,7 @@ function Navigator() {
         <Stack.Screen name="picker" options={{ title: 'Choose a chapter', presentation: 'modal' }} />
         <Stack.Screen name="versions" options={{ title: 'Bible version', presentation: 'modal' }} />
         <Stack.Screen name="note" options={{ title: 'Note', presentation: 'modal' }} />
+        <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
       </Stack.Protected>
     </Stack>
   );
@@ -40,6 +42,7 @@ export default function RootLayout() {
     <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
       <AppProvider>
         <Navigator />
+        <ChatOverlay />
       </AppProvider>
       <StatusBar style="auto" />
     </ThemeProvider>
