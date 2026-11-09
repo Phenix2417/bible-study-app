@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { Button, Card, ErrorText, Field } from '../../components/ui';
+import { Button, Card, ErrorText, Field, Segmented } from '../../components/ui';
+import { setLang, t, useLang } from '../../lib/i18n';
 import { useApp, type User } from '../../state/AppState';
 import { useColors } from '../../theme';
 
@@ -25,6 +26,7 @@ export default function Account() {
   };
 
   const size = prefs.fontSize;
+  const lang = useLang();
   return (
     <ScrollView style={{ backgroundColor: c.background }} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
       <Card>
@@ -37,7 +39,7 @@ export default function Account() {
       </Card>
 
       <Card>
-        <Text style={[styles.heading, { color: c.text }]}>Text size</Text>
+        <Text style={[styles.heading, { color: c.text }]}>{t('Text size')}</Text>
         <View style={styles.row}>
           <Button label="A−" variant="outline" onPress={() => setPrefs({ fontSize: Math.max(13, size - 1) })} disabled={size <= 13} />
           <Text style={{ color: c.text, fontSize: size, flex: 1, textAlign: 'center' }}>In the beginning</Text>
@@ -46,11 +48,16 @@ export default function Account() {
       </Card>
 
       <Card>
+        <Text style={[styles.heading, { color: c.text }]}>{t('Language')}</Text>
+        <Segmented value={lang} onChange={setLang} options={[{ value: 'en', label: 'English' }, { value: 'zh', label: '简体中文' }]} />
+      </Card>
+
+      <Card>
         <Text style={[styles.heading, { color: c.text }]}>Server</Text>
         <Text style={{ color: c.muted }} selectable>
           {server}
         </Text>
-        <Button label="Sign out" variant="danger" onPress={signOut} />
+        <Button label={t('Sign out')} variant="danger" onPress={signOut} />
       </Card>
 
       <Text style={[styles.foot, { color: c.muted }]}>

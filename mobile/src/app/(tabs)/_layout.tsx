@@ -3,6 +3,7 @@ import Tabs from 'expo-router/js-tabs';
 import type { ComponentProps } from 'react';
 import type { ColorValue } from 'react-native';
 
+import { t, useLang } from '../../lib/i18n';
 import { useColors } from '../../theme';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
@@ -13,6 +14,7 @@ const icon = (name: IconName) =>
 
 export default function TabsLayout() {
   const c = useColors();
+  useLang(); // redraw the labels when the language changes
   return (
     <Tabs
       screenOptions={{
@@ -22,10 +24,10 @@ export default function TabsLayout() {
         headerStyle: { backgroundColor: c.background },
         headerTintColor: c.text,
       }}>
-      <Tabs.Screen name="index" options={{ title: 'Read', headerShown: false, tabBarIcon: icon('book-outline') }} />
-      <Tabs.Screen name="notes" options={{ title: 'Notes', tabBarIcon: icon('create-outline') }} />
-      <Tabs.Screen name="friends" options={{ title: 'Friends', tabBarIcon: icon('people-outline') }} />
-      <Tabs.Screen name="account" options={{ title: 'Me', tabBarIcon: icon('person-circle-outline') }} />
+      <Tabs.Screen name="index" options={{ title: t('Read'), headerShown: false, tabBarIcon: icon('book-outline') }} />
+      <Tabs.Screen name="notes" options={{ title: t('Notes'), tabBarIcon: icon('create-outline') }} />
+      <Tabs.Screen name="friends" options={{ title: t('Friends'), tabBarIcon: icon('people-outline') }} />
+      <Tabs.Screen name="account" options={{ title: t('Account'), tabBarIcon: icon('person-circle-outline') }} />
     </Tabs>
   );
 }

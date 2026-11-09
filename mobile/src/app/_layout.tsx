@@ -3,6 +3,7 @@ import Stack from 'expo-router/stack';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View, useColorScheme } from 'react-native';
 
+import { loadLang } from '../lib/i18n';
 import { AppProvider, useApp } from '../state/AppState';
 import { useColors } from '../theme';
 
@@ -30,6 +31,8 @@ function Navigator() {
     </Stack>
   );
 }
+
+loadLang(); // the saved interface language, as soon as the app starts
 
 export default function RootLayout() {
   const scheme = useColorScheme();
