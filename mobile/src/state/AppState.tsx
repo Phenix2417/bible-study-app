@@ -4,7 +4,7 @@ import { AppState as RNAppState, Platform } from 'react-native';
 import { createApi, FIXED_SERVER, normalizeServer, type Api } from '../lib/api';
 import { FALLBACK_VERSIONS, isChineseLang, type Note, type Place, type Verse, type Version } from '../lib/bible';
 import { hooks } from '../lib/hooks';
-import { getLang, onLangChange, setLang } from '../lib/i18n';
+import { getLang, hasSavedLang, onLangChange, setLang } from '../lib/i18n';
 import { getJson, getToken, getValue, removeKey, setJson, setToken } from '../lib/storage';
 
 export type User = { id: number; username: string; displayName: string; settings?: Settings | null; commentaries?: string[] | null };
@@ -275,9 +275,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [pushSettings],
   );
-  // The app's defaults (the owner's settings, from the server): any setting this device hasn't got yet starts from them.
+  // The account's own interface language (undefined: not known yet; null: it has none).
+  const accountLang = useRef<string | null | undefined>(undefined);
+  // The app's defaults (the owner's settings, from the server): any setting this device hasn't got yet starts from them
+  // — and the interface language too, when neither this device nor the account has one (as the web app's fillDefaults).
   const fillDefaults = useCallback((defaults: Settings | null) => {
     if (!defaults) return;
+    const lang = defaults.lang;
+    if ((lang === 'zh' || lang === 'en') && !accountLang.current)
+      hasSavedLang().then((saved) => {
+        if (saved || accountLang.current || lang === getLang()) return;
+        applyingLang.current = true; // (the device's default, not a choice to keep with the account)
+        try {
+          setLang(lang);
+        } finally {
+          applyingLang.current = false;
+        }
+      });
     const values = { ...settingsRef.current.values };
     let changed = false;
     for (const k of SETTINGS) {
@@ -385,6 +399,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const savedUser = await getJson<{ user: User | null }>('app.user', { user: null });
         try {
           const { user: u } = await createApi(s.server, t)<{ user: User }>('GET', '/api/me');
+          accountLang.current = (u.settings?.lang as string) || null;
           await loadMine(u.id);
           setUser(u);
           setJson('app.user', { user: u });
@@ -423,6 +438,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ? await call<{ token: string; user: User }>('POST', '/api/register', { username, password, displayName: register.displayName })
       : await call<{ token: string; user: User }>('POST', '/api/login', { username, password });
     await setToken(r.token);
+    accountLang.current = (r.user.settings?.lang as string) || null;
     persist({ ...saved, server });
     chapterCache.current.clear();
     tokenRef.current = r.token;

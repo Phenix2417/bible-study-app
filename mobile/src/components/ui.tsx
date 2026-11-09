@@ -79,12 +79,31 @@ export function ErrorText({ children }: { children: ReactNode }) {
   return <Text style={{ color: c.danger, fontSize: 14 }}>{children}</Text>;
 }
 
+/**
+ * A long press on an icon-only button (a colour, A−/A+, a note's marker…) shows what it does — its name — in a small
+ * bubble by it, without pressing it (as the web app's ICON_BUTTONS). Spread on the Pressable: `{...useTip(label)}`.
+ */
+export function useTip(label: string) {
+  const ref = useRef<ViewInstance>(null);
+  return {
+    ref,
+    delayLongPress: 450,
+    onLongPress: () => {
+      const show = (x: number, y: number, width: number, height: number) => showTip(label, { x, y, width, height });
+      if (ref.current) ref.current.measureInWindow(show);
+    },
+  };
+}
+
 export function Swatch({ color, selected, onPress, size = 30 }: { color: Color; selected?: boolean; onPress: () => void; size?: number }) {
   const c = useColors();
+  const tip = useTip(t(color));
   return (
     <Pressable
+      {...tip}
       accessibilityRole="button"
-      accessibilityLabel={`${color} highlight`}
+      accessibilityLabel={t(color)}
+      accessibilityState={selected != null ? { selected } : undefined}
       onPress={onPress}
       hitSlop={6}
       style={{

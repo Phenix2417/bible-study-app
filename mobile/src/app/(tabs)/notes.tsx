@@ -1,7 +1,7 @@
 // The Bible's highlights and notes (as the web app's Notes page): mine, or friends' shared with me, newest first. A
 // tap opens one in the reader with its translations, at its verses; its ⋯ edits, shares or deletes it. A friend's note
 // made in a Bible this person doesn't have offers to read the place in their own translation instead.
-import { useFocusEffect, useNavigation } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -17,7 +17,13 @@ export default function Notes() {
   const app = useApp();
   const lang = useLang();
   const nav = useNavigation();
-  const [tab, setTab] = useState<'mine' | 'friends'>('mine');
+  // (Which list is in the address, so opening the app again comes back to it, as the web app's notesTab.)
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTabState] = useState<'mine' | 'friends'>(params.tab === 'friends' ? 'friends' : 'mine');
+  const setTab = (next: 'mine' | 'friends') => {
+    setTabState(next);
+    router.setParams({ tab: next });
+  };
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState('');
