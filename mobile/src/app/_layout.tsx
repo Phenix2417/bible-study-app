@@ -2,12 +2,14 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
 import Stack from 'expo-router/stack';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import '../features/words/commentaryLink'; // commentary text -> the dictionary panel
 import { ChatOverlay } from '../features/chat/overlay';
 import { Integrations } from '../features/integrations';
 import { ShelfOverlays } from '../features/shelf/ui';
 import { OverlayHost } from '../components/overlay';
+import { RouteMemory, WebApp } from '../components/shell';
 import { loadLang, t, useLang } from '../lib/i18n';
 import { AppProvider, useApp } from '../state/AppState';
 import { useColors } from '../theme';
@@ -63,9 +65,13 @@ function Themed({ children }: { children: React.ReactNode }) {
 
 export default function RootLayout() {
   return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
     <Themed>
       <AppProvider>
         <Navigator />
+        {/* Reopening on the screen last shown; on the web, the service worker (offline, updates, background uploads). */}
+        <RouteMemory />
+        <WebApp />
         {/* Chat, the dictionary and commentaries plugged into the reader (src/features/integrations.tsx). */}
         <Integrations />
         <ChatOverlay />
@@ -75,5 +81,6 @@ export default function RootLayout() {
       </AppProvider>
       <StatusBar style="auto" />
     </Themed>
+    </GestureHandlerRootView>
   );
 }

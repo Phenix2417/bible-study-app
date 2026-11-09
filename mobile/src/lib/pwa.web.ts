@@ -56,21 +56,23 @@ export function startPwa({ canReload }: { canReload: () => boolean }) {
     }
   });
   container.ready.then((reg) => (container.controller || reg.active)?.postMessage({ type: 'version' })).catch(() => {});
-  container.addEventListener('controllerchange', () => container.controller?.postMessage({ type: 'version' }));
 
   // A new version deployed: its service worker takes over, and the page reloads to show it — but never while a sheet
   // (an unsaved note, say) is open, or files are being sent (it waits until they're done).
-  const hadController = !!container.controller;
+  // (The first worker taking over — the app's first visit — is the version already running: no reload for that one.)
+  let controlled = !!container.controller;
   let pendingReload = false;
   const reloadIfIdle = () => {
     if (!pendingReload || jobs.size || !canReload()) return;
     location.reload();
   };
   container.addEventListener('controllerchange', () => {
-    if (hadController) {
+    // (The page still runs the version it was opened with: the new one is told after the reload, and said then.)
+    if (controlled) {
       pendingReload = true;
       reloadIfIdle();
-    }
+    } else container.controller?.postMessage({ type: 'version' });
+    controlled = true;
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') reloadIfIdle();
