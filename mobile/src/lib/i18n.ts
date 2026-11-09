@@ -28,6 +28,15 @@ export async function loadLang() {
     /* none saved */
   }
 }
+/** Whether a language was chosen on this device (or came with the account): if not, the app's default may set it. */
+export async function hasSavedLang() {
+  try {
+    const v = JSON.parse((await AsyncStorage.getItem(KEY)) || 'null');
+    return v === 'zh' || v === 'en';
+  } catch {
+    return false;
+  }
+}
 /** Called on every change of language (returns a function to stop). */
 export function onLangChange(fn: () => void) {
   listeners.add(fn);

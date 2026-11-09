@@ -9,20 +9,31 @@ same server as the web app (`server/`), so accounts, notes, highlights and frien
 - **Read** every book and chapter, one verse per line as on the web, in any version (WEB, BSB, KJV, NET, ASV, 和合本,
   当代译本 and Bibles you imported on the web app), or **two side by side** (the second under each verse). Swipe
   sideways or tap near either edge to change chapter; the bars slide away while you read and come back with a tap in
-  the middle. "Chapter 3 of 21" and how far through the Bible are shown below the text.
+  the middle. "Chapter 3 of 21" and how far through the Bible are shown below the text. Read ⋯ → **Gestures** lists
+  them all. **Dictionary counts** (Read ⋯, on by default): a small number over names and words in the Bible
+  dictionaries says how many have them, as on the web.
 - **Highlight and take notes.** Hold a word to select it (keep sliding to extend), double-tap or hold a verse number
   for the whole verse, and drag the handles. Pick a colour, tap **Note**, or **Copy** (a whole sentence is copied with
   its reference). A selection can run across both versions read side by side. Tap a highlighted word to read its
-  notes; each note's ⋯ edits, shares or deletes it (deleting asks first).
+  notes; each note's ⋯ edits, shares or deletes it (deleting asks first). Highlights are drawn as on the web: a
+  marker stroke with a faint felt-tip streak and rough ends. Press and hold a colour (or any icon-only button) to see
+  what it is.
 - **Friends' notes** are underlined in their colour with a badge of the friend's initial (Read ⋯ → Friends' notes
   turns them off). A friend's note in a Bible you don't have offers to read the place in yours.
 - **Notes**: yours and your friends', newest first, with search; a tap opens the note in the reader with its
   translations, lit up.
 - **Bookmarks**: one per chapter (the bookmark at the top); Read ⋯ → Bookmarks lists them.
 - **Settings kept with your account** (version, side-by-side version, text size, friends' notes, interface language),
-  the same ones as the web app, so every device starts from them.
+  the same ones as the web app, so every device starts from them. A device and account with no language yet start from
+  the server's default one (the owner's).
+- **Opens where you left it**: the screen you were on (a chat, a book, the commentary…) comes back when the app opens.
 - **Offline**: notes and highlights written offline are saved on the device and sent when you're back online;
   chapters you've read open again offline.
+- **On the web** (`/app`): installable (Add to Home Screen / Install app) and usable offline like the web app — a
+  service worker keeps the whole app (every screen's code), the Bible text and the dictionaries, picks up a new
+  version within a minute (reloading when nothing would be lost, then saying "App updated"), and sends large chat files
+  in the background, so they carry on when the tab is hidden or closed. Slide in from the left edge to go back, from
+  the right edge for the next tab.
 - **Commentary**: select verses and tap **Commentary** to read Matthew Henry, JFB, Adam Clarke, John Gill, Calvin,
   Keil & Delitzsch, Tyndale Open Study Notes, 信望愛站註釋 (简/繁) or 串珠 cross references at those verses. Each comment
   shows the verses it explains (tap the label to read them); references in the text are links; swipe sideways for the
@@ -142,11 +153,23 @@ npx eas-cli@latest build --profile production --platform android
 npx eas-cli@latest build --profile production --platform ios
 ```
 
+## The web build
+
+`railway.json` builds it with `npm run export:web` in `mobile/` — `expo export --platform web --output-dir dist`, then
+`node scripts/web-offline.mjs dist`, which writes `dist/sw.js` (from `scripts/sw.template.js`) with the build's version
+and the list of its files. The manifest and icons are in `public/` (`public/icons/*.png` were made from the web app's
+`public/icon.svg`); `public/index.html` is Expo's HTML template for `web.output: "single"` and links them. The server
+serves `dist` at `/app` (with `Service-Worker-Allowed: /app` on `sw.js`). A plain `expo export` still works; it just
+has no service worker.
+
 ## Code layout
 
 - `src/app/` — screens (Expo Router): `sign-in`, the tabs (`(tabs)/index` is the reader, `notes`, `shelf`, `chat`,
   `account`), and the `picker`, `versions` and `note` sheets.
 - `src/state/AppState.tsx` — sign-in, reading position, chapter loading and caching, notes and friends' notes.
+- `src/components/shell.tsx` — reopening on the last screen; on the web, the service worker and the edge slides.
+- `src/lib/pwa.web.ts` (`pwa.ts` on phones: nothing) — the web build's service worker: registering it, new versions,
+  and files sent from it (used by `src/features/chat/upload.ts`).
 - `src/lib/bible.ts` — books, versions, colours and word counting (kept identical to `public/app.js`).
 - `src/lib/selection.ts` — the selected text and verse parts saved with a note.
 - `src/lib/api.ts` — the server API client.

@@ -6,7 +6,9 @@
 //   handles; the selection bar below: colours, Note, Copy and the other parts' actions (SELECTION_ACTIONS);
 // - swipe sideways, or tap near either side, to change chapter (the new one slides in); the bars slide away while
 //   reading on down and come back with a tap in the middle; "Chapter 3 of 21" and how far through the Bible below;
-// - a bookmark per chapter, and the ⋯ menu (versions, notes, bookmarks, friends' notes, text size, language…).
+// - highlights drawn as marker strokes (felt-tip streak, rough ends) and dictionary counts over words, as on the web;
+// - a bookmark per chapter, and the ⋯ menu (versions, notes, bookmarks, friends' notes, dictionary counts, text size,
+//   gestures, language…).
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
@@ -29,12 +31,15 @@ import {
   type ViewInstance,
   type TextStyle,
 } from 'react-native';
+import { GestureDetector, ScrollView as GHScrollView, usePanGesture } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Polygon } from 'react-native-svg';
 
 import { NoteCard, noteActions, openFriendNote, openNoteEditor, openNoteViewer } from '../../components/notes';
 import { closeAll, openSheet, toast, type IconName, type MenuItem } from '../../components/overlay';
 import { menuEnd, TextSize } from '../../components/settings';
-import { Button, IconButton, MoreButton, Swatch } from '../../components/ui';
+import { Button, IconButton, MoreButton, Swatch, useTip } from '../../components/ui';
+import { useWordMarks } from '../../features/words';
 import { BADGE, BOOKS, COLORS, UNDERLINE, bookName, cmpPlace, inRange, newId, versionYear, verseTokens, type Color, type Note, type Place, type Verse } from '../../lib/bible';
 import { dn, firstChar, partOfWhole, ref, uiBookName } from '../../lib/format';
 import { hooks, type SharedVerse } from '../../lib/hooks';
@@ -44,6 +49,13 @@ import { useApp } from '../../state/AppState';
 import { SERIF, useColors } from '../../theme';
 
 const LONG_PRESS_MS = 400;
+const NO_TOKENS: ReturnType<typeof verseTokens>[] = [];
+/** The web leaves the very edges (24px) to the slides between screens (src/components/shell.tsx). */
+const EDGE = 24;
+const WEB = Platform.OS === 'web';
+// The text's scroller: on phones the gesture handler's, so a sideways swipe on the text (the pan gesture) wins over
+// the scrolling when it's sideways first, and the scrolling when it's up or down first (iOS cut the swipe short).
+const Scroller = (WEB ? ScrollView : GHScrollView) as typeof ScrollView;
 const KNOB = 22;
 const tick = (strong = false) => {
   if (Platform.OS !== 'web') (strong ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light) : Haptics.selectionAsync()).catch(() => {});
@@ -88,16 +100,65 @@ export const SELECTION_ACTIONS: SelectionAction[] = [
 ];
 
 // ---------------------------------------------------------------------------------------------------------------
+// Highlights look drawn with a highlighter, as the web app's (public/styles.css ".w[data-c]"): one even band along each
+// line, a faint felt-tip streak in the ink (fine lines across it, every .45em), and rough slanted ends where the stroke
+// starts and stops, reaching a little past the first and last letters as a real stroke does (.hl-s, .hl-e).
+// ---------------------------------------------------------------------------------------------------------------
+const Felt = memo(function Felt({ lh, fs }: { lh: number; fs: number }) {
+  const period = fs * 0.45;
+  const lines: ReactNode[] = [];
+  for (let k = 0; k * period < lh; k++) {
+    lines.push(<View key={`d${k}`} style={{ position: 'absolute', left: 0, right: 0, top: k * period + fs * 0.19, height: fs * 0.05, backgroundColor: 'rgba(0,0,0,0.022)' }} />);
+    lines.push(<View key={`l${k}`} style={{ position: 'absolute', left: 0, right: 0, top: k * period + fs * 0.41, height: fs * 0.04, backgroundColor: 'rgba(255,255,255,0.05)' }} />);
+  }
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}>
+      {lines}
+    </View>
+  );
+});
+/** The rough end of a stroke, before the first letter (start) or after the last (end): the web app's clip-path shapes. */
+function Cap({ side, color, lh, fs }: { side: 'start' | 'end'; color: string; lh: number; fs: number }) {
+  const em = (n: number) => n * fs;
+  const w = em(side === 'start' ? 0.22 : 0.26) + 1; // (1px over the word, so no hairline shows between)
+  const pts =
+    side === 'start'
+      ? [[em(0.16), 0], [w, 0], [w, lh], [em(0.04), lh], [0, lh * 0.72], [em(0.1), lh * 0.4], [em(0.02), lh * 0.14]]
+      : [[0, 0], [w - em(0.08), 0], [w, lh * 0.22], [w - em(0.05), lh * 0.58], [w - em(0.14), lh], [0, lh]];
+  return (
+    <View pointerEvents="none" style={[styles.cap, { width: w, height: lh }, side === 'start' ? { left: 1 - w } : { right: 1 - w }]}>
+      <Svg width={w} height={lh}>
+        <Polygon points={pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ')} fill={color} />
+      </Svg>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // A word: its own box, so its highlight fills the line exactly (rows meet, no gap and no overlap), and so the reader
 // knows where it is (for the handles, a press, the word nearest a finger).
 // ---------------------------------------------------------------------------------------------------------------
-type WordLook = { bg?: string; gapBg?: string; over?: boolean; gapOver?: boolean; under?: string; gapUnder?: boolean };
+type WordLook = {
+  /** The word's colour (and its space's): a highlight's (`ink`: drawn as a marker stroke) or the selection's. */
+  bg?: string;
+  gapBg?: string;
+  ink?: boolean;
+  gapInk?: boolean;
+  /** The first and last word of a highlight (the stroke's rough ends). */
+  hlS?: boolean;
+  hlE?: boolean;
+  over?: boolean;
+  gapOver?: boolean;
+  under?: string;
+  gapUnder?: boolean;
+};
 const Word = memo(function Word({
   id,
   t: text,
   gap,
   look,
   font,
+  count,
   onBox,
 }: {
   id: string;
@@ -105,10 +166,13 @@ const Word = memo(function Word({
   gap: string;
   look: WordLook | undefined;
   font: TextStyle;
+  /** How many Bible dictionaries have this word (Read ⋯ → Dictionary counts): a small number above its end. */
+  count?: number;
   onBox: (id: string, l: LayoutRectangle) => void;
 }) {
   const c = useColors();
   const lineH = font.lineHeight as number;
+  const fs = font.fontSize as number;
   // The selection over a highlight (its colour showing through), and a friend's underline: drawn over the word (and
   // its space, when the next word has them too).
   const extras = (over?: boolean, under?: string) => (
@@ -117,26 +181,53 @@ const Word = memo(function Word({
       {under ? <View pointerEvents="none" style={[styles.underline, { backgroundColor: under, bottom: Math.round(lineH * 0.13) }]} /> : null}
     </>
   );
+  // A highlight's colour: a band behind the letters, with the felt-tip streak (the selection's is the text's own).
+  const ink = (color: string | undefined, on: boolean | undefined) =>
+    on && color ? (
+      <>
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: color }]} />
+        <Felt lh={lineH} fs={fs} />
+      </>
+    ) : null;
+  // The number goes after the letters (before a comma or full stop after them), raised into the space above the line.
+  const trail = count ? (/[^\p{L}\p{N}'’-]*$/u.exec(text)?.[0].length ?? 0) : 0;
   const wordText = (
-    <Text style={[font, look?.bg ? { backgroundColor: look.bg } : null]} onLayout={(e) => onBox(`${id}:t`, e.nativeEvent.layout)}>
+    <Text style={[font, look?.bg && !look.ink ? { backgroundColor: look.bg } : null]} onLayout={(e) => onBox(`${id}:t`, e.nativeEvent.layout)}>
       {text}
     </Text>
   );
-  const gapText = gap ? <Text style={[font, look?.gapBg ? { backgroundColor: look.gapBg } : null]}>{gap}</Text> : null;
+  const gapText = gap ? <Text style={[font, look?.gapBg && !look.gapInk ? { backgroundColor: look.gapBg } : null]}>{gap}</Text> : null;
+  const wordHas = !!(look?.over || look?.under || look?.ink || count);
+  const gapHas = !!(look?.gapOver || look?.gapUnder || look?.gapInk);
   return (
     <View onLayout={(e) => onBox(id, e.nativeEvent.layout)} style={styles.cell}>
-      {look?.over || look?.under ? (
+      {wordHas ? (
         <View>
+          {look?.ink && look.bg && look.hlS ? <Cap side="start" color={look.bg} lh={lineH} fs={fs} /> : null}
+          {look?.ink && look.bg && look.hlE ? <Cap side="end" color={look.bg} lh={lineH} fs={fs} /> : null}
+          {ink(look?.bg, look?.ink)}
           {wordText}
-          {extras(look.over, look.under)}
+          {extras(look?.over, look?.under)}
+          {count ? (
+            <Text
+              pointerEvents="none"
+              accessible={false}
+              style={[
+                styles.count,
+                { color: c.muted, fontSize: Math.max(8, Math.round(fs * 0.45)), lineHeight: Math.max(9, Math.round(fs * 0.5)), right: Math.round(trail * fs * 0.27), top: Math.max(0, Math.round(lineH / 2 - fs * 1.02)) },
+              ]}>
+              {count}
+            </Text>
+          ) : null}
         </View>
       ) : (
         wordText
       )}
-      {gapText && (look?.gapOver || look?.gapUnder) ? (
+      {gapText && gapHas ? (
         <View>
+          {ink(look?.gapBg, look?.gapInk)}
           {gapText}
-          {extras(look.gapOver, look.gapUnder ? look.under : undefined)}
+          {extras(look?.gapOver, look?.gapUnder ? look?.under : undefined)}
         </View>
       ) : (
         gapText
@@ -149,8 +240,9 @@ const Word = memo(function Word({
 function Mark({ kind, color, letter, font, onPress, label }: { kind: 'mine' | 'friend'; color: Color; letter: string; font: TextStyle; onPress: () => void; label: string }) {
   const c = useColors();
   const size = Math.round((font.fontSize as number) * 0.62);
+  const tip = useTip(label);
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={8} style={[styles.markCell, { height: font.lineHeight as number }]}>
+    <Pressable {...tip} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={8} style={[styles.markCell, { height: font.lineHeight as number }]}>
       <View style={[styles.mark, { width: size + 6, height: size + 6, borderRadius: (size + 6) / 2, backgroundColor: kind === 'mine' ? c.surface : BADGE[color], marginBottom: size * 0.7 }]}>
         {kind === 'mine' ? (
           <Ionicons name="pencil" size={size * 0.8} color={c.primary} />
@@ -243,10 +335,15 @@ export default function Reader() {
     };
   }, [version, altVersion, book, chapter, loadChapter, attempt]);
 
-  const tokens = useMemo(() => (verses || []).map(([s]) => verseTokens(s, chinese)), [verses, chinese]);
   const altChinese = altVersion ? isChinese(altVersion) : false;
+  const tokens = useMemo(() => (verses || []).map(([s]) => verseTokens(s, chinese)), [verses, chinese]);
   const altTokens = useMemo(() => (alt ? alt.map(([s]) => verseTokens(s, altChinese)) : null), [alt, altChinese]);
   const words = useMemo(() => readerWords(tokens, altTokens), [tokens, altTokens]);
+  // Dictionary counts (Read ⋯ → Dictionary counts, as the web app's markBibleWords): English text only, each version's.
+  const markWords = app.settings.markWords !== false;
+  const mainCounts = useWordMarks(tokens, markWords && !chinese && !!verses);
+  const altCounts = useWordMarks(altTokens || NO_TOKENS, markWords && !!altTokens && !altChinese);
+  const counts = (v: number, w: number) => (v % 1 ? altCounts.get(`${Math.floor(v)}:${w}`) : mainCounts.get(`${v}:${w}`));
 
   // ---- the notes on this page (as pageNotes in the web app) ----
   const { mine, friends } = useMemo(() => {
@@ -310,10 +407,17 @@ export default function Reader() {
         const f2 = tok.gap ? top(friends, q) : null;
         const sGap = s && !!tok.gap && inSel(q);
         const look: WordLook = {};
-        if (m) look.bg = c.highlight[m.color];
-        else if (s) look.bg = c.sel;
-        if (m && m2 === m) look.gapBg = c.highlight[m.color];
-        else if (sGap && !m) look.gapBg = c.sel;
+        if (m) {
+          // (Drawn as a marker stroke, with its rough ends on the note's first and last words.)
+          look.bg = c.highlight[m.color];
+          look.ink = true;
+          look.hlS = !cmpPlace(p, m.start);
+          look.hlE = !cmpPlace(p, m.end);
+        } else if (s) look.bg = c.sel;
+        if (m && m2 === m) {
+          look.gapBg = c.highlight[m.color];
+          look.gapInk = true;
+        } else if (sGap && !m) look.gapBg = c.sel;
         if (s && m) {
           look.over = true;
           look.gapOver = sGap;
@@ -531,7 +635,7 @@ export default function Reader() {
   // ---- gestures on the text ----
   type Press = {
     x: number; y: number; t: number; word: Place | null; mark: number | null; timer?: ReturnType<typeof setTimeout>;
-    sliding?: boolean; done?: boolean; horiz: boolean | null; dx: number; moved: boolean; lastX: number; lastY: number;
+    sliding?: boolean; done?: boolean; horiz: boolean | null; dx: number; moved: boolean; lastX: number; lastY: number; edge?: boolean;
   };
   const press = useRef<Press | null>(null);
   const lastTap = useRef<{ word: Place; time: number; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -644,9 +748,9 @@ export default function Reader() {
   const responder = {
     onStartShouldSetResponder: () => true,
     onMoveShouldSetResponderCapture: (e: GestureResponderEvent) => {
-      // A sideways swipe is the reader's even if a marker took the press.
+      // A sideways swipe is the reader's even if a marker took the press. (On phones it's the pan gesture's, below.)
       const p = press.current;
-      if (!p) return false;
+      if (!p || !WEB || p.edge) return false;
       const dx = e.nativeEvent.pageX - p.x;
       const dy = e.nativeEvent.pageY - p.y;
       return !p.sliding && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.3;
@@ -661,6 +765,8 @@ export default function Reader() {
       const mark = markAt(pt.x, pt.y);
       const word = mark == null ? wordAt(pt.x, pt.y, false) : null;
       const p: Press = { x: pageX, y: pageY, t: Date.now(), word, mark, dx: 0, moved: false, horiz: null, lastX: pageX, lastY: pageY };
+      // (Web: a slide from the very edge is the one between screens, not a page turn.)
+      if (WEB && typeof window !== 'undefined') p.edge = pageX <= EDGE || pageX >= window.innerWidth - EDGE;
       press.current = p;
       // A long press on a verse number or the arrow selects that whole verse.
       if (mark != null) {
@@ -707,7 +813,8 @@ export default function Reader() {
       if (!p.moved && Math.hypot(dx, dy) > 10) {
         p.moved = true;
         if (p.timer) clearTimeout(p.timer);
-        if (p.horiz == null) p.horiz = Math.abs(dx) > Math.abs(dy) * 1.3 && !selRef.current;
+        // (Phones: a sideways swipe is the pan gesture's — it wins over the scrolling there, see `swipe`.)
+        if (p.horiz == null) p.horiz = WEB && !p.edge && Math.abs(dx) > Math.abs(dy) * 1.3 && !selRef.current;
       }
       if (p.horiz) {
         p.dx = dx;
@@ -717,6 +824,27 @@ export default function Reader() {
     onResponderRelease: (e: GestureResponderEvent) => endPress(e.nativeEvent.pageX, e.nativeEvent.pageY, false),
     onResponderTerminate: () => endPress(0, 0, true),
   };
+
+  // Phones: swiping sideways to change chapter, as a pan gesture (react-native-gesture-handler) that becomes active
+  // only once the finger has gone 14 points sideways before 12 up or down — so it never fights the scrolling, and the
+  // scroll view never cuts it short. (Not while text is selected or a finger is moving a selection.)
+  const turnRef = useRef(goChapter);
+  turnRef.current = goChapter;
+  const swipe = usePanGesture({
+    enabled: !WEB && scrollOk && !sel,
+    activeOffsetX: [-14, 14],
+    failOffsetY: [-12, 12],
+    runOnJS: true,
+    disableReanimated: true,
+    onUpdate: (e) => slideX.setValue(e.translationX * 0.5),
+    onDeactivate: (e) => {
+      Animated.timing(slideX, { toValue: 0, duration: 160, useNativeDriver: true }).start();
+      if (!e.canceled && Math.abs(e.translationX) > 75) turnRef.current(e.translationX < 0 ? 1 : -1);
+    },
+    onFinalize: (e) => {
+      if (e.canceled) Animated.timing(slideX, { toValue: 0, duration: 160, useNativeDriver: true }).start();
+    },
+  });
 
   // Web: a finger moving the selection doesn't scroll the page, a long press doesn't open the browser's menu.
   const chapterRef = useRef<ViewInstance>(null);
@@ -881,8 +1009,10 @@ export default function Reader() {
     { id: 'bible-notes', label: 'Notes', icon: 'document-text-outline', action: () => router.navigate('/notes') },
     { id: 'bookmarks', label: 'Bookmarks', icon: 'bookmarks-outline', action: () => router.push('/bookmarks') },
     { id: 'show-friends', label: "Friends' notes", icon: 'people-outline', toggle: { get: () => app.showFriends, set: (on) => app.setSetting('showFriends', on) } },
+    { id: 'word-marks', label: 'Dictionary counts', icon: 'library-outline', toggle: { get: () => app.settings.markWords !== false, set: (on) => app.setSetting('markWords', on) } },
     { id: 'text-size', label: 'Text size', icon: 'text-outline', popover: () => <TextSize /> },
     { id: 'bible-info', label: 'Bible info', icon: 'information-circle-outline', action: () => openSheet(() => <BibleInfo id={version} second={altVersion} />, { label: 'Bible info' }) },
+    { id: 'gestures-bible', label: 'Gestures', icon: 'hand-left-outline', action: () => openSheet(() => <Gestures kind="bible" />, { label: 'Gestures' }) },
     ...menuEnd(),
   ];
 
@@ -912,7 +1042,7 @@ export default function Reader() {
         const id = `${v}:${w}`;
         const m = marks.get(id);
         return (
-          <WordAndMarks key={w} id={id} tok={tok} look={looks.get(id)} font={f} onBox={onWordBox} marks={m} onMark={(at) => showNotesAt(at)} />
+          <WordAndMarks key={w} id={id} tok={tok} look={looks.get(id)} font={f} onBox={onWordBox} marks={m} onMark={(at) => showNotesAt(at)} count={counts(v, w)} />
         );
       })}
     </View>
@@ -927,7 +1057,7 @@ export default function Reader() {
       </Text>
 
       <View ref={scrollerRef} style={{ flex: 1 }} onLayout={(e) => ((viewport.current.h = e.nativeEvent.layout.height), measureScroller())}>
-        <ScrollView
+        <Scroller
           key={`${version}/${altVersion}/${book}/${chapter}`}
           ref={scroll}
           scrollEnabled={scrollOk}
@@ -935,6 +1065,7 @@ export default function Reader() {
           onScroll={(e) => onScroll(e.nativeEvent.contentOffset.y)}
           onContentSizeChange={(_w, h) => (contentH.current = h)}
           contentContainerStyle={styles.page}>
+          <SwipeArea gesture={swipe}>
           <Animated.View style={{ transform: [{ translateX: slideX }], opacity: fade }}>
             <View style={{ height: 54 }} />
             {error ? (
@@ -998,7 +1129,8 @@ export default function Reader() {
               </View>
             ) : null}
           </Animated.View>
-        </ScrollView>
+          </SwipeArea>
+        </Scroller>
       </View>
 
       {/* Where in the Bible, below the text. */}
@@ -1056,22 +1188,29 @@ export default function Reader() {
   );
 }
 
+/** The text, with the sideways swipe on it (phones; on the web the reader's own touch handling does it). */
+function SwipeArea({ gesture, children }: { gesture: ReturnType<typeof usePanGesture>; children: ReactNode }) {
+  if (WEB) return <>{children}</>;
+  return <GestureDetector gesture={gesture}>{children}</GestureDetector>;
+}
+
 function WordAndMarks({
-  id, tok, look, font, onBox, marks, onMark,
+  id, tok, look, font, onBox, marks, onMark, count,
 }: {
   id: string;
   tok: { t: string; gap: string };
   look: WordLook | undefined;
   font: TextStyle;
+  count?: number;
   onBox: (id: string, l: LayoutRectangle) => void;
   marks?: { kind: 'mine' | 'friend'; color: Color; letter: string; label: string; at: Place }[];
   onMark: (at: Place) => void;
 }) {
-  if (!marks?.length) return <Word id={id} t={tok.t} gap={tok.gap} look={look} font={font} onBox={onBox} />;
+  if (!marks?.length) return <Word id={id} t={tok.t} gap={tok.gap} look={look} font={font} count={count} onBox={onBox} />;
   // (The markers go right after the word's letters, before its space.)
   return (
     <>
-      <Word id={id} t={tok.t} gap="" look={look} font={font} onBox={onBox} />
+      <Word id={id} t={tok.t} gap="" look={look} font={font} count={count} onBox={onBox} />
       {marks.map((m, i) => (
         <Mark key={i} kind={m.kind} color={m.color} letter={m.letter} font={font} label={m.label} onPress={() => onMark(m.at)} />
       ))}
@@ -1127,7 +1266,35 @@ function BibleInfo({ id, second }: { id: string; second: string | null }) {
   );
 }
 
+// Gestures: how to use the page (Read ⋯ → Gestures), as the web app's GESTURES.
+export const GESTURES: Record<'bible', [string, string][]> = {
+  bible: [
+    ['Tap at an edge, or swipe', 'Next or previous chapter'],
+    ['Tap in the middle', 'Show or hide the bars'],
+    ['Hold a word', 'Select text; drag the handles to select more'],
+    ['Double tap a word', 'Its dictionary entry'],
+    ['Tap a verse number twice, or hold it', 'Select the whole verse'],
+    ['Tap a highlight', 'Its note'],
+    ['Read on down the page', 'The bars slide away'],
+  ],
+};
+function Gestures({ kind }: { kind: keyof typeof GESTURES }) {
+  const c = useColors();
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={{ color: c.text, fontSize: 20, fontWeight: '600', marginBottom: 8 }}>{t('Gestures')}</Text>
+      {GESTURES[kind].map(([g, does]) => (
+        <View key={g} style={[styles.infoRow, { borderBottomColor: c.border }]}>
+          <Text style={{ color: c.muted, fontSize: 14, flex: 1 }}>{t(g)}</Text>
+          <Text style={{ color: c.text, fontSize: 15, flex: 1.3 }}>{t(does)}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  infoRow: { flexDirection: 'row', gap: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
   running: { textAlign: 'center', fontSize: 13, paddingTop: 6, paddingBottom: 6, paddingHorizontal: 60 },
   bar: {
     position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 8, paddingTop: 6, paddingBottom: 6,
@@ -1141,6 +1308,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', position: 'relative' },
   cell: { flexDirection: 'row' },
   underline: { position: 'absolute', left: 0, right: 0, height: 3 },
+  cap: { position: 'absolute', top: 0 },
+  count: { position: 'absolute', fontWeight: '600' },
   vnum: { position: 'absolute', left: 0, top: 0, textAlign: 'left' },
   altMark: { position: 'absolute', top: 0, alignItems: 'center', justifyContent: 'center' },
   markCell: { justifyContent: 'center', marginHorizontal: 2 },
