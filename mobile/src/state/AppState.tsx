@@ -107,6 +107,10 @@ type AppState = {
   /** Bookmark the place, or take the bookmark off if there is one. Says whether it's bookmarked now. */
   toggleBookmark: (place: Omit<Bookmark, 'id' | 'createdAt'>) => boolean;
   removeBookmark: (id: string) => void;
+  /** Ask the server for the version list again (e.g. after a Bible was added or deleted). */
+  refreshVersions: () => Promise<void>;
+  /** Delete one of the person's own Bibles, and the notes they made in it. */
+  deleteMyVersion: (id: string) => Promise<void>;
 };
 
 const Ctx = createContext<AppState | null>(null);
@@ -668,6 +672,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     bookmarkAt,
     toggleBookmark,
     removeBookmark,
+    refreshVersions: loadVersions,
+    deleteMyVersion: async (id) => {
+      await api('DELETE', `/api/my-versions/${id}`);
+      const m = mineRef.current;
+      for (const [nid, n] of Object.entries(m.notes)) if (n.version === id) delete m.notes[nid];
+      commitMine();
+      for (const k of [...chapterCache.current.keys()]) if (k.startsWith(`${id}/`)) chapterCache.current.delete(k);
+      await loadVersions().catch(() => {});
+    },
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

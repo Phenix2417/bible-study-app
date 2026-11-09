@@ -4,8 +4,8 @@ import { router, useNavigation } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { toast } from '../components/overlay';
-import { Button } from '../components/ui';
+import { confirmSheet, toast } from '../components/overlay';
+import { Button, IconButton } from '../components/ui';
 import { isChineseLang, versionYear, type Version } from '../lib/bible';
 import { t, useLang } from '../lib/i18n';
 import { useApp } from '../state/AppState';
@@ -15,13 +15,26 @@ export default function Versions() {
   const c = useColors();
   useLang();
   const nav = useNavigation();
-  const { versions, position, parallel, setPosition, setSetting, versionInfo } = useApp();
+  const { versions, position, parallel, setPosition, setSetting, versionInfo, deleteMyVersion } = useApp();
   const [picks, setPicks] = useState<string[]>(() => {
     const p = [position.version, parallel].filter((id, i, a): id is string => !!id && a.indexOf(id) === i && versions.some((v) => v.id === id));
     return p.length ? p : ['web'];
   });
   useEffect(() => nav.setOptions({ title: t('Bible versions') }), [nav]);
 
+  // One of the person's own Bibles: deleted (with the notes made in it) after asking.
+  const remove = async (v: Version) => {
+    if (!(await confirmSheet({ title: `Delete ${v.short}?`, message: t(`${v.name}, and the highlights and notes you made in it, will be removed from your account.`) }))) return;
+    try {
+      await deleteMyVersion(v.id);
+      setPicks((p) => p.filter((x) => x !== v.id));
+      if (parallel === v.id) setSetting('parallel', null);
+      if (position.version === v.id) setPosition({ version: 'web' });
+      toast(t(`${v.short} deleted`));
+    } catch (e: any) {
+      toast(e?.message || "Couldn't delete.");
+    }
+  };
   const toggle = (id: string) =>
     setPicks((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < 2 ? [...p, id] : [p[0], id]));
   const done = () => {
@@ -70,6 +83,7 @@ export default function Versions() {
                         {year ? (isChineseLang(v.lang) ? `（${year}）` : ` (${year})`) : ''}
                       </Text>
                     </View>
+                    {v.mine ? <IconButton icon="trash-outline" label={t(`Delete ${v.short}`)} color={c.muted} onPress={() => remove(v)} /> : null}
                     <View style={[styles.pick, { borderColor: n ? c.primary : c.border, backgroundColor: n ? c.primary : 'transparent' }]}>
                       <Text style={{ color: c.onPrimary, fontWeight: '700' }}>{n || ''}</Text>
                     </View>
