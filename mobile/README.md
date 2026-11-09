@@ -20,7 +20,14 @@ same server as the web app (`server/`), so accounts, notes, highlights and frien
   saved to your account, shared with the web app.
 - **Notes**: your notes and the ones friends share with you, newest first, with search. Tap one to open it in the
   reader.
-- **Friends**: add by username, accept or decline requests, and turn sharing your notes on or off for each friend.
+- **Chat** (as in the web app, where it replaced Friends): private chats with friends and group chats, newest first,
+  with search, All / Private / Groups, unread counts, and friend requests on top. **+** adds a friend or starts a group.
+  In a conversation: send words, a verse (select it in the reader and tap **Share**), one of your notes, photos and
+  videos, a recorded video or voice message, or any file (up to 100 MB; large files go in pieces and carry on after a
+  dropped connection). Hold a message (right-click on a computer) to copy, quote, forward, edit, save or delete it.
+  YouTube, Vimeo, Bilibili, X, Spotify and other links play in the chat; other links show as cards. A friend's ⋯ turns
+  "Can see my notes" on or off, or removes them; a group's ⋯ shows members, adds members, renames or leaves it. The
+  Chat tab's badge counts friend requests and unread messages.
 - **Me**: display name, text size, sign out.
 
 Notes are stored exactly as the web app stores them (verse + word positions, counted the same way), so a highlight made
@@ -35,7 +42,7 @@ on the phone shows in the same place on the web, and the other way round.
   (`WordPanel`, or the `/dictionary` route via `openDictionary()`), so other readers can open it too; `/strongs?id=G5485`
   shows one Strong's number, and `useWordMarks()` gives the reader the web app's dictionary counts.
 
-Not in the app yet (still in the web app): chat, commentaries read from your own books, the book shelf
+Not in the app yet (still in the web app): commentaries read from your own books, the book shelf
 (EPUB/MOBI/PDF), importing Bibles, side-by-side versions and bookmarks.
 
 ## Run it
@@ -108,12 +115,16 @@ npx eas-cli@latest build --profile production --platform ios
 
 ## Code layout
 
-- `src/app/` — screens (Expo Router): `sign-in`, the tabs (`(tabs)/index` is the reader, `notes`, `friends`,
+- `src/app/` — screens (Expo Router): `sign-in`, the tabs (`(tabs)/index` is the reader, `notes`, `shelf`, `chat`,
   `account`), and the `picker`, `versions` and `note` sheets.
 - `src/state/AppState.tsx` — sign-in, reading position, chapter loading and caching, notes and friends' notes.
 - `src/lib/bible.ts` — books, versions, colours and word counting (kept identical to `public/app.js`).
 - `src/lib/selection.ts` — the selected text and verse parts saved with a note.
 - `src/lib/api.ts` — the server API client.
+- `src/features/chat/` — Chat: the shared chat state and badge (`store.ts`, `badge.ts`), message helpers
+  (`format.ts`, `video.ts` — a copy of `public/video.js`), message contents (`content.tsx`), uploads (`upload.ts`),
+  recording (`record.tsx`), sheets and notices (`overlay.tsx`, `components.tsx`), and web/phone versions of players,
+  saving and recording (`platform/`). The list is `src/app/(tabs)/chat.tsx`; a conversation is `src/app/chat/[id].tsx`.
 
 ## Checks
 

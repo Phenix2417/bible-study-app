@@ -24,6 +24,7 @@ import { useApp } from '../../state/AppState';
 import { HIGHLIGHT } from '../../lib/bible';
 import { useColors } from '../../theme';
 import { doubleTap, openDictionary, selectionWords } from '../../features/words'; // word tools: Dictionary (see below)
+import { shareVerseToChat } from '../../features/chat/nav'; // Chat: "Share to chat" in the selection bar
 
 const isDoubleTap = doubleTap(); // word tools: double-tap a word for its dictionary entry
 const covers = (n: Note, p: Place) => inRange(p, n.start, n.end);
@@ -293,6 +294,11 @@ export default function Reader() {
               onPress={() => router.push({ pathname: '/commentary', params: { book, chapter: String(chapter), verse: String(sel.start.verse), sv: String(sel.start.verse), sw: String(sel.start.word), ev: String(sel.end.verse), ew: String(sel.end.word) } })}
             />
             {!chinese ? <Button label="Dictionary" variant="outline" onPress={() => dictionary(sel)} style={{ flex: 1 }} /> : null /* word tools */}
+            {/* Chat: send the selected verses to a chat (features/chat/nav.ts) */}
+            <Button label="Share" variant="outline" style={{ flex: 1 }} onPress={() => {
+              shareVerseToChat(app.api, { book, chapter, version, label: versionInfo(version).short, start: sel.start.verse, end: sel.end.verse, text: quoteOf(tokens, sel.start, sel.end).slice(0, 2000), parts: { main: partsOf(tokens, sel.start, sel.end) } });
+              setSel(null);
+            }} />
             <Button label="✕" variant="plain" onPress={() => setSel(null)} />
           </View>
         </View>

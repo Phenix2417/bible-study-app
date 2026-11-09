@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View, useColorScheme } from 'react-native';
 
 import '../features/words/commentaryLink'; // commentary text -> the dictionary panel
+import { ChatOverlay } from '../features/chat/overlay';
 import { loadLang } from '../lib/i18n';
 import { AppProvider, useApp } from '../state/AppState';
 import { useColors } from '../theme';
@@ -33,6 +34,7 @@ function Navigator() {
         {/* Word tools (src/features/words): the dictionary for selected words, and one Strong's number. */}
         <Stack.Screen name="dictionary" options={{ title: 'Dictionary', presentation: 'modal' }} />
         <Stack.Screen name="strongs" options={{ title: "Strong's", presentation: 'modal' }} />
+        <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
       </Stack.Protected>
     </Stack>
   );
@@ -46,6 +48,7 @@ export default function RootLayout() {
     <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
       <AppProvider>
         <Navigator />
+        <ChatOverlay />
       </AppProvider>
       <StatusBar style="auto" />
     </ThemeProvider>
