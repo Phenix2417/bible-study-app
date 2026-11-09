@@ -1,16 +1,12 @@
-// Bible references inside dictionary text, as tappable pieces (the web app's osisLinks, withVerseLinks and a lighter
+// Bible references inside dictionary text, as tappable pieces (the web app's osisLinks, withVerseLinks and
 // linkBibleRefs). Text becomes segments: plain text, a reference (opens the Bible reader) or a cross-reference to
 // another entry (looks that word up).
-import { BOOKS, ZH_BOOKS } from '../../lib/bible';
+import { BOOKS } from '../../lib/bible';
+import { findRefs, OSIS_BOOKS, REF_EN, REF_ZH } from './bibleRefs';
 
 export type Ref = { book: string; chapter: number; v1: number | null; v2: number | null };
 export type Seg = { text: string; ref?: Ref; xref?: string };
 
-// OSIS book abbreviations, in Bible order (the same order as BOOKS).
-const OSIS_BOOKS = 'Gen Exod Lev Num Deut Josh Judg Ruth 1Sam 2Sam 1Kgs 2Kgs 1Chr 2Chr Ezra Neh Esth Job Ps Prov Eccl Song Isa Jer Lam Ezek Dan Hos Joel Amos Obad Jonah Mic Nah Hab Zeph Hag Zech Mal Matt Mark Luke John Acts Rom 1Cor 2Cor Gal Eph Phil Col 1Thess 2Thess 1Tim 2Tim Titus Phlm Heb Jas 1Pet 2Pet 1John 2John 3John Jude Rev'.split(' ');
-// The topical Bible's short forms (Chinese and English).
-const REF_ZH = '创 出 利 民 申 书 士 得 撒上 撒下 王上 王下 代上 代下 拉 尼 斯 伯 诗 箴 传 歌 赛 耶 哀 结 但 何 珥 摩 俄 拿 弥 鸿 哈 番 该 亚 玛 太 可 路 约 徒 罗 林前 林后 加 弗 腓 西 帖前 帖后 提前 提后 多 门 来 雅 彼前 彼后 约一 约二 约三 犹 启'.split(' ');
-const REF_EN = 'Ge Ex Le Nu De Jos Jud Ru 1Sa 2Sa 1Ki 2Ki 1Ch 2Ch Ezr Ne Es Job Ps Pr Ec So Isa Jer La Eze Da Ho Joe Am Ob Jon Mic Na Hab Zep Hag Zec Mal Mt Mr Lu Joh Ac Ro 1Co 2Co Ga Eph Php Col 1Th 2Th 1Ti 2Ti Tit Phm Heb Jas 1Pe 2Pe 1Jo 2Jo 3Jo Jude Re'.split(' ');
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const REF_BOOK = new Map<string, number>([...REF_ZH.map((a, i) => [a, i] as [string, number]), ...REF_EN.map((a, i) => [a, i] as [string, number])]);
 const REF_BOOK_RE = [...REF_BOOK.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
@@ -104,42 +100,17 @@ export function topicSegments(text: string): Seg[] {
   return merge(out.filter((x) => x.text !== ''));
 }
 
-// Plain text references: "Exodus 34:6", "1 Cor. 15:10", "John 1:16-17", "约翰福音 3:16", "约 3:16".
-const ZH_NAMES = new Map<string, number>();
-ZH_BOOKS.forEach((n, i) => {
-  for (const x of [n, n.replace('纪', '记'), n.replace('记', '纪'), REF_ZH[i]]) if (x) ZH_NAMES.set(x, i);
-});
-const ZH_RE = new RegExp(`(${[...ZH_NAMES.keys()].sort((a, b) => b.length - a.length).map(esc).join('|')})\\s*(\\d{1,3})\\s*[:：]\\s*(\\d{1,3})(?:\\s*[-–—~～]\\s*(\\d{1,3}))?`, 'g');
-const EN_RE = /\b([123]\s?)?([A-Z][a-z]{1,14})\.?\s+(\d{1,3}):(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?/g;
-const SHORT_EN: Record<string, number> = { mt: 39, mk: 40, lk: 41, jn: 42 };
-function enBook(num: string | undefined, word: string) {
-  const key = `${num ? num.trim() : ''}${word}`.toLowerCase();
-  let i = OSIS_BOOKS.findIndex((o) => o.toLowerCase() === key);
-  if (i < 0) i = REF_EN.findIndex((o) => o.toLowerCase() === key);
-  if (i < 0 && key in SHORT_EN) i = SHORT_EN[key];
-  if (i < 0 && word.length >= 2) i = BOOKS.findIndex((b) => b.name.replace(/\s+/g, '').toLowerCase().startsWith(key));
-  return i;
-}
-
-/** Find references written out in ordinary text (Wikipedia, theology's key verses). */
-export function refSegments(text: string): Seg[] {
-  const found: { start: number; end: number; ref: Ref }[] = [];
-  for (const m of String(text).matchAll(EN_RE)) {
-    const i = enBook(m[1], m[2]);
-    if (!okChapter(i, +m[3])) continue;
-    found.push({ start: m.index!, end: m.index! + m[0].length, ref: mkRef(i, +m[3], +m[4], m[5] ? +m[5] : null) });
-  }
-  for (const m of String(text).matchAll(ZH_RE)) {
-    const i = ZH_NAMES.get(m[1])!;
-    if (!okChapter(i, +m[2])) continue;
-    found.push({ start: m.index!, end: m.index! + m[0].length, ref: mkRef(i, +m[2], +m[3], m[4] ? +m[4] : null) });
-  }
-  found.sort((a, b) => a.start - b.start);
+/**
+ * References written out in ordinary text (Wikipedia, theology's key verses, the parts of an entry outside its marked
+ * ones): "Exodus 34:6", "1 Cor. 15:10", "约翰福音 3:16", "约 3:16", "诗十一：6", "王上二十二1", "撒母耳记下八章", and after
+ * one of them a bare "；3:4" or "，十二29～31" — the same finder as the commentary page's (./bibleRefs). `book`: the one
+ * being read, for bare references with nothing before them (the dictionary gives none, as the web app's does).
+ */
+export function refSegments(text: string, book: string | null = null): Seg[] {
   const out: Seg[] = [];
   let at = 0;
-  for (const f of found) {
-    if (f.start < at) continue;
-    out.push({ text: text.slice(at, f.start) }, { text: text.slice(f.start, f.end), ref: f.ref });
+  for (const f of findRefs(String(text), book)) {
+    out.push({ text: text.slice(at, f.start) }, { text: text.slice(f.start, f.end), ref: { book: f.book, chapter: f.ch, v1: f.v1, v2: f.v2 ?? f.v1 } });
     at = f.end;
   }
   out.push({ text: text.slice(at) });
@@ -147,7 +118,7 @@ export function refSegments(text: string): Seg[] {
 }
 
 /** Plain pieces of already-split text, searched for written-out references too. */
-export const withPlainRefs = (segs: Seg[]) => segs.flatMap((s) => (s.ref || s.xref ? [s] : refSegments(s.text)));
+export const withPlainRefs = (segs: Seg[], book: string | null = null) => segs.flatMap((s) => (s.ref || s.xref ? [s] : refSegments(s.text, book)));
 
 function merge(segs: Seg[]) {
   const out: Seg[] = [];

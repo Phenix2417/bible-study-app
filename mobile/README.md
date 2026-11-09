@@ -36,10 +36,13 @@ same server as the web app (`server/`), so accounts, notes, highlights and frien
   the right edge for the next tab.
 - **Commentary**: select verses and tap **Commentary** to read Matthew Henry, JFB, Adam Clarke, John Gill, Calvin,
   Keil & Delitzsch, Tyndale Open Study Notes, 信望愛站註釋 (简/繁) or 串珠 cross references at those verses. Each comment
-  shows the verses it explains (tap the label to read them); references in the text are links; swipe sideways for the
-  next commentary. Select words in a comment to highlight the Bible text or write a note with the quote, which links
-  back to it. **Edit list** adds and removes commentaries; press and hold one to drag it into a new place. The list is
-  saved to your account, shared with the web app.
+  shows the verses it explains (tap the label to read them); references in the text (Gen 1:1, 约 3:16, 诗十一：6,
+  王上二十二1, a bare 3:4 in the book being read) are links, and Strong's numbers (G26, H430) show as the Greek or Hebrew
+  word and open its entry. Swipe sideways for the next commentary (it slides in, as a new chapter does); the bars slide
+  away as you read on down and come back when you scroll up or tap. Hold a word to select (tap another to select up to
+  it), then highlight the Bible text or write a note with the quote, which links back to it; double-tap a word of an
+  English commentary for the dictionary. **⋯ → Edit commentary list** adds and removes commentaries; press and hold one
+  to drag it into a new place. The list is saved to your account, shared with the web app.
 - **Chat** (as in the web app, where it replaced Friends): private chats with friends and group chats, newest first,
   with search, All / Private / Groups, unread counts, and friend requests on top. **+** adds a friend or starts a group.
   In a conversation: send words, a verse (select it in the reader and tap **Share**), one of your notes, photos and
@@ -74,8 +77,11 @@ on the phone shows in the same place on the web, and the other way round.
 - **Dictionary** — select words and tap **Dictionary**, or double-tap a word (English text). One word: UK/US
   phonetics with recorded pronunciation (press and hold for the sources), Chinese meanings and English definitions,
   base form, word origin, and buttons for Theology/Doctrine, Easton, ISBE, the topical Bible (主题查经), Wikipedia and
-  the Greek/Hebrew behind it (Strong's), in your order (✎; those switched on open by themselves). References in them
-  open the Bible. Several words: the selection translated (Youdao), a button per word, and **Grammar**
+  the Greek/Hebrew behind it (Strong's, with a recording when Wikimedia has one), in your order (✎: press and hold a
+  source and drag it; those switched on open by themselves). A name or place not in the English dictionary still gets
+  its UK/US phonetics when Youdao, the built-in list or Wiktionary has them. References in them (English and Chinese
+  forms, as on the commentary page — one finder, `src/features/words/bibleRefs.ts`) open the Bible; the sources'
+  credits wait below the end of the panel. Several words: the selection translated (Youdao), a button per word, and **Grammar**
   ([compromise](https://github.com/spencermountain/compromise), on the phone). The panel is `src/features/words`
   (`WordPanel`, or the `/dictionary` route via `openDictionary()`), so other readers can open it too; `/strongs?id=G5485`
   shows one Strong's number, and `useWordMarks()` gives the reader the web app's dictionary counts.

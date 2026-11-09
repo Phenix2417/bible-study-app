@@ -3,11 +3,17 @@
 // Easton, the ISBE, Wikipedia, Theology/Doctrine and the Greek/Hebrew behind it, in the person's order, those switched
 // on opening by themselves. Several words: the selection translated, a button per word, and Grammar.
 // Reusable: give it the words (as the text has them) and, optionally, the book being read and what a reference does.
+import Ionicons from '@expo/vector-icons/Ionicons';
+import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View, type ScrollViewInstance, type ViewStyle } from 'react-native';
+import {
+  ActivityIndicator, Animated, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View,
+  type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance, type ViewStyle,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { toast } from '../../components/overlay';
 import { Button } from '../../components/ui';
 import { BOOKS, OT_COUNT } from '../../lib/bible';
 import { getLang, t, useLang } from '../../lib/i18n';
@@ -52,12 +58,44 @@ export function WordPanel({ words, book, onOpenRef, style }: WordPanelProps) {
 
   const [current, setCurrent] = useState<{ word: string; src?: string; n: number } | null>(multi ? null : { word: dictKey(all[0] || ''), n: 0 });
   const [grammar, setGrammar] = useState(false);
-  const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState(false);
   const [atTop, setAtTop] = useState(true);
   const scroll = useRef<ScrollViewInstance>(null);
   const entryY = useRef(0);
-  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // The sources' credits stay out of sight until the panel is scrolled on down past its end (or pulled up when it
+  // doesn't scroll), as the web app's; looking up another word puts them away again.
+  const [credit, setCredit] = useState(false);
+  const geo = useRef({ y: 0, h: 0, content: 0, dragFromEnd: null as number | null, touchY: null as number | null });
+  const atEnd = () => geo.current.y + geo.current.h >= geo.current.content - 2;
+  const showCredit = () => {
+    if (credit) return;
+    setCredit(true);
+    setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 60);
+  };
+  const creditRef = useRef(showCredit);
+  creditRef.current = showCredit;
+  useEffect(() => setCredit(false), [current?.word, current?.n, grammar]);
+  // (Web: the mouse wheel past the end.)
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const node = (scroll.current as unknown as { getScrollableNode?: () => HTMLElement })?.getScrollableNode?.();
+    if (!node?.addEventListener) return;
+    const wheel = (e: WheelEvent) => {
+      if (e.deltaY > 0 && atEnd()) creditRef.current();
+    };
+    node.addEventListener('wheel', wheel, { passive: true });
+    return () => node.removeEventListener('wheel', wheel);
+  }, []);
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+    geo.current.y = contentOffset.y;
+    geo.current.h = layoutMeasurement.height;
+    geo.current.content = contentSize.height;
+    setAtTop(contentOffset.y < 40);
+    // (iOS: pulled on past the end, it bounces.)
+    if (contentOffset.y - Math.max(0, contentSize.height - layoutMeasurement.height) > 24) creditRef.current();
+  };
 
   const panel: PanelCtx = {
     ctx,
@@ -74,15 +112,8 @@ export function WordPanel({ words, book, onOpenRef, style }: WordPanelProps) {
       setCurrent((x) => ({ word: key, src, n: (x?.n || 0) + 1 }));
       scroll.current?.scrollTo({ y: 0, animated: true });
     },
-    notify: (msg) => {
-      setNotice(msg);
-      if (noticeTimer.current) clearTimeout(noticeTimer.current);
-      noticeTimer.current = setTimeout(() => setNotice(''), 3500);
-    },
+    notify: (msg) => toast(msg),
   };
-  useEffect(() => () => {
-    if (noticeTimer.current) clearTimeout(noticeTimer.current);
-  }, []);
 
   const lookable = all.some((x) => dictKey(x));
   const token = current ? all.find((x) => dictKey(x) === current.word) || current.word : '';
@@ -93,8 +124,26 @@ export function WordPanel({ words, book, onOpenRef, style }: WordPanelProps) {
         <ScrollView
           ref={scroll}
           contentContainerStyle={styles.page}
-          scrollEventThrottle={100}
-          onScroll={(e) => setAtTop(e.nativeEvent.contentOffset.y < 40)}
+          scrollEventThrottle={50}
+          onScroll={onScroll}
+          onLayout={(e) => (geo.current.h = e.nativeEvent.layout.height)}
+          onContentSizeChange={(_w, h) => (geo.current.content = h)}
+          // A drag begun at the end that doesn't go back up (Android doesn't bounce; iOS does, see onScroll).
+          onScrollBeginDrag={(e) => (geo.current.dragFromEnd = atEnd() ? e.nativeEvent.contentOffset.y : null)}
+          onScrollEndDrag={(e) => {
+            const from = geo.current.dragFromEnd;
+            geo.current.dragFromEnd = null;
+            if (from != null && e.nativeEvent.contentOffset.y >= from - 1) showCredit();
+          }}
+          // A swipe up begun at the end (web, and a panel too short to scroll).
+          onTouchStart={(e) => (geo.current.touchY = atEnd() ? e.nativeEvent.pageY : null)}
+          onTouchMove={(e) => {
+            const y0 = geo.current.touchY;
+            if (y0 != null && y0 - e.nativeEvent.pageY > 24) {
+              geo.current.touchY = null;
+              showCredit();
+            }
+          }}
           keyboardShouldPersistTaps="handled">
           {multi ? (
             <Translation
@@ -134,7 +183,7 @@ export function WordPanel({ words, book, onOpenRef, style }: WordPanelProps) {
               <Muted>Not in the English dictionary.</Muted>
             )}
           </View>
-          <Text style={[styles.credit, { color: c.muted }]}>{t(multi ? CREDIT_MULTI : CREDIT_ONE)}</Text>
+          {credit ? <Text style={[styles.credit, { color: c.muted }]}>{t(multi ? CREDIT_MULTI : CREDIT_ONE)}</Text> : null}
         </ScrollView>
         {!atTop ? (
           <Pressable
@@ -143,11 +192,6 @@ export function WordPanel({ words, book, onOpenRef, style }: WordPanelProps) {
             onPress={() => scroll.current?.scrollTo({ y: 0, animated: true })}
             style={[styles.toTop, { backgroundColor: c.card, borderColor: c.border }]}>
             <Text style={{ color: c.primary, fontSize: 18, fontWeight: '700' }}>↑</Text>
-          </Pressable>
-        ) : null}
-        {notice ? (
-          <Pressable onPress={() => setNotice('')} style={[styles.notice, { backgroundColor: c.text }]}>
-            <Text style={{ color: c.background, fontSize: 14 }}>{notice}</Text>
           </Pressable>
         ) : null}
         <SourcesEditor visible={editing} onClose={() => setEditing(false)} />
@@ -314,6 +358,9 @@ function WordEntry({ w, token, openSrc, flash, oldTestament, onEdit, scrollTo }:
   const live = useRef(true);
   // Opened from a link (or another word's button): the word lights up for a moment.
   const [lit, setLit] = useState(flash);
+  const [litSection, setLitSection] = useState<SectionKey | null>(null);
+  const litTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(litTimer.current), []);
   useEffect(() => {
     if (!flash) return;
     const tm = setTimeout(() => setLit(false), 900);
@@ -417,6 +464,10 @@ function WordEntry({ w, token, openSrc, flash, oldTestament, onEdit, scrollTo }:
       setBusy(null);
     }
     setOpen((o) => (o.includes(k) ? o : [...o, k]));
+    // (Lit up for a moment, as every place a link goes to is.)
+    setLitSection(k);
+    clearTimeout(litTimer.current);
+    litTimer.current = setTimeout(() => live.current && setLitSection(null), 900);
     if (!quiet) {
       if (ys.current[k] != null && open.includes(k)) scrollTo(ys.current[k]!);
       else pendingScroll.current = k; // once it's laid out
@@ -602,7 +653,8 @@ function WordEntry({ w, token, openSrc, flash, oldTestament, onEdit, scrollTo }:
                 pendingScroll.current = null;
                 scrollTo(ev.nativeEvent.layout.y);
               }
-            }}>
+            }}
+            style={[styles.sectionWrap, litSection === k && { backgroundColor: c.highlight.yellow }]}>
             {sectionFor(k)}
           </View>
         ))}
@@ -631,17 +683,87 @@ function wordLinks(text: string, self: string, lookUpWord: (w: string) => void, 
 }
 
 /* ----- The ✎: the sources' order, and which may open by themselves ----- */
+// Press and hold a row, then drag it up or down (as the web app's enableHoldToDrag); its switch says whether it may open
+// by itself. A quick swipe still scrolls the list. Screen readers: each row's actions move it up or down.
+const ROW_GAP = 6;
 function SourcesEditor({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const c = useColors();
   useLang();
   const prefs = useDictPrefs();
-  const move = (i: number, d: number) => {
-    const order = [...prefs.order];
+  const [order, setOrder] = useState<SourceKey[]>(prefs.order);
+  const [dragging, setDragging] = useState<SourceKey | null>(null);
+  const orderRef = useRef(order);
+  orderRef.current = order;
+  const heights = useRef<Partial<Record<SourceKey, number>>>({});
+  const dy = useRef(new Animated.Value(0)).current;
+  const drag = useRef<{ key: SourceKey; grabY: number; moved: boolean; captured: boolean } | null>(null);
+  // (The saved order, unless a row is being dragged.)
+  useEffect(() => {
+    if (!drag.current) setOrder(prefs.order);
+  }, [prefs.order]);
+
+  const save = (next: SourceKey[]) => setDictPrefs({ ...getDictPrefs(), order: next });
+  const moveBy = (k: SourceKey, d: number) => {
+    const next = [...orderRef.current];
+    const i = next.indexOf(k);
     const j = i + d;
-    if (j < 0 || j >= order.length) return;
-    [order[i], order[j]] = [order[j], order[i]];
-    setDictPrefs({ ...getDictPrefs(), order });
+    if (i < 0 || j < 0 || j >= next.length) return;
+    [next[i], next[j]] = [next[j], next[i]];
+    setOrder(next);
+    save(next);
   };
+  const begin = (k: SourceKey, pageY: number) => {
+    drag.current = { key: k, grabY: pageY, moved: false, captured: false };
+    dy.setValue(0);
+    setDragging(k);
+    if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  };
+  const follow = (pageY: number) => {
+    const d = drag.current;
+    if (!d) return;
+    const list = [...orderRef.current];
+    const i = list.indexOf(d.key);
+    const next = list[i + 1];
+    const prev = list[i - 1];
+    const off = pageY - d.grabY;
+    const room = (k: SourceKey) => (heights.current[k] || 44) + ROW_GAP;
+    // Swap with a neighbour once the row has passed most of the way over it.
+    if (next && off > room(next) * 0.6) {
+      [list[i], list[i + 1]] = [list[i + 1], list[i]];
+      d.grabY += room(next);
+      d.moved = true;
+    } else if (prev && off < -room(prev) * 0.6) {
+      [list[i], list[i - 1]] = [list[i - 1], list[i]];
+      d.grabY -= room(prev);
+      d.moved = true;
+    }
+    if (list.join() !== orderRef.current.join()) {
+      orderRef.current = list;
+      setOrder(list);
+    }
+    dy.setValue(pageY - d.grabY);
+  };
+  const end = () => {
+    const d = drag.current;
+    drag.current = null;
+    setDragging(null);
+    dy.setValue(0);
+    if (d?.moved) save(orderRef.current);
+  };
+  // (Once a row is held, the list takes the finger's moves from the row's own press.)
+  const pan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponderCapture: () => !!drag.current,
+      onPanResponderGrant: () => {
+        if (drag.current) drag.current.captured = true;
+      },
+      onPanResponderMove: (_e, g) => follow(g.moveY),
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderRelease: () => end(),
+      onPanResponderTerminate: () => end(),
+    }),
+  ).current;
+
   const toggle = (k: SourceKey, on: boolean) => {
     const auto = prefs.auto.filter((x) => x !== k);
     if (on) auto.push(k);
@@ -657,32 +779,51 @@ function SourcesEditor({ visible, onClose }: { visible: boolean; onClose: () => 
               <Button label={t('Done')} onPress={onClose} />
             </View>
             <Text style={[styles.small, { color: c.muted }]}>
-              {getLang() === 'zh'
-                ? '用 ↑ 和 ↓ 调整顺序。最多可打开 4 个：单词有其中排在最前的一个时，它会自动打开。'
-                : 'Use ↑ and ↓ to change the order. Switch on up to 4: the first of them the word has opens by itself.'}
+              {t('Press and hold one, then drag it to change the order. Switch on up to 4: the first of them the word has opens by itself.')}
             </Text>
-            <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 6 }}>
-              {prefs.order.map((k, i) => {
-                const on = prefs.auto.includes(k);
-                return (
-                  <View key={k} style={[styles.manageRow, { backgroundColor: c.card, borderColor: c.border }]}>
-                    <Text style={{ color: c.text, fontSize: 16, flex: 1 }}>{t(dictSourceLabel(k))}</Text>
-                    <Pressable accessibilityRole="button" accessibilityLabel={`Move ${dictSourceLabel(k)} up`} disabled={!i} onPress={() => move(i, -1)} hitSlop={6} style={styles.arrow}>
-                      <Text style={{ color: i ? c.primary : c.border, fontSize: 18 }}>↑</Text>
-                    </Pressable>
-                    <Pressable accessibilityRole="button" accessibilityLabel={`Move ${dictSourceLabel(k)} down`} disabled={i === prefs.order.length - 1} onPress={() => move(i, 1)} hitSlop={6} style={styles.arrow}>
-                      <Text style={{ color: i < prefs.order.length - 1 ? c.primary : c.border, fontSize: 18 }}>↓</Text>
-                    </Pressable>
-                    <Switch
-                      accessibilityLabel={`${t('Opens by itself')}: ${t(dictSourceLabel(k))}`}
-                      value={on}
-                      disabled={!on && prefs.auto.length >= DICT_AUTO_MAX}
-                      onValueChange={(v) => toggle(k, v)}
-                      trackColor={{ true: c.primary, false: c.border }}
-                    />
-                  </View>
-                );
-              })}
+            <ScrollView style={{ maxHeight: 440 }} scrollEnabled={!dragging} keyboardShouldPersistTaps="handled">
+              <View {...pan.panHandlers} accessibilityRole="list" accessibilityLabel={t('Dictionary sources, in order')} style={{ gap: ROW_GAP }}>
+                {order.map((k, i) => {
+                  const on = prefs.auto.includes(k);
+                  const name = t(dictSourceLabel(k));
+                  const held = dragging === k;
+                  return (
+                    <Animated.View
+                      key={k}
+                      onLayout={(e) => (heights.current[k] = e.nativeEvent.layout.height)}
+                      style={[
+                        styles.manageRow,
+                        { backgroundColor: c.card, borderColor: held ? c.primary : c.border },
+                        held && { transform: [{ translateY: dy }, { scale: 1.02 }], zIndex: 2, elevation: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
+                      ]}>
+                      <Pressable
+                        accessibilityRole={Platform.OS === 'web' ? undefined : 'adjustable'}
+                        accessibilityLabel={t(`${name}, position ${i + 1} of ${order.length}. Press and hold to drag, or use the arrow keys.`)}
+                        accessibilityActions={[{ name: 'increment', label: t('Move up') }, { name: 'decrement', label: t('Move down') }]}
+                        onAccessibilityAction={(e) => moveBy(k, e.nativeEvent.actionName === 'increment' ? -1 : 1)}
+                        delayLongPress={300}
+                        onLongPress={(e) => begin(k, e.nativeEvent.pageY)}
+                        onPressOut={() => {
+                          // (Let go without moving: the list never took the finger.)
+                          setTimeout(() => {
+                            if (drag.current?.key === k && !drag.current.captured) end();
+                          }, 0);
+                        }}
+                        style={[styles.grabArea, Platform.OS === 'web' ? ({ cursor: held ? 'grabbing' : 'grab', userSelect: 'none' } as object) : null]}>
+                        <Ionicons name="reorder-three-outline" size={22} color={held ? c.primary : c.muted} />
+                        <Text style={{ color: c.text, fontSize: 16, flex: 1 }}>{name}</Text>
+                      </Pressable>
+                      <Switch
+                        accessibilityLabel={`${t('Opens by itself')}: ${name}`}
+                        value={on}
+                        disabled={!on && prefs.auto.length >= DICT_AUTO_MAX}
+                        onValueChange={(v) => toggle(k, v)}
+                        trackColor={{ true: c.primary, false: c.border }}
+                      />
+                    </Animated.View>
+                  );
+                })}
+              </View>
             </ScrollView>
             <Button label={t('Reset')} variant="plain" onPress={() => setDictPrefs(null)} />
           </SafeAreaView>
@@ -705,6 +846,7 @@ const styles = StyleSheet.create({
   word: { fontSize: 24, fontWeight: '700', marginRight: 4 },
   edit: { paddingHorizontal: 4 },
   defs: { gap: 6 },
+  sectionWrap: { borderRadius: 8, marginHorizontal: -6, paddingHorizontal: 6 },
   zh: { fontSize: 16, lineHeight: 24 },
   en: { fontSize: 15, lineHeight: 22 },
   pos: { fontSize: 13, fontStyle: 'italic' },
@@ -715,11 +857,10 @@ const styles = StyleSheet.create({
   gRow: { flexDirection: 'row', gap: 10, borderWidth: 1, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7, alignItems: 'center' },
   gKey: { fontSize: 12, fontWeight: '700', width: 92 },
   toTop: { position: 'absolute', right: 16, bottom: 20, width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  notice: { position: 'absolute', left: 16, right: 16, bottom: 72, borderRadius: 12, padding: 12, alignItems: 'center' },
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: { padding: 16, paddingBottom: 24, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxWidth: 720, width: '100%', alignSelf: 'center' },
   sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sheetTitle: { fontSize: 20, fontWeight: '700' },
   manageRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 8 },
-  arrow: { width: 30, alignItems: 'center' },
+  grabArea: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 32 },
 });

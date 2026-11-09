@@ -144,8 +144,9 @@ export function PronButton({ word, accent, fallback, onInfo }: { word: string; a
       return;
     }
     setAuSrc(src);
-    await playUrl(pronounceUrl(p.ctx, accent, word));
+    const r = await playUrl(pronounceUrl(p.ctx, accent, word));
     setPlaying(false);
+    if (r === 'failed') p.notify(t(`No ${t(name)} recording for “${word}”.`));
   };
   const info = () => {
     const phName = PH_SOURCES[phSrc]?.[1];
@@ -235,8 +236,9 @@ export function SayIt({ w }: { w: StrongsWord }) {
         onPress={async () => {
           if (!rec) return;
           setPlaying(true);
-          await playUrl(rec.url);
+          const r = await playUrl(rec.url);
           setPlaying(false);
+          if (r === 'failed') p.notify(t("Couldn't play the recording. Check your connection."));
         }}
         style={[styles.pron, { backgroundColor: c.surface }]}>
         <Text style={[styles.accent, { color: c.primary }]}>{greek ? 'GRK' : 'HEB'}</Text>

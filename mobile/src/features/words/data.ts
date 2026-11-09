@@ -231,8 +231,8 @@ export async function strongsEntries(ctx: WordCtx, ids: string[]) {
   }
   return new Map(ids.map((id) => [id, strongsWords.get(id) || null]));
 }
-/** Strong's numbers in text: G3704, H430 (not inside other words or numbers). */
-export const STRONGS_RE = /(?<![A-Za-z0-9])([GH])0*(\d{1,4})(?![0-9])/g;
+/** Strong's numbers in text: G3704, H430 (shared with the commentary page: ./bibleRefs). */
+export { STRONGS_RE } from './bibleRefs';
 
 // A recording of a Strong's word (Wikimedia Commons, found by the server): asked two at a time, remembered.
 const recordings = new Map<string, Promise<{ url: string; modern?: boolean } | null>>();
