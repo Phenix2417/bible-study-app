@@ -18,6 +18,8 @@ import { Frame } from './platform/Frame';
 import { saveFile } from './platform/save';
 import { ChatVideo } from './platform/Video';
 import { toast } from './store';
+// (Shelf: "Add as Bible" for a Bible ebook received in chat.)
+import { addBibleFromChatFile, isBibleChatFile } from '../shelf/chatBooks';
 import { isBookRef, type BibleRef, type BookRef, type ChatFile, type VerseRef } from './types';
 import { CARD_SITES, embedUrl, siteOf, LINK_RE as URL_RE, videoOf } from './video';
 
@@ -281,6 +283,7 @@ export function fileActions(api: Api, server: string, f: ChatFile, { save = true
   if (f.expired) return [];
   return [
     isBookFile(f) ? { label: 'Add to shelf', icon: 'library-outline' as const, run: () => addToShelf(api, f) } : null,
+    isBibleChatFile(f) ? { label: 'Add as Bible', icon: 'book-outline' as const, run: () => addBibleFromChatFile(f) } : null, // (shelf)
     save ? { label: 'Save', icon: 'download-outline' as const, run: () => saveFile(chatFileUrl(server, f), f.name).catch(() => toast("Couldn't save the file.")) } : null,
   ].filter(Boolean) as MenuItem[];
 }

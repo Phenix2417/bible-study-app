@@ -21,17 +21,18 @@ type Part = { lang: string; data: BibleData; verses: number; missing: string[]; 
 // verses and shows what it found (how many books, how well the chapters match the usual verse numbering, sample
 // verses) before saving it. An ebook with two translations side by side gives two versions. ?lib=: a book on the
 // shelf; otherwise one picked from the phone (then also put on the shelf). ?open=1: open the new Bibles afterwards.
+// ?chat=<file id>&name=&author=: a book received in chat (put on the shelf too once it's added).
 // ?repair=<version id>: one of the person's own Bibles that didn't finish saving (missing books) — the EPUB it came from
 // is read again and only the books it's missing are saved into it (never over the others; notes in it stay).
 export default function AddBible() {
-  const { lib, open, repair: repairId } = useLocalSearchParams<{ lib?: string; open?: string; repair?: string }>();
+  const { lib, open, repair: repairId, chat, name: chatName, author: chatAuthor } = useLocalSearchParams<{ lib?: string; open?: string; repair?: string; chat?: string; name?: string; author?: string }>();
   const c = useColors();
   useLang();
   const app = useApp();
   const ctx = { api: app.api, server: app.server };
   const shelf = useShelf();
   const width = useTileWidth();
-  const [source, setSource] = useState<null | { lib: ShelfBook } | { file: Picked }>(null);
+  const [source, setSource] = useState<null | { lib: ShelfBook } | { file: Picked } | { chat: { id: string; name: string; author: string } }>(null);
   const [status, setStatus] = useState('');
   const [parts, setParts] = useState<Part[] | null>(null);
   const [saving, setSaving] = useState('');
@@ -44,6 +45,7 @@ export default function AddBible() {
     startShelf(app.user.id).then(() => loadLibrary(ctx).catch(() => null)).then(() => {
       const b = lib && (getShelf().books || []).find((x) => x.id === lib);
       if (b) setSource({ lib: b });
+      else if (chat) setSource({ chat: { id: chat, name: chatName || 'Bible', author: chatAuthor || '' } });
     });
     return () => { stopped.current = true; };
   }, [lib]);
@@ -54,9 +56,10 @@ export default function AddBible() {
     (async () => {
       setStatus(t('Reading your Bible…'));
       let parsed;
-      let title = 'lib' in source ? source.lib.title : source.file.name;
+      let title = 'lib' in source ? source.lib.title : 'chat' in source ? source.chat.name : source.file.name;
       try {
-        const bytes = 'lib' in source ? await fetchBytes(app.server, `/api/library/${source.lib.id}/file`) : await readPicked(source.file);
+        const bytes = 'lib' in source ? await fetchBytes(app.server, `/api/library/${source.lib.id}/file`)
+          : 'chat' in source ? await fetchBytes(app.server, `/api/chat-file/${source.chat.id}`) : await readPicked(source.file);
         sha.current = await fingerprint(bytes);
         parsed = await parseBibleEpub(bytes, BOOKS);
       } catch (e: any) {
@@ -139,6 +142,11 @@ export default function AddBible() {
         router.back();
         return;
       }
+      if ('chat' in source!) {
+        // (From chat: the same file goes on the shelf, nothing downloaded or sent again.)
+        setSaving(t('Putting it on your shelf…'));
+        await app.api('POST', '/api/library/from-chat', { file: source.chat.id, title: source.chat.name, author: source.chat.author }).catch(() => {});
+      }
       if ('file' in source!) {
         setSaving(t('Putting it on your shelf…'));
         const r = await addOneBook(ctx, source.file);
@@ -147,7 +155,7 @@ export default function AddBible() {
       await app.refreshVersions().catch(() => {});
       setSaving('');
       toast(`${added.map((v) => v.short).join(' + ')} · ${t('Added to your Bibles')}`);
-      if (open === '1' || 'file' in source!) openBibleVersions(app.setPosition, added);
+      if (open === '1' || 'file' in source! || 'chat' in source!) openBibleVersions(app.setPosition, added);
       else router.back();
     } catch (err: any) {
       // Don't leave half-saved versions behind.
