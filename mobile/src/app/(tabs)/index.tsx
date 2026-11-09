@@ -275,6 +275,13 @@ export default function Reader() {
           <View style={styles.actionRow}>
             <Button label="Note" onPress={() => openEditor(mine.find(sameRange) || draft('yellow'))} style={{ flex: 1 }} />
             <Button label="Copy" variant="outline" onPress={copy} style={{ flex: 1 }} />
+            {/* Commentary (src/features/commentary): opens at the selected verses; the selection stays for coming back. */}
+            <Button
+              label="Commentary"
+              variant="outline"
+              style={{ flex: 1 }}
+              onPress={() => router.push({ pathname: '/commentary', params: { book, chapter: String(chapter), verse: String(sel.start.verse), sv: String(sel.start.verse), sw: String(sel.start.word), ev: String(sel.end.verse), ew: String(sel.end.word) } })}
+            />
             <Button label="✕" variant="plain" onPress={() => setSel(null)} />
           </View>
         </View>

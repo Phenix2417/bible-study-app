@@ -6,6 +6,7 @@ import { Card, Segmented } from '../../components/ui';
 import { noteRef, type Note } from '../../lib/bible';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
+import { NoteBodyText } from '../../features/commentary/QuoteText';
 
 export default function Notes() {
   const c = useColors();
@@ -85,9 +86,8 @@ export default function Notes() {
                   “{n.quote}”
                 </Text>
                 {n.body ? (
-                  <Text style={{ color: c.text, fontSize: 15 }} numberOfLines={6}>
-                    {n.body}
-                  </Text>
+                  // (Commentary quotes in it are links to where they were quoted: src/features/commentary/QuoteText.)
+                  <NoteBodyText body={n.body} style={{ color: c.text, fontSize: 15 }} numberOfLines={6} />
                 ) : null}
               </Card>
             </Pressable>

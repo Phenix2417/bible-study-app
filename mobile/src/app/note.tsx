@@ -4,6 +4,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput
 
 import { Button, ErrorText, Swatch } from '../components/ui';
 import { COLORS, noteRef, type Color } from '../lib/bible';
+import { QuoteLinks } from '../features/commentary/QuoteText';
 import { useApp } from '../state/AppState';
 import { useColors } from '../theme';
 
@@ -60,6 +61,8 @@ export default function NoteEditor() {
           autoFocus={!exists}
           style={[styles.input, { color: c.text, borderColor: c.border, backgroundColor: c.card }]}
         />
+        {/* Commentary quotes in the note, as links to where they were quoted (src/features/commentary/QuoteText). */}
+        <QuoteLinks body={body} />
         <ErrorText>{error}</ErrorText>
         <Button label="Save" busy={busy} onPress={() => run(() => saveNote({ ...draft, color, body }))} />
         {exists ? <Button label="Delete note" variant="danger" disabled={busy} onPress={() => run(() => deleteNote(draft.id))} /> : null}

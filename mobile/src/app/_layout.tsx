@@ -27,6 +27,8 @@ function Navigator() {
         <Stack.Screen name="picker" options={{ title: 'Choose a chapter', presentation: 'modal' }} />
         <Stack.Screen name="versions" options={{ title: 'Bible version', presentation: 'modal' }} />
         <Stack.Screen name="note" options={{ title: 'Note', presentation: 'modal' }} />
+        {/* Commentary (src/features/commentary): opened from the reader's selection toolbar or a quote in a note. */}
+        <Stack.Screen name="commentary" options={{ headerShown: false }} />
       </Stack.Protected>
     </Stack>
   );
