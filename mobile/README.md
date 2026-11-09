@@ -38,6 +38,18 @@ same server as the web app (`server/`), so accounts, notes, highlights and frien
   "Can see my notes" on or off, or removes them; a group's ⋯ shows members, adds members, renames or leaves it. The
   Chat tab's badge counts friend requests and unread messages.
 - **Me**: display name, text size, sign out.
+- **Shelf**: your own books (EPUB, MOBI/AZW3, PDF, text), kept in your account like on the web. Add them with **+**
+  (files on the phone, iCloud, Google Drive, Dropbox…); the title, author, year and cover are read from the book, and
+  the same file already on your shelf isn't uploaded again. Folders, sorting, and a long press on a book for its
+  options: rename, move to a folder, change cover (a picture in the book, a PDF's page in a browser, or a photo),
+  book info, delete, and **Open as Bible** for a Bible ebook.
+- **Reading books**: one chapter at a time, contents, links inside the book, pictures, text size; your place is kept
+  (on the server, so the web app opens there too). Select words to highlight or write a note, as in the Bible;
+  friends' notes in their copy of the same book are underlined. Bookmarks, and the shelf's notes and bookmarks pages.
+  PDFs: PDF.js draws the pages (in a browser directly; on phones inside a WebView, loading PDF.js from your server).
+- **Add a Bible from an EPUB you own** (Shelf ⋯ → Add a Bible, or Open as Bible on a Bible on the shelf): the app reads
+  its books, chapters and verses, shows what it found (with sample verses) and adds it to your Bible versions; an
+  ebook with two translations side by side gives two versions.
 
 Notes are stored exactly as the web app stores them (verse + word positions, counted the same way), so a highlight made
 on the phone shows in the same place on the web, and the other way round.
@@ -52,8 +64,12 @@ on the phone shows in the same place on the web, and the other way round.
   shows one Strong's number, and `useWordMarks()` gives the reader the web app's dictionary counts.
 
 
-Not in the app yet (still in the web app): commentaries read from your own books, the book shelf
-(EPUB/MOBI/PDF) and importing Bibles.
+
+Book notes are kept the web app's way too (chapter, paragraph and word, counted the same way), so they line up in both.
+
+Not on the shelf yet (still in the web app): books over 100 MB kept on the phone only, PDF highlights and notes, a
+PDF's printed page numbers and zoomed reading in parts, covers made from a page's words, repairing an imported Bible
+that's missing books, and gestures (swipes, edge taps) for turning chapters.
 
 Other parts of the app plug into the reader through `src/lib/hooks.ts` (share to chat, the dictionary, commentaries)
 and the selection bar's `SELECTION_ACTIONS` list in `src/app/(tabs)/index.tsx`.
@@ -138,6 +154,11 @@ npx eas-cli@latest build --profile production --platform ios
   (`format.ts`, `video.ts` — a copy of `public/video.js`), message contents (`content.tsx`), uploads (`upload.ts`),
   recording (`record.tsx`), sheets and notices (`overlay.tsx`, `components.tsx`), and web/phone versions of players,
   saving and recording (`platform/`). The list is `src/app/(tabs)/chat.tsx`; a conversation is `src/app/chat/[id].tsx`.
+- `src/features/shelf/` — the shelf: `store.ts` (books, folders, covers, book notes), `epub.ts` / `mobi.ts` /
+  `bibleEpub.ts` (ported from `public/epub.js` and `public/mobi.js`), `BookReader.tsx` and `PageView.tsx` (reading and
+  selecting), `PdfView.tsx` / `PdfView.web.tsx`, `addBooks.ts`. Routes under `src/app/library/`. `hooks.ts` is where
+  the dictionary, chat and the Bible reader plug in (looking up words selected in a book, sharing a passage or note to
+  chat, the side-by-side version for Open as Bible).
 
 ## Checks
 

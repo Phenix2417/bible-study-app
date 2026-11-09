@@ -6,6 +6,7 @@ import { ActivityIndicator, View } from 'react-native';
 import '../features/words/commentaryLink'; // commentary text -> the dictionary panel
 import { ChatOverlay } from '../features/chat/overlay';
 import { Integrations } from '../features/integrations';
+import { ShelfOverlays } from '../features/shelf/ui';
 import { OverlayHost } from '../components/overlay';
 import { loadLang, t, useLang } from '../lib/i18n';
 import { AppProvider, useApp } from '../state/AppState';
@@ -39,6 +40,12 @@ function Navigator() {
         <Stack.Screen name="dictionary" options={{ title: t('Dictionary'), presentation: 'modal' }} />
         <Stack.Screen name="strongs" options={{ title: "Strong's", presentation: 'modal' }} />
         <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
+        {/* The shelf's books, folders, notes and bookmarks (features/shelf). */}
+        <Stack.Screen name="library/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="library/folder/[id]" options={{ title: '' }} />
+        <Stack.Screen name="library/notes" options={{ title: 'Notes' }} />
+        <Stack.Screen name="library/bookmarks" options={{ title: 'Bookmarks' }} />
+        <Stack.Screen name="library/add-bible" options={{ title: 'Add a Bible' }} />
       </Stack.Protected>
     </Stack>
   );
@@ -64,6 +71,7 @@ export default function RootLayout() {
         <ChatOverlay />
         {/* Notices, sheets, menus and questions over every screen. */}
         <OverlayHost />
+        <ShelfOverlays />
       </AppProvider>
       <StatusBar style="auto" />
     </Themed>

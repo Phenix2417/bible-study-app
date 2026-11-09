@@ -107,7 +107,7 @@ function BookPassageCard({ v }: { v: BookRef }) {
       const { books } = await api<{ books: { id: string; sha256?: string; format?: string }[] }>('GET', '/api/library');
       const mine = books.find((b) => b.sha256 === v.sha256);
       if (!mine) return toast('This book isn’t on your shelf.');
-      router.navigate({ pathname: '/shelf', params: { open: mine.id, chapter: String(v.chapter), block: String(mine.format === 'pdf' ? 0 : v.start.verse) } });
+      router.push({ pathname: '/library/[id]', params: { id: mine.id, at: JSON.stringify({ chapter: v.chapter, block: mine.format === 'pdf' ? 0 : v.start.verse }) } });
     } catch (e: any) {
       toast(e?.message || "You're offline. Try again when connected.");
     }

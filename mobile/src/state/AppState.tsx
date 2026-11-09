@@ -107,8 +107,8 @@ type AppState = {
   /** Bookmark the place, or take the bookmark off if there is one. Says whether it's bookmarked now. */
   toggleBookmark: (place: Omit<Bookmark, 'id' | 'createdAt'>) => boolean;
   removeBookmark: (id: string) => void;
-  /** Ask the server for the version list again (e.g. after a Bible was added or deleted). */
-  refreshVersions: () => Promise<void>;
+  /** Ask the server for the version list again (e.g. after a Bible was added or deleted); resolves to it. */
+  refreshVersions: () => Promise<Version[]>;
   /** Delete one of the person's own Bibles, and the notes they made in it. */
   deleteMyVersion: (id: string) => Promise<void>;
 };
@@ -484,6 +484,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const s = settingsRef.current.values;
     if (typeof s.version === 'string' && !has(s.version)) setSetting('version', 'web');
     if (typeof s.parallel === 'string' && !has(s.parallel)) setSetting('parallel', null);
+    return r.versions;
   }, [setSetting]);
 
   useEffect(() => {

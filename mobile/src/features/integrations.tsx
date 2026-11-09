@@ -8,6 +8,8 @@ import { hooks } from '../lib/hooks';
 import { useApp } from '../state/AppState';
 import { openQuotedCommentary } from './commentary/QuoteText';
 import { openChat, shareVerseToChat } from './chat/nav';
+import { bookById } from './shelf/store';
+import { shelfHooks } from './shelf/hooks';
 import { openDictionary } from './words';
 
 const ACTIONS: SelectionAction[] = [
@@ -48,6 +50,8 @@ export function Integrations() {
   const app = useApp();
   const api = useRef(app.api);
   api.current = app.api;
+  const setSetting = useRef(app.setSetting);
+  setSetting.current = app.setSetting;
 
   useEffect(() => {
     // Chat: Share to chat, from the selection bar and from a note's ⋯.
@@ -66,6 +70,15 @@ export function Integrations() {
     hooks.askFriend = (f, prefill) => openChat({ kind: 'friend', id: f.id, name: f.displayName || f.username }, prefill);
     hooks.openCommentary = (verse) => router.push({ pathname: '/commentary', params: verse ? { verse: String(verse) } : {} });
     hooks.openQuotedCommentary = (q) => openQuotedCommentary(q);
+    // The shelf's book readers: look up words, share a passage or a note, and Open as Bible's second translation.
+    shelfHooks.openDictionary = ({ words, lang }) => openDictionary({ words, lang: lang || 'en' });
+    shelfHooks.shareToChat = (p) => {
+      const b = bookById(p.lib);
+      if (!b?.sha256) return;
+      const ref = { kind: p.noteId ? 'booknote' : 'book', title: b.title, author: b.author, where: p.where, chapter: p.chapter, start: p.start, end: p.end, text: p.quote, sha256: b.sha256 } as const;
+      shareVerseToChat(api.current, ref, p.note);
+    };
+    shelfHooks.setParallel = (id) => setSetting.current('parallel', id);
     hooks.openDictionary = (word, at) => openDictionary({ words: [word], book: at.book, chapter: at.chapter, verse: at.verse, lang: 'en' });
   }, []);
   return null;

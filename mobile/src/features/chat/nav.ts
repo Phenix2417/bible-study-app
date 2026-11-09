@@ -6,7 +6,7 @@ import { t } from '../../lib/i18n';
 import { chooseChat } from './components';
 import { verseRef } from './format';
 import { chatState, refreshChats, setAttach, setPrefill, setShareTarget, toast } from './store';
-import { chatKeyOf, type BibleRef, type ChatTarget } from './types';
+import { chatKeyOf, type ChatTarget, type VerseRef } from './types';
 
 /** Back to the Bible reader (closing a conversation on the way, rather than opening a second reader over it). */
 export function goToReader() {
@@ -30,7 +30,7 @@ export function openChat(x: ChatTarget, prefill?: string) {
  * Send a verse picked in the reader to a chat: to the one it was picked for (Chat's + → Verse), else to one chosen
  * now. It waits in that chat's box, so a comment can be written before it's sent.
  */
-export async function shareVerseToChat(api: Api, verse: BibleRef, text?: string) {
+export async function shareVerseToChat(api: Api, verse: VerseRef, text?: string) {
   const attach = (chat: ChatTarget) => {
     setAttach(chatKeyOf(chat), verse);
     if (text) setPrefill(chatKeyOf(chat), text); // (a note's own words, sent with it)
