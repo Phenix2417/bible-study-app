@@ -8357,6 +8357,18 @@ document.addEventListener('visibilitychange', async () => {
 });
 // New messages show on the Chat tab's badge within a minute.
 setInterval(() => { if (document.visibilityState === 'visible' && state.auth && state.tab !== 'chat') refreshChats().then(updateBadge); }, 60000);
+// A shelf book or PDF open: friends' notes on it show up while it's being read (every 15 seconds, while the page is in
+// view and nothing is being selected).
+setInterval(() => {
+  if (document.visibilityState !== 'visible' || !state.auth || !state.showFriends || state.selection) return;
+  // (Redrawn only when a friend's notes changed.)
+  const changed = (id, then) => { const before = JSON.stringify(lib.friendNotes.get(id) || []); return () => { if (JSON.stringify(lib.friendNotes.get(id) || []) !== before) then(); }; };
+  if (state.openPdf) return loadFriendBookNotes(state.openPdf, changed(state.openPdf, () => onBookNotesChanged?.()));
+  if (state.tab === 'book' && reader.mode === 'book' && lib.current) {
+    const b = lib.current;
+    loadFriendBookNotes(b.id, changed(b.id, () => { if (lib.current === b && !state.selection) { for (const n of pageNotes().friends) for (let v = n.start.verse; v <= n.end.verse; v++) wrapBookBlock(lib.blocks[v - 1]); paint(); } }));
+  }
+}, 15000);
 setInterval(async () => {
   if (document.visibilityState !== 'visible' || !state.auth || state.tab !== 'read' || !state.showFriends || state.selection) return;
   await refreshChapterFriendNotes(); paint();
