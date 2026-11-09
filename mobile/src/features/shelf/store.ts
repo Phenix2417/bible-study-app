@@ -38,6 +38,7 @@ export async function startShelf(userId: number) {
   if (key === userKey) return;
   userKey = key;
   opened.clear();
+  openedNow.clear();
   const saved = await getJson<{ books: ShelfBook[] | null; folders: Folder[] }>(key, { books: null, folders: [] });
   if (userKey === key) set({ books: saved.books, folders: saved.folders, covers: {}, notes: {}, friendNotes: {} });
 }
@@ -93,6 +94,7 @@ export function putBook(book: ShelfBook) {
 export function dropBook(id: string) {
   set({ books: (state.books || []).filter((b) => b.id !== id) });
   opened.delete(id);
+  openedNow.delete(id);
   keep();
 }
 export function setFolders(folders: Folder[]) {
@@ -120,10 +122,14 @@ export function forgetCover(id: string) {
 
 /** A shelf EPUB, MOBI or text, opened once and kept while the app is open. */
 const opened = new Map<string, Promise<Ebook>>();
+const openedNow = new Map<string, Ebook>();
+/** A book already opened (its chapters' names, say), without opening it. */
+export const openedBook = (id: string) => openedNow.get(id) || null;
 export function openShelfBook(server: string, b: ShelfBook): Promise<Ebook> {
   let p = opened.get(b.id);
   if (!p) {
-    p = fetchBytes(server, `/api/library/${b.id}/file`).then((u8) => (b.format === 'txt' ? openText(u8, b.title) : openEbook(u8)));
+    p = fetchBytes(server, `/api/library/${b.id}/file`).then((u8) => (b.format === 'txt' ? openText(u8, b.title) : openEbook(u8)))
+      .then((e) => { openedNow.set(b.id, e); return e; });
     opened.set(b.id, p);
     p.catch(() => opened.delete(b.id));
   }

@@ -8,7 +8,7 @@ import { chapterLabel } from '../../features/shelf/BookReader';
 import type { Ebook } from '../../features/shelf/epub';
 import { shelfHooks } from '../../features/shelf/hooks';
 import { openBook } from '../../features/shelf/ShelfScreen';
-import { bookById, getShelf, loadBookNotes, loadLibrary, openShelfBook, startShelf, useShelf, type BookNote, type ShelfBook } from '../../features/shelf/store';
+import { bookById, getShelf, loadBookNotes, loadLibrary, openedBook, openShelfBook, startShelf, useShelf, type BookNote, type ShelfBook } from '../../features/shelf/store';
 import { IconButton } from '../../features/shelf/ui';
 import { t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
@@ -54,7 +54,7 @@ export default function ShelfNotes() {
   const placeOf = (n: BookNote, b: ShelfBook | null) => {
     if (!b) return n.page ? t(`Page ${n.page}`) : chapterLabel(n.chapter);
     if (b.format === 'pdf') return t(`Page ${n.page || n.chapter + 1}`);
-    return opened[b.id]?.chapterTitle(n.chapter) || chapterLabel(n.chapter);
+    return (opened[b.id] || openedBook(b.id))?.chapterTitle(n.chapter) || chapterLabel(n.chapter);
   };
   const go = (n: BookNote, b: ShelfBook | null) => {
     if (!b) return;
