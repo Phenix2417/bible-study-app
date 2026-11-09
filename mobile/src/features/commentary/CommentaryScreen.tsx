@@ -39,6 +39,8 @@ import { useApp } from '../../state/AppState';
 import { useColors, type Colors } from '../../theme';
 import { openCommentaryDictionary, useHasCommentaryDictionary } from './dictionaryHook';
 import { EditList } from './EditList';
+// (Shelf: an own commentary's comments, read from the shelf book it was added from.)
+import { readOwnCommentary } from '../shelf/commentaryBook';
 import { loadStrongs, useCommentaries, type ChapterData, type StrongsWord } from './store';
 import { commentaryTarget, type Origin } from './target';
 import { commentaryBookName, findQuoted, joinParts, wordsText, wrapText, type CommentaryMeta, type Para, type Piece, type Ref, type Wrapped } from './text';
@@ -180,6 +182,8 @@ export default function CommentaryScreen() {
     }
     setStatus({ kind: 'loading', text: t(`Loading ${meta.name}…`) });
     Promise.all([cms.chapter(meta.id, place.book, place.chapter), app.loadChapter(version, place.book, place.chapter).catch(() => [] as Verse[])])
+      // (Shelf: one read from a book on the shelf — each comment's text taken from that book.)
+      .then(async ([d, v]) => [d.lib ? await readOwnCommentary({ api: app.api, server: app.server }, d) : d, v] as const)
       .then(([d, v]) => {
         if (!live) return;
         setVerses(v);

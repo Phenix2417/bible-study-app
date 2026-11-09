@@ -6,7 +6,7 @@ import { Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, St
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '../../components/ui';
-import { t } from '../../lib/i18n';
+import { t } from './strings';
 import { useColors } from '../../theme';
 import type { ShelfBook } from './store';
 
@@ -118,7 +118,7 @@ export function ToastHost({ bottom = 24 }: { bottom?: number }) {
 
 /* ----- A book's cover: its picture, or one made from its title on a colour chosen from it ----- */
 const TILE_COLORS = ['#3d5a80', '#7b4b94', '#2f6f62', '#9c4a3c', '#5b6b2f', '#8a5a2b', '#38577a', '#6d3f5b'];
-export function Cover({ book, uri, width }: { book: Pick<ShelfBook, 'title' | 'author' | 'format'>; uri?: string | null; width: number }) {
+export function Cover({ book, uri, width }: { book: Pick<ShelfBook, 'title' | 'author' | 'format' | 'local'>; uri?: string | null; width: number }) {
   let h = 0;
   for (const ch of book.title) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
   return (
@@ -132,6 +132,9 @@ export function Cover({ book, uri, width }: { book: Pick<ShelfBook, 'title' | 'a
         </View>
       )}
       <View style={styles.fmt}><Text style={styles.fmtText}>{book.format.toUpperCase()}</Text></View>
+      {book.local ? (
+        <View style={styles.local} accessibilityLabel={t('On this device only')}><Ionicons name="phone-portrait-outline" size={12} color="#fff" /></View>
+      ) : null}
     </View>
   );
 }
@@ -152,6 +155,7 @@ const styles = StyleSheet.create({
   tileTitle: { color: '#fff', fontSize: 15, fontWeight: '700' },
   tileAuthor: { color: 'rgba(255,255,255,0.85)', fontSize: 12 },
   fmt: { position: 'absolute', right: 4, bottom: 4, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 4, paddingHorizontal: 4, paddingVertical: 1 },
+  local: { position: 'absolute', left: 4, bottom: 4, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 4, padding: 2 },
   fmtText: { color: '#fff', fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
 });
 

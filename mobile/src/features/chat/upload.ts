@@ -18,6 +18,8 @@ import { getToken } from '../../lib/storage';
 import { backgroundUpload, canSendInBackground, sizeOf } from './platform/bgUpload';
 import { announceSent, isOpen, sendToChat, toast } from './store';
 import { chatKeyOf, type ChatFile, type ChatTarget, type Message } from './types';
+// (Shelf: an EPUB/MOBI's title, author and cover for its card.)
+import { chatBookQuery } from '../shelf/chatBooks';
 
 export const MAX_CHAT_FILE = 100 * 1024 * 1024;
 const PIECE = 1024 * 1024;
@@ -193,6 +195,11 @@ async function uploadFile(
   const size = background ? (sizeOf(picked.uri) ?? picked.size) : (await getBlob()).size;
   if (size > MAX_CHAT_FILE) throw new Error(t('too large (100 MB at most)'));
   if (!size) throw new Error(t('empty file'));
+  // A book: its details (title, author, cover, whether it's a Bible) go with it, read by the shelf (web: chatBookDetails).
+  if (/\.(epub|mobi|azw3?)$/i.test(picked.name || '')) {
+    if (!/epub|mobipocket/.test(q.get('type') || '')) q.set('type', /\.(mobi|azw3?)$/i.test(picked.name) ? 'application/x-mobipocket-ebook' : 'application/epub+zip');
+    for (const [k, v] of Object.entries(await chatBookQuery(server, new Uint8Array(await (await getBlob()).arrayBuffer())))) q.set(k, v);
+  }
   const stop = () => {
     if (isStopped()) throw new Cancelled('Cancelled');
   };

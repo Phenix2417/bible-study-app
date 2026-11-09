@@ -66,7 +66,20 @@ same server as the web app (`server/`), so accounts, notes, highlights and frien
 - **Reading books**: one chapter at a time, contents, links inside the book, pictures, text size; your place is kept
   (on the server, so the web app opens there too). Select words to highlight or write a note, as in the Bible;
   friends' notes in their copy of the same book are underlined. Bookmarks, and the shelf's notes and bookmarks pages.
-  PDFs: PDF.js draws the pages (in a browser directly; on phones inside a WebView, loading PDF.js from your server).
+  Swipe sideways, or tap near either side, to turn the chapter. Friends' notes that appear while a book is open show
+  within 15 seconds.
+- **PDFs**: their pages as printed, side by side — swipe or tap near a side to turn; double-tap or Enlarge to read a
+  page enlarged a part at a time (reading order per page); trim the blank edges; printed page numbers (go to a page by
+  the number printed on it). Hold a word to select (drag the handles), then highlight, note, copy, look it up or share
+  it; friends' notes are underlined with their initial. PDF.js draws the pages and only the parts shown are
+  downloaded (in a browser directly; on phones inside a WebView, loading PDF.js from your server).
+- **Books over 100 MB** stay on this device (marked with a phone on the cover): in the app's documents folder on a
+  phone, in the browser's storage on the web (the web app's own, so books it kept show too). Their notes stay there.
+- **Covers**: a picture in the book, a PDF's page, a page's words set as a cover, or a photo. Chinese GB18030/GBK
+  text books open on phones too.
+- **Repair a Bible** you imported that's missing books (the version list says so), from the EPUB it came from.
+- **Add a commentary** from a book on the shelf or a file (Commentary → Edit list → Add a commentary); its comments
+  are read from the book. A Bible ebook received in chat can be added as a Bible from its menu.
 - **Add a Bible from an EPUB you own** (Shelf ⋯ → Add a Bible, or Open as Bible on a Bible on the shelf): the app reads
   its books, chapters and verses, shows what it found (with sample verses) and adds it to your Bible versions; an
   ebook with two translations side by side gives two versions.
@@ -90,9 +103,8 @@ on the phone shows in the same place on the web, and the other way round.
 
 Book notes are kept the web app's way too (chapter, paragraph and word, counted the same way), so they line up in both.
 
-Not on the shelf yet (still in the web app): books over 100 MB kept on the phone only, PDF highlights and notes, a
-PDF's printed page numbers and zoomed reading in parts, covers made from a page's words, repairing an imported Bible
-that's missing books, and gestures (swipes, edge taps) for turning chapters.
+Not on the shelf yet (still in the web app): an own commentary shown as the book's own pages (the app shows its
+comments' text) with "Open in the book", and the web app's background upload of big books.
 
 Other parts of the app plug into the reader through `src/lib/hooks.ts` (share to chat, the dictionary, commentaries)
 and the selection bar's `SELECTION_ACTIONS` list in `src/app/(tabs)/index.tsx`.
@@ -192,7 +204,11 @@ has no service worker.
   versions of players, saving, recording and background uploads (`platform/`). The list is `src/app/(tabs)/chat.tsx`; a conversation is `src/app/chat/[id].tsx`.
 - `src/features/shelf/` — the shelf: `store.ts` (books, folders, covers, book notes), `epub.ts` / `mobi.ts` /
   `bibleEpub.ts` (ported from `public/epub.js` and `public/mobi.js`), `BookReader.tsx` and `PageView.tsx` (reading and
-  selecting), `PdfView.tsx` / `PdfView.web.tsx`, `addBooks.ts`. Routes under `src/app/library/`. `hooks.ts` is where
+  selecting), `PdfReader.tsx` with `PdfView.tsx` / `PdfView.web.tsx` around `pdfEngine.js` — the PDF page view, plain
+  JavaScript shared by the browser and the phones' WebView (`pdfEngineSource.ts` is made from it: run `npm run gen:pdf`
+  after changing it; `npm run typecheck` checks), `pdfTools.ts` (phones: a hidden WebView reads PDFs and draws covers),
+  `local.ts` (books kept on the device), `liveNotes.ts`, `gb18030.ts` (tables from `npm run gen:gb18030`),
+  `commentaryBook.ts`, `chatBooks.ts`, `addBooks.ts`. Routes under `src/app/library/`. `hooks.ts` is where
   the dictionary, chat and the Bible reader plug in (looking up words selected in a book, sharing a passage or note to
   chat, the side-by-side version for Open as Bible).
 

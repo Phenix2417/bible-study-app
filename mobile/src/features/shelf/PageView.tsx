@@ -19,7 +19,8 @@ type Draw = {
   fontSize: number;
   wordStyle: WordStyle;
   gapStyle: GapStyle;
-  onWord: (blk: number, w: number) => void;
+  /** a tap on a word (pageX: where on the screen, for a tap near a side) */
+  onWord: (blk: number, w: number, pageX?: number) => void;
   onWordLong: (blk: number, w: number) => void;
   onLink: (file: string, anchor: string) => void;
 };
@@ -79,7 +80,7 @@ function drawText(n: PText, d: Draw, inLink: boolean, key: string): ReactNode {
     const ww = tok.w;
     return (
       <Text key={`${key}w${i}`} style={d.wordStyle(blk, ww)}
-        {...(inLink ? {} : { onPress: () => d.onWord(blk, ww), onLongPress: () => d.onWordLong(blk, ww) })}>
+        {...(inLink ? {} : { onPress: (e: { nativeEvent: { pageX: number } }) => d.onWord(blk, ww, e?.nativeEvent?.pageX), onLongPress: () => d.onWordLong(blk, ww) })}>
         {tok.s}
       </Text>
     );

@@ -12,6 +12,8 @@ import { useColors } from '../../theme';
 import { addOneBook, pickBooks } from './addBooks';
 import { BookOptions } from './BookOptions';
 import { newFolder } from './folders';
+import { libraryApi } from './local';
+import { PdfWorkerHost } from './pdfTools';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   bookProgress, byFolderName, folderOf, loadCover, loadLibrary, sortShelf, SHELF_SORTS, startShelf, useShelf,
@@ -90,7 +92,7 @@ export default function ShelfScreen() {
   const c = useColors();
   useLang();
   const app = useApp();
-  const ctx = { api: app.api, server: app.server };
+  const ctx = { api: libraryApi(app.api), server: app.server };
   const shelf = useShelf();
   const width = useTileWidth();
   const [sort, setSort] = useShelfSort();
@@ -176,6 +178,8 @@ export default function ShelfScreen() {
       </Sheet>
       <SortSheet visible={sorting} onClose={() => setSorting(false)} sort={sort} onSort={setSort} />
       <BookOptions book={options} onClose={() => setOptions(null)} />
+      {/* (phones: reads PDFs and draws covers for the shelf, out of sight) */}
+      <PdfWorkerHost server={app.server} />
     </View>
   );
 }

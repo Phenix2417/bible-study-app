@@ -1,5 +1,11 @@
 // PDFs in the browser: Mozilla's PDF.js, served by the server (public/vendor/pdfjs), loaded only when a PDF is shown.
 import { getToken } from '../../lib/storage';
+import { fromBase64 } from './bytes';
+import { localBookBytes } from './local';
+import { pdfPicturesOf, wordsCover as drawWordsCover } from './pdfEngine';
+import type { ShelfBook } from './store';
+
+type Book = Pick<ShelfBook, 'id' | 'size' | 'local'>;
 
 let loading: Promise<any> | null = null;
 export function loadPdfjs(server: string): Promise<any> {
@@ -87,13 +93,22 @@ export async function pdfDetails(server: string, bytes: Uint8Array): Promise<{ c
     return { cover: null, date: '' };
   }
 }
+/** A shelf PDF (one kept in this browser: from its storage). */
+const openBook = async (server: string, b: Book) => (b.local ? openPdfBytes(server, await localBookBytes(b.id)) : openShelfPdf(server, b.id));
+/** A shelf PDF's first page as its cover, and its year (for one added without them). */
+export async function pdfDetailsOnShelf(server: string, b: Book): Promise<{ cover: Uint8Array | null; date: string }> {
+  try {
+    const doc = await openBook(server, b);
+    try { return { cover: await pdfPageCover(doc).catch(() => null), date: (await pdfInfo(doc)).date }; } finally { doc.destroy(); }
+  } catch { return { cover: null, date: '' }; }
+}
 /** A shelf PDF's details (Book info), and its first pages as covers to choose from. */
-export async function shelfPdfInfo(server: string, id: string) {
-  const doc = await openShelfPdf(server, id);
+export async function shelfPdfInfo(server: string, b: Book) {
+  const doc = await openBook(server, b);
   try { return await pdfInfo(doc); } finally { doc.destroy(); }
 }
-export async function shelfPdfPages(server: string, id: string, count = 8): Promise<{ label: number; jpeg: Uint8Array }[]> {
-  const doc = await openShelfPdf(server, id);
+export async function shelfPdfPages(server: string, b: Book, count = 12): Promise<{ label: number; jpeg: Uint8Array }[]> {
+  const doc = await openBook(server, b);
   const out: { label: number; jpeg: Uint8Array }[] = [];
   try {
     for (let n = 1; n <= Math.min(doc.numPages, count); n++) {
@@ -103,4 +118,14 @@ export async function shelfPdfPages(server: string, id: string, count = 8): Prom
   } finally { doc.destroy(); }
   return out;
 }
+/** The pictures in a shelf PDF's first pages (photos and drawings, not its text). */
+export async function shelfPdfPictures(server: string, b: Book): Promise<{ label: number; jpeg: Uint8Array }[]> {
+  const lib = await loadPdfjs(server), doc = await openBook(server, b);
+  try { return (await pdfPicturesOf(lib, doc)).map((p) => ({ label: p.page, jpeg: fromBase64(p.uri.replace(/^data:[^,]*,/, '')) })); } finally { doc.destroy(); }
+}
+/** A cover made from a page's words (its heading, then its opening lines), as a JPEG. */
+export async function wordsCover(heading: string, text: string): Promise<Uint8Array | null> {
+  try { return fromBase64(drawWordsCover(heading, text).replace(/^data:[^,]*,/, '')); } catch { return null; }
+}
+export function PdfWorkerHost(_: { server: string }) { return null; }
 export const PDF_IN_APP = true;

@@ -5,12 +5,13 @@ import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from 'react-native';
+import { ActivityIndicator, Animated, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent, type ScrollViewInstance, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Swatch } from '../../components/ui';
 import { COLORS, HIGHLIGHT, cmpPlace, inRange, newId, type Color, type Place } from '../../lib/bible';
-import { t, useLang } from '../../lib/i18n';
+import { useLang } from '../../lib/i18n';
+import { t } from './strings';
 import { extend, type Selection } from '../../lib/selection';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
@@ -20,6 +21,8 @@ import { InfoRows } from './BookOptions';
 import { bookmarkAt, loadBookmarks, toggleBookmark, useBookmarks } from './bookmarks';
 import { indexPage, quoteIn, type Ebook, type PEl } from './epub';
 import { shelfHooks } from './hooks';
+import { useLiveFriendNotes } from './liveNotes';
+import { libraryApi } from './local';
 import { PageView, partOfAnchor, partRanges } from './PageView';
 import { loadBookNotes, loadFriendBookNotes, openShelfBook, patchBook, saveBookNote, shelfOpenError, useShelf, yearOf, type BookNote, type ShelfBook } from './store';
 import { askText, confirmSheet, IconButton, OptionRow, Sheet, toast } from './ui';
@@ -33,6 +36,7 @@ export const GESTURES_BOOK: [string, string][] = [
   ['Hold a word', 'Select text, or select up to it'],
   ['Tap a highlight', 'Its note'],
   ['Tap a link', 'Go to that place in the book'],
+  ['Swipe sideways, or tap near a side', 'Next or previous chapter'],
   ['‹ Previous / Next ›', 'Next or previous chapter'],
 ];
 
@@ -42,7 +46,8 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
   const c = useColors();
   useLang();
   const app = useApp();
-  const ctx = { api: app.api, server: app.server };
+  const api = libraryApi(app.api); // (a book kept on this device is answered here)
+  const ctx = { api, server: app.server };
   const shelf = useShelf();
   const marksList = useBookmarks();
   const fontSize = app.prefs.fontSize;
@@ -72,12 +77,12 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
       if (!live) return;
       setBook(bk);
       setChapter((ch) => Math.min(ch, bk.chapters.length - 1));
-      if (b.year == null && yearOf(bk.info?.date)) { const year = yearOf(bk.info.date); patchBook(b.id, { year }); app.api('PUT', `/api/library/${b.id}`, { year }).catch(() => {}); }
+      if (b.year == null && yearOf(bk.info?.date)) { const year = yearOf(bk.info.date); patchBook(b.id, { year }); api('PUT', `/api/library/${b.id}`, { year }).catch(() => {}); }
     }).catch((e) => live && setError(shelfOpenError(e)));
     loadBookNotes(ctx, b.id);
     loadFriendBookNotes(ctx, b.id);
     loadBookmarks(app.api);
-    app.api('PUT', `/api/library/${b.id}`, { opened: true }).catch(() => {});
+    api('PUT', `/api/library/${b.id}`, { opened: true }).catch(() => {});
     patchBook(b.id, { openedAt: Date.now(), opens: (b.opens || 0) + 1 });
     return () => { live = false; };
   }, [b.id]);
@@ -107,7 +112,7 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     const go = () => {
       const pos = where();
       patchBook(b.id, { position: pos });
-      app.api('PUT', `/api/library/${b.id}`, { position: pos }).catch(() => {});
+      api('PUT', `/api/library/${b.id}`, { position: pos }).catch(() => {});
     };
     if (now) go(); else saveTimer.current = setTimeout(go, 1500);
   }, [book, where]);
@@ -158,6 +163,10 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
   // Notes in this chapter: mine (the newest colour wins) and friends' (underlined).
   const mine = useMemo(() => (shelf.notes[b.id] || []).filter((n) => n.chapter === chapter).sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0)), [shelf.notes, b.id, chapter]);
   const friends = useMemo(() => (showFriends ? (shelf.friendNotes[b.id] || []).filter((n) => n.chapter === chapter) : []), [shelf.friendNotes, b.id, chapter, showFriends]);
+  // Friends' notes appear while the book is open (every 15 s while it's on screen; not while selecting).
+  const selRef = useRef<Selection | null>(null);
+  selRef.current = sel;
+  useLiveFriendNotes(ctx, b.id, showFriends, () => !!selRef.current);
   const marks = useMemo(() => {
     const color = new Map<string, Color>(), friend = new Map<string, Color>();
     if (!ix) return { color, friend };
@@ -191,9 +200,11 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
   };
 
   // Taps on words (through a ref, so parts drawn earlier call the current handlers).
-  const handlers = useRef({ word: (_b: number, _w: number) => {}, long: (_b: number, _w: number) => {} });
-  handlers.current.word = (blk, w) => {
+  const handlers = useRef({ word: (_b: number, _w: number, _x?: number) => {}, long: (_b: number, _w: number) => {} });
+  handlers.current.word = (blk, w, pageX) => {
     const p = { verse: blk, word: w };
+    // (a tap near a side turns the page, on a word too — as in the web app and the Bible)
+    if (!sel && pageX != null && sideOf(pageX)) { turnLater(sideOf(pageX)); return; }
     if (sel) {
       if (!cmpPlace(sel.start, sel.end) && !cmpPlace(sel.start, p)) setSel(null);
       else setSel(extend(sel.anchor, p));
@@ -209,13 +220,78 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     setSel(sel ? extend(sel.anchor, p) : { anchor: p, start: p, end: p });
     tick();
   };
-  const onWord = useCallback((blk: number, w: number) => handlers.current.word(blk, w), []);
+  const onWord = useCallback((blk: number, w: number, x?: number) => handlers.current.word(blk, w, x), []);
   const onWordLong = useCallback((blk: number, w: number) => handlers.current.long(blk, w), []);
   const onLink = useCallback((file: string, anchor: string) => {
     if (!book) return;
     const i = book.chapters.findIndex((ch) => ch.href === file);
     if (i >= 0) show(i, { anchor });
   }, [book, chapter, page, ranges]);
+
+  // Turning the page: swipe sideways (the page follows the finger), or tap near either side (as the Bible reader and
+  // the web app's enableChapterSwipe). A side tap waits a moment, so a double tap isn't taken for one.
+  const { width: winW } = useWindowDimensions();
+  const sideOf = (x: number) => { const zone = Math.max(42, winW * 0.12); return x < zone ? -1 : x > winW - zone ? 1 : 0; };
+  const slideX = useRef(new Animated.Value(0)).current;
+  const turnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const turn = (dir: number) => {
+    if (!book) return;
+    const to = chapter + dir;
+    if (to < 0 || to >= book.chapters.length) { toast(dir > 0 ? 'This is the end of the book.' : 'This is the beginning of the book.'); return; }
+    slideX.setValue(dir * 60);
+    Animated.timing(slideX, { toValue: 0, duration: 180, useNativeDriver: Platform.OS !== 'web' }).start();
+    show(to);
+  };
+  const turnLater = (dir: number) => {
+    if (turnTimer.current) clearTimeout(turnTimer.current);
+    turnTimer.current = setTimeout(() => { turnTimer.current = null; if (!selRef.current) turn(dir); }, 260);
+  };
+  type Press = { x: number; y: number; t: number; dx: number; horiz: boolean | null; moved: boolean };
+  const press = useRef<Press | null>(null);
+  const swipe = {
+    // (where every touch starts, even one a word takes)
+    onStartShouldSetResponderCapture: (e: GestureResponderEvent) => {
+      press.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, t: Date.now(), dx: 0, horiz: null, moved: false };
+      return false;
+    },
+    onStartShouldSetResponder: () => true,
+    // A sideways move is the page's, even if a word took the press.
+    onMoveShouldSetResponderCapture: (e: GestureResponderEvent) => {
+      const p = press.current;
+      if (!p || selRef.current) return false;
+      const dx = e.nativeEvent.pageX - p.x, dy = e.nativeEvent.pageY - p.y;
+      return Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.3;
+    },
+    onResponderTerminationRequest: () => !press.current?.horiz,
+    onResponderMove: (e: GestureResponderEvent) => {
+      const p = press.current;
+      if (!p) return;
+      const dx = e.nativeEvent.pageX - p.x, dy = e.nativeEvent.pageY - p.y;
+      if (!p.moved && Math.hypot(dx, dy) > 10) { p.moved = true; if (p.horiz == null) p.horiz = Math.abs(dx) > Math.abs(dy) * 1.3 && !selRef.current; }
+      if (p.horiz) { p.dx = dx; slideX.setValue(dx * 0.5); }
+    },
+    onResponderRelease: (e: GestureResponderEvent) => {
+      const p = press.current;
+      press.current = null;
+      if (!p) return;
+      if (p.horiz) {
+        Animated.timing(slideX, { toValue: 0, duration: 160, useNativeDriver: Platform.OS !== 'web' }).start();
+        if (Math.abs(p.dx) > 75) turn(p.dx < 0 ? 1 : -1);
+        return;
+      }
+      // A tap (short, hardly moved) on the page but not on a word: near a side, the page turns; with words
+      // selected, it lets them go.
+      if (p.moved || Date.now() - p.t > 350) return;
+      if (selRef.current) { setSel(null); return; }
+      const side = sideOf(e.nativeEvent.pageX);
+      if (side) turnLater(side);
+    },
+    onResponderTerminate: () => {
+      if (press.current?.horiz) Animated.timing(slideX, { toValue: 0, duration: 160, useNativeDriver: Platform.OS !== 'web' }).start();
+      press.current = null;
+    },
+  };
+  useEffect(() => () => { if (turnTimer.current) clearTimeout(turnTimer.current); }, []);
 
   const chapterTitle = book ? book.chapterTitle(chapter) : '';
   const quote = () => (sel && ix ? quoteIn(ix, sel.start, sel.end).slice(0, 4000) : '');
@@ -286,6 +362,8 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
         <IconButton icon="ellipsis-horizontal" label={t('More options')} onPress={() => setSheet('menu')} />
       </View>
 
+      {/* (the whole page, margins too, takes swipes and side taps) */}
+      <View {...swipe} style={[{ flex: 1 }, Platform.OS === 'web' ? ({ touchAction: 'pan-y' } as any) : null]}>
       <ScrollView ref={scroll} key={chapter} contentContainerStyle={styles.page} onScroll={onScroll} scrollEventThrottle={100}
         onScrollBeginDrag={() => { target.current = null; /* (reading now: the place is where the reader is) */ }}
         onLayout={(e) => { geo.current.viewH = e.nativeEvent.layout.height; }}
@@ -293,8 +371,10 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
         {error ? <Text style={{ color: c.danger, fontSize: 15 }}>{error}</Text> : null}
         {!page && !error ? <ActivityIndicator color={c.primary} style={{ marginTop: 40 }} /> : null}
         {page && ix && book ? (
-          <PageView root={page} ix={ix} ebook={book} c={c} fontSize={fontSize} wordStyle={wordStyle} gapStyle={gapStyle}
-            onWord={onWord} onWordLong={onWordLong} onLink={onLink} ranges={ranges} sigOf={sigOf} onPartLayout={onPartLayout} />
+          <Animated.View style={{ transform: [{ translateX: slideX }] }}>
+            <PageView root={page} ix={ix} ebook={book} c={c} fontSize={fontSize} wordStyle={wordStyle} gapStyle={gapStyle}
+              onWord={onWord} onWordLong={onWordLong} onLink={onLink} ranges={ranges} sigOf={sigOf} onPartLayout={onPartLayout} />
+          </Animated.View>
         ) : null}
         {page && book ? (
           <View style={styles.nav}>
@@ -304,6 +384,7 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
           </View>
         ) : null}
       </ScrollView>
+      </View>
 
       {sel ? (
         <View style={[styles.actions, { backgroundColor: c.card, borderTopColor: c.border }]} accessibilityLabel={t('Selection actions')}>

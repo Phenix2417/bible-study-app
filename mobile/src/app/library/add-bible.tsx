@@ -11,7 +11,8 @@ import { fetchBytes, getShelf, isEbook, loadLibrary, sendBytes, startShelf, useS
 import { BookTile, useTileWidth } from '../../features/shelf/ShelfScreen';
 import { toast } from '../../features/shelf/ui';
 import { BOOKS, bookName } from '../../lib/bible';
-import { t, useLang } from '../../lib/i18n';
+import { useLang } from '../../lib/i18n';
+import { t } from '../../features/shelf/strings';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
 
@@ -21,26 +22,31 @@ type Part = { lang: string; data: BibleData; verses: number; missing: string[]; 
 // verses and shows what it found (how many books, how well the chapters match the usual verse numbering, sample
 // verses) before saving it. An ebook with two translations side by side gives two versions. ?lib=: a book on the
 // shelf; otherwise one picked from the phone (then also put on the shelf). ?open=1: open the new Bibles afterwards.
+// ?chat=<file id>&name=&author=: a book received in chat (put on the shelf too once it's added).
+// ?repair=<version id>: one of the person's own Bibles that didn't finish saving (missing books) — the EPUB it came from
+// is read again and only the books it's missing are saved into it (never over the others; notes in it stay).
 export default function AddBible() {
-  const { lib, open } = useLocalSearchParams<{ lib?: string; open?: string }>();
+  const { lib, open, repair: repairId, chat, name: chatName, author: chatAuthor } = useLocalSearchParams<{ lib?: string; open?: string; repair?: string; chat?: string; name?: string; author?: string }>();
   const c = useColors();
   useLang();
   const app = useApp();
   const ctx = { api: app.api, server: app.server };
   const shelf = useShelf();
   const width = useTileWidth();
-  const [source, setSource] = useState<null | { lib: ShelfBook } | { file: Picked }>(null);
+  const [source, setSource] = useState<null | { lib: ShelfBook } | { file: Picked } | { chat: { id: string; name: string; author: string } }>(null);
   const [status, setStatus] = useState('');
   const [parts, setParts] = useState<Part[] | null>(null);
   const [saving, setSaving] = useState('');
   const sha = useRef<string | null>(null);
   const stopped = useRef(false);
+  const repair = repairId ? ((app.versions as MyVersion[]).find((v) => v.id === repairId && v.mine) || null) : null;
 
   useEffect(() => {
     if (!app.user?.id) return;
     startShelf(app.user.id).then(() => loadLibrary(ctx).catch(() => null)).then(() => {
       const b = lib && (getShelf().books || []).find((x) => x.id === lib);
       if (b) setSource({ lib: b });
+      else if (chat) setSource({ chat: { id: chat, name: chatName || 'Bible', author: chatAuthor || '' } });
     });
     return () => { stopped.current = true; };
   }, [lib]);
@@ -51,9 +57,10 @@ export default function AddBible() {
     (async () => {
       setStatus(t('Reading your Bible…'));
       let parsed;
-      let title = 'lib' in source ? source.lib.title : source.file.name;
+      let title = 'lib' in source ? source.lib.title : 'chat' in source ? source.chat.name : source.file.name;
       try {
-        const bytes = 'lib' in source ? await fetchBytes(app.server, `/api/library/${source.lib.id}/file`) : await readPicked(source.file);
+        const bytes = 'lib' in source ? await fetchBytes(app.server, `/api/library/${source.lib.id}/file`)
+          : 'chat' in source ? await fetchBytes(app.server, `/api/chat-file/${source.chat.id}`) : await readPicked(source.file);
         sha.current = await fingerprint(bytes);
         parsed = await parseBibleEpub(bytes, BOOKS);
       } catch (e: any) {
@@ -93,6 +100,8 @@ export default function AddBible() {
         return { ...p, missing, chapters, pct: chapters ? Math.round((matched / chapters) * 100) : 0, short, name: known?.[2] || title.slice(0, 80),
           year: String(VERSION_YEARS[short] || ''), pick: p.verses > 0 };
       });
+      // Repairing: only the translation in the version's language is saved.
+      if (repair) out.forEach((p) => { p.pick = p.verses > 0 && /^zh/.test(p.lang) === /^zh/.test(repair.lang || ''); });
       if (live) { setParts(out); setStatus(''); }
     })();
     return () => { live = false; };
@@ -102,15 +111,18 @@ export default function AddBible() {
   const both = (parts?.length || 0) > 1;
   const add = async () => {
     if (!parts) return;
-    const chosen = parts.filter((p) => p.verses > 0 && (!both || p.pick)).slice(0, 2);
+    const chosen = parts.filter((p) => p.verses > 0 && (!both || p.pick)).slice(0, repair ? 1 : 2);
     if (!chosen.length) { toast('Choose at least one translation to add.'); return; }
     const added: MyVersion[] = [];
     setSaving(t('Saving…'));
     try {
       for (const part of chosen) {
-        const { version } = await app.api<{ version: MyVersion }>('POST', '/api/my-versions', { short: part.short, name: part.name, lang: part.lang, source: sha.current, year: parseInt(part.year, 10) || null });
-        added.push(version);
-        const ids = Object.keys(part.data);
+        const version = repair || (await app.api<{ version: MyVersion }>('POST', '/api/my-versions', { short: part.short, name: part.name, lang: part.lang, source: sha.current, year: parseInt(part.year, 10) || null })).version;
+        if (repair && !repair.source && sha.current) app.api('PUT', `/api/my-versions/${repair.id}`, { source: sha.current }).catch(() => {});
+        if (!repair) added.push(version);
+        // (A repair saves only the books the version is missing.)
+        const ids = Object.keys(part.data).filter((id) => !repair?.missing || repair.missing.includes(id));
+        if (repair && !ids.length) throw new Error(t(`This EPUB doesn't have the books ${repair.short} is missing.`));
         let next = 0, done = 0;
         await Promise.all(Array.from({ length: 6 }, async () => {
           while (next < ids.length) {
@@ -124,6 +136,18 @@ export default function AddBible() {
           }
         }));
       }
+      if (repair) {
+        await app.refreshVersions().catch(() => {});
+        setSaving('');
+        toast(t(`${repair.short} repaired`));
+        router.back();
+        return;
+      }
+      if ('chat' in source!) {
+        // (From chat: the same file goes on the shelf, nothing downloaded or sent again.)
+        setSaving(t('Putting it on your shelf…'));
+        await app.api('POST', '/api/library/from-chat', { file: source.chat.id, title: source.chat.name, author: source.chat.author }).catch(() => {});
+      }
       if ('file' in source!) {
         setSaving(t('Putting it on your shelf…'));
         const r = await addOneBook(ctx, source.file);
@@ -132,7 +156,7 @@ export default function AddBible() {
       await app.refreshVersions().catch(() => {});
       setSaving('');
       toast(`${added.map((v) => v.short).join(' + ')} · ${t('Added to your Bibles')}`);
-      if (open === '1' || 'file' in source!) openBibleVersions(app.setPosition, added);
+      if (open === '1' || 'file' in source! || 'chat' in source!) openBibleVersions(app.setPosition, added);
       else router.back();
     } catch (err: any) {
       // Don't leave half-saved versions behind.
@@ -150,11 +174,14 @@ export default function AddBible() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
-      <Stack.Screen options={{ title: t('Add a Bible') }} />
+      <Stack.Screen options={{ title: repair ? t(`Repair ${repair.short}`) : t('Add a Bible') }} />
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
         {!source ? (
           <>
-            <Text style={{ color: c.text, fontSize: 15, lineHeight: 22 }}>{t('Add a Bible from an EPUB you own. The app reads its books, chapters and verses and shows you what it found first.')}</Text>
+            <Text style={{ color: c.text, fontSize: 15, lineHeight: 22 }}>{repair
+              ? t(`Choose the EPUB ${repair.short} came from. Its books are saved again into ${repair.short}; your highlights and notes in it stay.`)
+              : t('Add a Bible from an EPUB you own. The app reads its books, chapters and verses and shows you what it found first.')}</Text>
+            {repair?.missing?.length ? <Text style={{ color: c.muted }}>{t(`${repair.short} is missing ${repair.missing.length} of 66 books.`)}</Text> : null}
             <Button label={t('From your phone or cloud')} onPress={async () => { const [f] = await pickBooks().catch(() => []); if (f) setSource({ file: f }); }} />
             <Text style={[styles.label, { color: c.muted }]}>{t('From your shelf')}</Text>
             {!epubs.length ? <Text style={{ color: c.muted }}>{t('There are no EPUB books on your shelf yet. Add the Bible from your phone or cloud instead; it will also be put on your shelf.')}</Text> : null}
@@ -167,7 +194,7 @@ export default function AddBible() {
           const good = p.verses > 0;
           return (
             <Card key={i}>
-              {both ? (
+              {both && !repair ? (
                 <Pressable onPress={() => update(i, { pick: !p.pick })} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                   <Switch value={p.pick} onValueChange={(v) => update(i, { pick: v })} disabled={!good} />
                   <Text style={{ color: c.text, fontWeight: '600' }}>{t(/^zh/.test(p.lang) ? 'Add the Chinese translation' : 'Add the English translation')}</Text>
@@ -180,7 +207,7 @@ export default function AddBible() {
               {p.missing.length > 0 && p.missing.length < 66 ? <Text style={{ color: c.muted, fontSize: 13 }}>{t(`Missing: ${p.missing.slice(0, 12).join(', ')}${p.missing.length > 12 ? '…' : ''}`)}</Text> : null}
               {good && p.pct < 90 ? <Text style={{ color: c.danger }}>{t("This ebook's layout wasn't fully understood, so some verses may be in the wrong place. Check the samples below.")}</Text> : null}
               {good ? [sample(p, 'genesis', 1, 1), sample(p, 'psalms', 23, 1), sample(p, 'john', 3, 16)] : null}
-              {good ? (
+              {good && !repair ? (
                 <View style={{ gap: 8 }}>
                   <View style={{ flexDirection: 'row', gap: 10 }}>
                     <View style={{ flex: 3, gap: 4 }}>
@@ -203,7 +230,7 @@ export default function AddBible() {
           <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end', alignItems: 'center' }}>
             {saving ? <Text style={{ color: c.muted, flex: 1 }}>{saving}</Text> : null}
             <Button label={t('Cancel')} variant="plain" onPress={() => router.back()} />
-            {parts.some((p) => p.verses > 0) ? <Button label={t(both ? 'Add' : 'Add version')} busy={!!saving} onPress={add} /> : null}
+            {parts.some((p) => p.verses > 0) ? <Button label={repair ? t(`Repair ${repair.short}`) : t(both ? 'Add' : 'Add version')} busy={!!saving} onPress={add} /> : null}
           </View>
         ) : null}
       </ScrollView>
