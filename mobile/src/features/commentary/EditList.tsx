@@ -8,6 +8,7 @@ import { router } from 'expo-router';
 
 import { Button } from '../../components/ui';
 import { t } from '../../lib/i18n';
+import { tc } from './strings';
 import { useColors } from '../../theme';
 import { LANG_LABEL, LANG_ORDER } from './store';
 import type { CommentaryMeta } from './text';
@@ -212,7 +213,7 @@ export function EditList({
       ))}
       {/* Shelf: "Add a commentary" from a book on the shelf or a file (web app: addCommentarySheet) —
           app/library/add-commentary.tsx, which reads it (shelf/commentaryBook.ts) and adds it to this list. */}
-      <Button label={t('Add a commentary')} variant="outline" onPress={() => router.push('/library/add-commentary')} style={{ marginTop: 12 }} />
+      <Button label={tc('Add a commentary')} variant="outline" onPress={() => router.push('/library/add-commentary')} style={{ marginTop: 12 }} />
     </ScrollView>
   );
 }

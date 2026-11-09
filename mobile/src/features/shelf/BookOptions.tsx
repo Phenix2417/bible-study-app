@@ -6,7 +6,8 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button } from '../../components/ui';
-import { getLang, t } from '../../lib/i18n';
+import { getLang } from '../../lib/i18n';
+import { t } from './strings';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
 import { makeCover, uploadCover } from './addBooks';

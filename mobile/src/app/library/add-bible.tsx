@@ -11,7 +11,8 @@ import { fetchBytes, getShelf, isEbook, loadLibrary, sendBytes, startShelf, useS
 import { BookTile, useTileWidth } from '../../features/shelf/ShelfScreen';
 import { toast } from '../../features/shelf/ui';
 import { BOOKS, bookName } from '../../lib/bible';
-import { t, useLang } from '../../lib/i18n';
+import { useLang } from '../../lib/i18n';
+import { t } from '../../features/shelf/strings';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
 

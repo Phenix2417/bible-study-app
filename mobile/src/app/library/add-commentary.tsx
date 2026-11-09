@@ -14,7 +14,8 @@ import { libraryApi } from '../../features/shelf/local';
 import { getShelf, loadLibrary, startShelf, type ShelfBook } from '../../features/shelf/store';
 import { OptionRow, toast } from '../../features/shelf/ui';
 import { bookName } from '../../lib/bible';
-import { getLang, t, useLang } from '../../lib/i18n';
+import { getLang, useLang } from '../../lib/i18n';
+import { t } from '../../features/shelf/strings';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
 

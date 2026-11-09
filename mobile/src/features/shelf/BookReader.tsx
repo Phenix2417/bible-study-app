@@ -10,7 +10,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Swatch } from '../../components/ui';
 import { COLORS, HIGHLIGHT, cmpPlace, inRange, newId, type Color, type Place } from '../../lib/bible';
-import { t, useLang } from '../../lib/i18n';
+import { useLang } from '../../lib/i18n';
+import { t } from './strings';
 import { extend, type Selection } from '../../lib/selection';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';

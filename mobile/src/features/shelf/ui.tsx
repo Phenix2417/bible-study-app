@@ -6,7 +6,7 @@ import { Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, St
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '../../components/ui';
-import { t } from '../../lib/i18n';
+import { t } from './strings';
 import { useColors } from '../../theme';
 import type { ShelfBook } from './store';
 

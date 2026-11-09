@@ -11,7 +11,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Swatch } from '../../components/ui';
 import { COLORS, newId, type Color } from '../../lib/bible';
-import { t, useLang } from '../../lib/i18n';
+import { useLang } from '../../lib/i18n';
+import { t } from './strings';
 import { getJson, setJson } from '../../lib/storage';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';

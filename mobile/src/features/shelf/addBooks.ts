@@ -7,7 +7,7 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Platform } from 'react-native';
 
 import { getToken } from '../../lib/storage';
-import { t } from '../../lib/i18n';
+import { t } from './strings';
 import { cleanBookTitle } from './booknames';
 import { dataUri, fingerprint, fromBase64, imageType } from './bytes';
 import { openEbook } from './epub';
