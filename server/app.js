@@ -1602,6 +1602,9 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       const headers = {
         'Content-Type': MIME[ext] || 'application/octet-stream',
         'Cache-Control': dir === appDir && rel.startsWith('/_expo/static/') ? 'public, max-age=31536000, immutable' : rel.startsWith('/bible/') ? 'public, max-age=604800' : 'no-cache',
+        // The Expo app's service worker (/app/sw.js) looks after /app itself as well as /app/… (its default reach is
+        // only /app/), so the page at /app opens offline too.
+        ...(dir === appDir && rel === '/sw.js' ? { 'Service-Worker-Allowed': '/app' } : {}),
         ...(ext === '.html' ? {
           'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://player.bilibili.com https://platform.twitter.com https://www.instagram.com https://www.tiktok.com https://open.douyin.com https://www.facebook.com https://open.spotify.com https://w.soundcloud.com https://www.dailymotion.com https://www.mixcloud.com https://player.twitch.tv https://clips.twitch.tv https://embed.music.apple.com https://player.kick.com; base-uri 'none'; frame-ancestors 'none'",
         } : {}),

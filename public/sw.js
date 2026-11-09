@@ -1,6 +1,6 @@
 // Offline support: app shell is network-first, Bible text is cache-first, API is never cached here
 // (the app keeps its own saved copy of notes).
-const CACHE = 'bible-study-v371';
+const CACHE = 'bible-study-v372';
 // Bible text saved for reading offline is kept across new versions of the app (its own cache, never cleared here).
 const TEXT_CACHE = 'bible-text';
 const SHELL = ['/', '/index.html', '/app.js', '/epub.js', '/mobi.js', '/i18n.js', '/video.js', '/booknames.js', '/styles.css', '/manifest.webmanifest', '/icon.svg', '/theology.json'];
@@ -25,13 +25,16 @@ channel.addEventListener('message', (m) => { if (m.data === 'busy?' && [...jobs.
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== TEXT_CACHE).map((k) => caches.delete(k))))
+    // (Only this app's older versions: the Expo app at /app keeps its own caches, bible-study-app-…, in the same browser.)
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith('bible-study-v') && k !== CACHE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
+  // The Expo app (/app) has its own service worker and caches: its pages are never saved here as this app's.
+  if (url.pathname === '/app' || url.pathname.startsWith('/app/')) return;
 
   if (url.pathname.startsWith('/bible/')) {
     e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {

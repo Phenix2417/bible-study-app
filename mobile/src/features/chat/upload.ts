@@ -2,12 +2,14 @@
 // person already sent (or has on their shelf) isn't uploaded again; anything over 2 MB goes in 1 MB pieces that carry
 // on from what the server has after a dropped connection or the app being paused. Uploads are kept here, not on the
 // chat screen, so they carry on (two at a time) when you leave the chat; the open chat shows its own.
-// (The web app's service-worker background upload is web-only and not ported.)
+// On the web, those large files go from the service worker instead (src/lib/pwa.web.ts, as the web app's), so they
+// carry on when the tab is hidden or closed.
 import { AppState as RNAppState, Platform } from 'react-native';
 import { useSyncExternalStore } from 'react';
 
 import type { Api } from '../../lib/api';
 import { getLang, t } from '../../lib/i18n';
+import { backgroundUpload } from '../../lib/pwa';
 import { getToken } from '../../lib/storage';
 import { announceSent, isOpen, sendToChat, toast } from './store';
 import { chatKeyOf, type ChatFile, type ChatTarget, type Message } from './types';
@@ -27,6 +29,8 @@ const update = (id: number, patch: Partial<UploadJob>) => {
   jobs = jobs.map((j) => (j.id === id ? { ...j, ...patch } : j));
   emit();
 };
+/** Whether files are being sent (the web build waits for them before reloading for a new version). */
+export const uploadsBusy = () => jobs.length > 0;
 export function useUploads(key: string) {
   const all = useSyncExternalStore(
     (f) => (listeners.add(f), () => listeners.delete(f)),
@@ -126,8 +130,16 @@ async function sha256Of(picked: PickedFile, blob: Blob): Promise<string | null> 
   }
 }
 
-/** Send a file to the server: resolves to { file }. */
-async function uploadFile(server: string, api: Api, picked: PickedFile, onProgress: (p: number) => void, isStopped: () => boolean, setAbort: (f: () => void) => void) {
+/** Send a file to the server: resolves to { file } (and { message } when the service worker sent that too: `bg`). */
+async function uploadFile(
+  server: string,
+  api: Api,
+  picked: PickedFile,
+  onProgress: (p: number) => void,
+  isStopped: () => boolean,
+  setAbort: (f: () => void) => void,
+  bg?: { key: string; label: string; then: { url: string } },
+): Promise<{ file: ChatFile; message?: Message | null }> {
   const token = await getToken();
   const q = new URLSearchParams({ name: picked.name || 'file', type: picked.type || '', ...(picked.duration ? { duration: String(picked.duration) } : {}) });
   const blob: Blob = picked.file || (await (await fetch(picked.uri)).blob());
@@ -154,6 +166,17 @@ async function uploadFile(server: string, api: Api, picked: PickedFile, onProgre
     const job = xhrSend(`${server}/api/chat-files?${q}`, blob, token, { onProgress });
     setAbort(job.abort);
     return job.promise as Promise<{ file: ChatFile }>;
+  }
+  // Web: from the service worker (null when there's none; if the browser stops it, sent from here after all).
+  const sent = bg && token ? backgroundUpload({ url: `/api/chat-files?${q}`, blob, token, key: bg.key, name: picked.name, label: bg.label, then: bg.then, onProgress }) : null;
+  if (sent) {
+    setAbort(sent.abort);
+    try {
+      return await sent.promise;
+    } catch (e: any) {
+      if (!e?.lost) throw e?.cancelled ? new Cancelled('Cancelled') : e;
+      onProgress(0);
+    }
   }
   // In pieces.
   const { id } = await api<{ id: string }>('POST', '/api/uploads', { size: blob.size });
@@ -217,9 +240,11 @@ export async function uploadToChat(server: string, api: Api, chat: ChatTarget, p
   await turn();
   try {
     if (stopped) return;
-    const r = await uploadFile(server, api, picked, (p) => update(id, { progress: Math.max(0, Math.min(1, p)) }), () => stopped, (f) => (abort = f));
+    const then = { url: chat.kind === 'group' ? `/api/groups/${chat.id}/messages` : `/api/messages/${chat.id}` };
+    const r = await uploadFile(server, api, picked, (p) => update(id, { progress: Math.max(0, Math.min(1, p)) }), () => stopped, (f) => (abort = f), { key, label: chat.name, then });
     if (stopped) return;
-    const m: Message | null = await sendToChat(api, chat, { file: { id: r.file.id } });
+    // (Sent with the file by the service worker on the web; else now.)
+    const m: Message | null = r.message || (await sendToChat(api, chat, { file: { id: r.file.id } }));
     if (m) {
       announceSent(chat, m);
       if (!isOpen(chat)) toast(`${picked.name} · ${t(`Sent to ${chat.name}`)}`);
