@@ -2,6 +2,8 @@
 // (Hermes has no TextDecoder for every encoding, and no DecompressionStream).
 import * as Crypto from 'expo-crypto';
 
+import { decodeGb18030 } from './gb18030';
+
 export const concat = (parts: Uint8Array[]) => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0;
@@ -65,15 +67,15 @@ export function windows1252(u8: Uint8Array): string {
   return out;
 }
 
-/** Text in a file: UTF-8 if it decodes cleanly, else the Chinese GB18030 encoding (most older Chinese .txt books) where
- * the device can decode it (browsers can; phones fall back to UTF-8 with replacement characters). */
+/** Text in a file: UTF-8 if it decodes cleanly, else the Chinese GB18030 encoding (most older Chinese .txt books) —
+ * the browser's decoder, or on phones (whose TextDecoder knows only UTF-8) gb18030.ts's. */
 export function decodeText(u8: Uint8Array): string {
   let text: string;
   try {
     text = utf8(u8, true);
   } catch {
     const gb = native('gb18030');
-    text = gb ? gb(u8) : utf8(u8);
+    text = gb ? gb(u8) : decodeGb18030(u8);
   }
   return text.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
 }

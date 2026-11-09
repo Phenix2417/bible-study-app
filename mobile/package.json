@@ -46,6 +46,7 @@
     "web": "expo start --web",
     "typecheck": "node scripts/gen-pdf-engine.mjs --check && tsc --noEmit",
     "gen:pdf": "node scripts/gen-pdf-engine.mjs",
+    "gen:gb18030": "node scripts/gen-gb18030.mjs",
     "share": "npx eas-cli@latest update --branch preview",
     "build:android": "npx eas-cli@latest build --profile preview --platform android",
     "build:ios": "npx eas-cli@latest build --profile preview --platform ios"
