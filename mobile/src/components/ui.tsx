@@ -1,8 +1,11 @@
-import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useRef, type ReactNode } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewInstance, type ViewStyle } from 'react-native';
 
 import type { Color } from '../lib/bible';
+import { t } from '../lib/i18n';
 import { useColors } from '../theme';
+import { openMenu, showTip, type IconName, type MenuItem, type Rect } from './overlay';
 
 export function Button({
   label,
@@ -33,7 +36,7 @@ export function Button({
         (pressed || disabled) && { opacity: 0.6 },
         style,
       ]}>
-      {busy ? <ActivityIndicator color={fg} /> : <Text style={[styles.buttonText, { color: fg }]}>{label}</Text>}
+      {busy ? <ActivityIndicator color={fg} /> : <Text style={[styles.buttonText, { color: fg }]}>{t(label)}</Text>}
     </Pressable>
   );
 }
@@ -43,7 +46,7 @@ export function Field(props: TextInputProps & { label: string }) {
   const { label, style, ...rest } = props;
   return (
     <View style={{ gap: 6 }}>
-      <Text style={[styles.label, { color: c.muted }]}>{label}</Text>
+      <Text style={[styles.label, { color: c.muted }]}>{t(label)}</Text>
       <TextInput
         placeholderTextColor={c.muted}
         autoCapitalize="none"
@@ -104,7 +107,7 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
         const on = o.value === value;
         return (
           <Pressable key={o.value} onPress={() => onChange(o.value)} style={[styles.segment, on && { backgroundColor: c.primary }]}>
-            <Text style={{ color: on ? c.onPrimary : c.text, fontWeight: '600' }}>{o.label}</Text>
+            <Text style={{ color: on ? c.onPrimary : c.text, fontWeight: '600' }}>{t(o.label)}</Text>
           </Pressable>
         );
       })}
@@ -112,7 +115,57 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
   );
 }
 
+/** An icon-only button; a long press shows what it does (its name) in a small bubble, without pressing it. */
+export function IconButton({
+  icon,
+  label,
+  onPress,
+  color,
+  size = 22,
+  pressed: on,
+  style,
+  hitSlop = 6,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: (rect: Rect) => void;
+  color?: string;
+  size?: number;
+  /** A button that's on (aria-pressed): e.g. the bookmark of a bookmarked chapter. */
+  pressed?: boolean;
+  style?: ViewStyle;
+  hitSlop?: number;
+}) {
+  const c = useColors();
+  const ref = useRef<ViewInstance>(null);
+  // (Where the button is on the screen, for a menu or bubble by it.)
+  const rect = (fn: (r: Rect) => void) => {
+    if (ref.current) ref.current.measureInWindow((x, y, width, height) => fn({ x, y, width, height }));
+    else fn({ x: 0, y: 0, width: 0, height: 0 });
+  };
+  return (
+    <Pressable
+      ref={ref}
+      accessibilityRole="button"
+      accessibilityLabel={t(label)}
+      accessibilityState={on != null ? { selected: on } : undefined}
+      hitSlop={hitSlop}
+      onPress={() => rect(onPress)}
+      onLongPress={() => rect((r) => showTip(t(label), r))}
+      delayLongPress={450}
+      style={({ pressed }) => [styles.iconBtn, pressed && { backgroundColor: c.surface }, style]}>
+      <Ionicons name={icon} size={size} color={color || c.text} />
+    </Pressable>
+  );
+}
+
+/** The ⋯ button: a menu of the page's options (items worked out when it opens, if a function). */
+export function MoreButton({ items, color }: { items: MenuItem[] | (() => (MenuItem | null | false | undefined)[]); color?: string }) {
+  return <IconButton icon="ellipsis-horizontal" label="More options" color={color} onPress={(r) => openMenu(typeof items === 'function' ? items() : items, r)} />;
+}
+
 const styles = StyleSheet.create({
+  iconBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   button: { borderRadius: 22, borderWidth: 1.5, paddingVertical: 11, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
   buttonText: { fontSize: 15, fontWeight: '600' },
   label: { fontSize: 13, fontWeight: '600' },

@@ -3,25 +3,32 @@
 A native iOS and Android app for Bible Study, built with Expo (SDK 58), React Native and Expo Router. It talks to the
 same server as the web app (`server/`), so accounts, notes, highlights and friends are shared between the two.
 
-## What it does (phase 1)
+## What it does
 
 - **Sign in / create an account** on your server. The sign-in token is kept in the phone's secure storage.
-- **Read** every book and chapter. Switch versions (WEB, BSB, KJV, NET, ASV, 和合本, 当代译本 and Bibles you imported on
-  the web app). Chinese versions show Chinese book names.
-- **Highlight and take notes.** Tap a word to select it, tap another to extend the selection, or tap a verse number for
-  the whole verse. Long-press also starts a selection. Pick a colour to highlight, tap **Note** to write a note, or tap
-  **Copy**. Tap a highlighted word to read, edit or remove its notes.
-- **Friends' notes** are underlined in their colour. Tap one to read it.
-- **Notes**: your notes and the ones friends share with you, newest first, with search. Tap one to open it in the
-  reader.
-- **Friends**: add by username, accept or decline requests, and turn sharing your notes on or off for each friend.
-- **Me**: display name, text size, sign out.
+- **Read** every book and chapter, one verse per line as on the web, in any version (WEB, BSB, KJV, NET, ASV, 和合本,
+  当代译本 and Bibles you imported on the web app), or **two side by side** (the second under each verse). Swipe
+  sideways or tap near either edge to change chapter; the bars slide away while you read and come back with a tap in
+  the middle. "Chapter 3 of 21" and how far through the Bible are shown below the text.
+- **Highlight and take notes.** Hold a word to select it (keep sliding to extend), double-tap or hold a verse number
+  for the whole verse, and drag the handles. Pick a colour, tap **Note**, or **Copy** (a whole sentence is copied with
+  its reference). A selection can run across both versions read side by side. Tap a highlighted word to read its
+  notes; each note's ⋯ edits, shares or deletes it (deleting asks first).
+- **Friends' notes** are underlined in their colour with a badge of the friend's initial (Read ⋯ → Friends' notes
+  turns them off). A friend's note in a Bible you don't have offers to read the place in yours.
+- **Notes**: yours and your friends', newest first, with search; a tap opens the note in the reader with its
+  translations, lit up.
+- **Bookmarks**: one per chapter (the bookmark at the top); Read ⋯ → Bookmarks lists them.
+- **Settings kept with your account** (version, side-by-side version, text size, friends' notes, interface language),
+  the same ones as the web app, so every device starts from them.
+- **Offline**: notes and highlights written offline are saved on the device and sent when you're back online;
+  chapters you've read open again offline.
 
 Notes are stored exactly as the web app stores them (verse + word positions, counted the same way), so a highlight made
 on the phone shows in the same place on the web, and the other way round.
 
-Not in the app yet (still in the web app): chat, the dictionary and pronunciation, commentaries, the book shelf
-(EPUB/MOBI/PDF), importing Bibles, side-by-side versions and bookmarks.
+Other parts of the app plug into the reader through `src/lib/hooks.ts` (share to chat, the dictionary, commentaries)
+and the selection bar's `SELECTION_ACTIONS` list in `src/app/(tabs)/index.tsx`.
 
 ## Run it
 

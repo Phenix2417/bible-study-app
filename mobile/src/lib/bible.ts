@@ -31,14 +31,14 @@ export type Version = { id: string; short: string; name: string; lang?: string; 
 
 // Used until the server's list arrives (the same built-in list as server/versions.js).
 export const FALLBACK_VERSIONS: Version[] = [
-  { id: 'web', short: 'WEB', name: 'World English Bible', lang: 'en' },
-  { id: 'BSB', short: 'BSB', name: 'Berean Standard Bible', lang: 'en' },
-  { id: 'eng_kjv', short: 'KJV', name: 'King James Version', lang: 'en' },
-  { id: 'eng_net', short: 'NET', name: 'NET Bible', lang: 'en' },
-  { id: 'eng_asv', short: 'ASV', name: 'American Standard Version', lang: 'en' },
-  { id: 'cmn_cu1', short: '和合本', name: '新标点和合本（简体）', lang: 'zh-Hans' },
-  { id: 'cmn_cuv', short: '和合本(繁)', name: '新標點和合本（繁體）', lang: 'zh-Hant' },
-  { id: 'cmn_cbs', short: '当代译本', name: '圣经当代译本（简体）', lang: 'zh-Hans' },
+  { id: 'web', short: 'WEB', name: 'World English Bible', year: 2000, lang: 'en', credit: 'World English Bible (public domain)' },
+  { id: 'BSB', short: 'BSB', name: 'Berean Standard Bible', year: 2016, lang: 'en' },
+  { id: 'eng_kjv', short: 'KJV', name: 'King James Version', year: 1611, lang: 'en' },
+  { id: 'eng_net', short: 'NET', name: 'NET Bible', year: 2005, lang: 'en' },
+  { id: 'eng_asv', short: 'ASV', name: 'American Standard Version', year: 1901, lang: 'en' },
+  { id: 'cmn_cu1', short: '和合本', name: '新标点和合本（简体）', year: 1988, lang: 'zh-Hans' },
+  { id: 'cmn_cuv', short: '和合本(繁)', name: '新標點和合本（繁體）', year: 1988, lang: 'zh-Hant' },
+  { id: 'cmn_cbs', short: '当代译本', name: '圣经当代译本（简体）', year: 2011, lang: 'zh-Hans' },
 ];
 
 export const isChineseLang = (lang?: string) => /^zh/.test(lang || '');
@@ -83,6 +83,15 @@ export const HIGHLIGHT: Record<'light' | 'dark', Record<Color, string>> = {
   dark: { yellow: '#857027', green: '#2f6b45', blue: '#33547d', pink: '#6e3150', purple: '#5a4287' },
 };
 
+// Friends' notes: an underline in their colour, and a round badge with the friend's initial (styles.css .w[data-f], .mark.f-*).
+export const UNDERLINE: Record<Color, string> = { yellow: '#d9b44a', green: '#5fbf80', blue: '#6c9de0', pink: '#e27aa9', purple: '#a78be6' };
+export const BADGE: Record<Color, string> = { yellow: '#a8862a', green: '#37844f', blue: '#3f6aa6', pink: '#a3466f', purple: '#7356b0' };
+
+// When a translation was first published, for the person's own Bibles (by their short name).
+const VERSION_YEARS: Record<string, number> = { ESV: 2001, NIV: 1978, NASB: 1971, NKJV: 1982, CSB: 2017, NLT: 1996, NRSV: 1989, RSV: 1952, KJV: 1611, AMP: 1965, MSG: 2002,
+  和合本: 1919, 新译本: 1992, 当代译本: 1979, 思高本: 1968 };
+export const versionYear = (v?: Version) => v?.year || (v?.mine ? VERSION_YEARS[v.short] : null) || null;
+
 export type Note = {
   id: string;
   book: string;
@@ -96,7 +105,7 @@ export type Note = {
   createdAt?: number;
   updatedAt?: number;
   parts?: { main: [number, string][]; alt?: [number, string][] };
-  alt?: { version: string; quote: string; label?: string };
+  alt?: { version: string; quote: string; label?: string; start?: Place; end?: Place };
   versionLabel?: string;
   author?: { id: number; username: string; displayName: string };
 };

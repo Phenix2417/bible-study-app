@@ -28,6 +28,13 @@ export async function loadLang() {
     /* none saved */
   }
 }
+/** Called on every change of language (returns a function to stop). */
+export function onLangChange(fn: () => void) {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
 /** The current language; the component redraws when it changes. */
 export function useLang(): Lang {
   return useSyncExternalStore(
@@ -555,6 +562,23 @@ const ZH: Record<string, string> = {
   "No translation for this selection.": "这段文字没有翻译结果。",
   "That selection is too long to translate. Try a shorter part.": "选中的文字太长，无法翻译，请选短一些。",
   "Request too large": "请求太大",
+  // (The phone app's own.)
+  "Commentaries aren't in this app yet.": "这个应用里还没有注释。",
+  "Chat isn't in this app yet.": "这个应用里还没有聊天。",
+  "A Bible you add is kept privately in your account; friends can't read it.": "你添加的圣经私密保存在你的账户里，朋友看不到。",
+  "No notes match.": "没有符合的笔记。",
+  "Search notes": "搜索笔记",
+  "Saved.": "已保存。",
+  "Display name": "显示名称",
+  "Save name": "保存名称",
+  "Your settings are kept with your account, on every device you sign in on.": "你的设置随账户保存，在你登录的每台设备上都一样。",
+  "Server": "服务器",
+  "No note is open.": "没有打开的笔记。",
+  "Friends you share with see this note in their reader and Notes list.": "你分享笔记的朋友会在他们的经文和笔记列表里看到这条笔记。",
+  "Bibles you imported from an EPUB on the web app appear under Your Bibles.": "你在网页版从 EPUB 添加的圣经会显示在“我的圣经”下。",
+  "Friend note": "朋友的笔记",
+  "Close": "关闭",
+  "Couldn't reload.": "无法重新载入。",
 };
 const ZH_TEMPLATES: [string, string][] = [
   ['Edited today, {0}', '今天 {0} 编辑'], ['Today, {0}', '今天 {0}'], ['Edited {0}', '{0} 编辑'],
