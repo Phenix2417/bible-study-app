@@ -82,6 +82,14 @@ export default function Versions() {
                         {v.name}
                         {year ? (isChineseLang(v.lang) ? `（${year}）` : ` (${year})`) : ''}
                       </Text>
+                      {/* (Shelf: one of your own Bibles that didn't finish saving — repaired from its EPUB, app/library/add-bible.) */}
+                      {v.mine && (v as Version & { missing?: string[] }).missing?.length ? (
+                        <Text style={{ color: c.danger, fontSize: 13 }}>
+                          {t(`${v.short} is missing ${(v as Version & { missing?: string[] }).missing!.length} of 66 books.`)}{' '}
+                          <Text style={{ color: c.primary, fontWeight: '600' }} accessibilityRole="button"
+                            onPress={() => router.push({ pathname: '/library/add-bible', params: { repair: v.id } })}>{t('Repair')}</Text>
+                        </Text>
+                      ) : null}
                     </View>
                     {v.mine ? <IconButton icon="trash-outline" label={t(`Delete ${v.short}`)} color={c.muted} onPress={() => remove(v)} /> : null}
                     <View style={[styles.pick, { borderColor: n ? c.primary : c.border, backgroundColor: n ? c.primary : 'transparent' }]}>
