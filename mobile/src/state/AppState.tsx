@@ -33,6 +33,8 @@ type AppState = {
   setPrefs: (p: Partial<Prefs>) => void;
 
   versions: Version[];
+  /** Fetch the version list again (after a Bible is added from an ebook on the shelf). */
+  refreshVersions: () => Promise<Version[]>;
   versionInfo: (id: string) => Version;
   isChinese: (versionId: string) => boolean;
   loadChapter: (version: string, book: string, chapter: number) => Promise<Verse[]>;
@@ -145,6 +147,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!user.username) api<{ user: User }>('GET', '/api/me').then((r) => setUser(r.user)).catch(() => {});
   }, [token, user, api, refreshNotes]);
 
+  const refreshVersions = useCallback(async () => {
+    const r = await api<{ versions: Version[] }>('GET', '/api/versions');
+    setVersions(r.versions);
+    return r.versions;
+  }, [api]);
+
   const versionInfo = useCallback(
     (id: string) =>
       versions.find((v) => v.id === id) ||
@@ -199,6 +207,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     prefs: saved.prefs,
     setPrefs: (p) => persist({ ...saved, prefs: { ...saved.prefs, ...p } }),
     versions,
+    refreshVersions,
     versionInfo,
     isChinese,
     loadChapter,

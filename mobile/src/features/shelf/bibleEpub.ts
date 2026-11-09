@@ -1,0 +1,190 @@
+// A Bible ebook the person owns, read into books / chapters / verses — ported from public/epub.js parseBibleEpub (the
+// same verse detection: verse ids, chapter and verse number markers, or paragraphs that start with their reference).
+import { attr, body, findAll, findFirst, parseDoc, textContent, type DElement, type DNode } from './dom';
+import { openEbook, type Ebook } from './epub';
+
+export type BibleVerse = [string, 1?] | [string];
+export type BibleData = Record<string, BibleVerse[][]>;
+export type BibleBook = { id: string; name: string; chapters: number };
+export type ParsedBible = {
+  title: string; lang: string; data: BibleData;
+  report: { verses: number; byIds: number; byMarkers: number; byRefs?: number; books: number };
+  alt?: { lang: string; data: BibleData; report: { verses: number; books: number } } | null;
+};
+
+const OSIS = ['Gen', 'Exod', 'Lev', 'Num', 'Deut', 'Josh', 'Judg', 'Ruth', '1Sam', '2Sam', '1Kgs', '2Kgs', '1Chr', '2Chr', 'Ezra',
+  'Neh', 'Esth', 'Job', 'Ps', 'Prov', 'Eccl', 'Song', 'Isa', 'Jer', 'Lam', 'Ezek', 'Dan', 'Hos', 'Joel', 'Amos', 'Obad', 'Jonah',
+  'Mic', 'Nah', 'Hab', 'Zeph', 'Hag', 'Zech', 'Mal', 'Matt', 'Mark', 'Luke', 'John', 'Acts', 'Rom', '1Cor', '2Cor', 'Gal', 'Eph',
+  'Phil', 'Col', '1Thess', '2Thess', '1Tim', '2Tim', 'Titus', 'Phlm', 'Heb', 'Jas', '1Pet', '2Pet', '1John', '2John', '3John', 'Jude', 'Rev'];
+function bookKey(name: string) {
+  return String(name).toLowerCase()
+    .replace(/\bfirst\b|\bi\b(?=\s)/g, '1').replace(/\bsecond\b|\bii\b(?=\s)/g, '2').replace(/\bthird\b|\biii\b(?=\s)/g, '3')
+    .replace(/\b(the|book|of|gospel|according|to|letter|letters|epistle|general|paul|apostle|st|saint|prophet|prophecy)\b/g, ' ')
+    .replace(/\bpsalm\b/g, 'psalms').replace(/\bsong\s+songs\b|\bcanticles?\b|\bsong\s+solomon\b/g, 'songofsolomon')
+    .replace(/\bqoheleth\b/g, 'ecclesiastes').replace(/\bapocalypse\b|\brevelations\b/g, 'revelation')
+    .replace(/[^a-z0-9]/g, '');
+}
+const BLOCK = /^(p|div|li|blockquote|section|article|table|tr|td|dd|dt|ul|ol|pre|figure|h[1-6])$/;
+const SKIP_CLASS = /foot|note|xref|cross|crossref|ref-?list|annotation|chapter-?title|psalm-?title|superscription|subtitle|heading|^title|\btitle\b|toc|copyright/i;
+// (A page: as XHTML, or for a Kindle book's pages, as HTML.)
+const pageDoc = (ep: Ebook, href: string, text: string) => parseDoc(text, { xml: ep.kind !== 'mobi' });
+const isFootnoteLink = (el: DElement) => {
+  if (el.local !== 'a') return false;
+  const id = el.attrs.id || '', href = el.attrs.href || '';
+  return (id.startsWith('f') && href.includes('#')) || id.startsWith('fn') || (href.includes('#b') && !!el.attrs.id);
+};
+
+export async function parseBibleEpub(u8: Uint8Array, books: BibleBook[]): Promise<ParsedBible> {
+  const ep = await openEbook(u8);
+  const byKey = new Map(books.map((b) => [bookKey(b.name), b]));
+  byKey.set('psalms', books.find((b) => b.id === 'psalms')!); byKey.set('songofsolomon', books.find((b) => b.id === 'songofsolomon')!);
+  const findBook = (text: string) => {
+    const k = bookKey(text);
+    if (!k || k.length > 24) return null;
+    return byKey.get(k) || books.find((b) => bookKey(b.name) === k.replace(/s$/, '')) || null;
+  };
+  const osis = new Map(OSIS.map((c, i) => [c.toLowerCase(), books[i]]));
+  const refParas = await countRefParagraphs(ep);
+  if (refParas >= 50) return parseRefParagraphs(ep, books, findBook);
+
+  const tocBook = new Map<string, BibleBook>();
+  for (const t of ep.toc) { const b = findBook(t.label); const href = ep.chapters[t.chapter]?.href; if (b && t.anchor === '' && href && !tocBook.has(href)) tocBook.set(href, b); }
+
+  const data: BibleData = {};
+  let book: BibleBook | null = null, ch = 0, v = 0, blockStart = true, byIds = 0, byMarkers = 0;
+  const setVerse = (b: BibleBook, c: number, n: number) => {
+    book = b; ch = c; v = n;
+    const chapters = (data[b.id] ||= []);
+    const verses = (chapters[ch - 1] ||= []);
+    if (!verses[v - 1]) verses[v - 1] = blockStart || v === 1 ? ['', 1] : [''];
+    blockStart = false;
+  };
+  const append = (t: string) => { if (book && ch && v) data[book.id][ch - 1][v - 1][0] += t; };
+  // (a number: an element with at most a few characters of text)
+  const num = (el: DElement) => { const t = el.children.length <= 3 ? textContent(el) : ''; const m = t.length <= 8 ? /^\s*(\d{1,3})\s*$/.exec(t) : null; return m ? +m[1] : 0; };
+  const cls = (el: DElement) => `${el.attrs.class || ''} ${attr(el, 'type') || ''}`;
+
+  const walk = (node: DNode) => {
+    if (node.type === 'text') { append(node.value); return; }
+    const tag = node.local, c = cls(node), id = node.attrs.id || '';
+    if (/^(script|style|head|nav|aside|title|meta|link)$/.test(tag)) return;
+    let m = /^v?(\d{1,2})(\d{3})(\d{3})$/.exec(id), idVerse = false;
+    if (m && +m[1] >= 1 && +m[1] <= 66 && +m[2] >= 1 && +m[3] >= 1) { setVerse(books[+m[1] - 1], +m[2], +m[3]); byIds++; idVerse = true; }
+    else if ((m = /^(?:v-?)?([1-3]?[A-Za-z]{2,6})[._](\d{1,3})[._](\d{1,3})$/.exec(id)) && osis.has(m[1].toLowerCase())) { setVerse(osis.get(m[1].toLowerCase())!, +m[2], +m[3]); byIds++; idVerse = true; }
+    let txt: string | null = null;
+    const text = () => (txt ??= textContent(node));
+    if (idVerse && /^\s*\d{1,3}(\s*:\s*\d{1,3})?\s*$/.test(text())) return;
+    if (tag === 'a' && /#/.test(node.attrs.href || '') && /^\s*(\[\w{1,5}\]|[a-z]{1,2}|\*|†|‡)\s*$/.test(text())) return;
+    if (tag === 'a' && /^#/.test(node.attrs.href || '') && !/^\s*\d{1,3}\s*$/.test(text())) return;
+    if (BLOCK.test(tag) && findFirst(node, isFootnoteLink)) return;
+    if (SKIP_CLASS.test(c) && !/verse|chapter/i.test(c)) return;
+    if (/^h[1-6]$/.test(tag)) {
+      const t = text().replace(/\s+/g, ' ').trim();
+      const b = findBook(t);
+      if (b) { book = b; ch = 0; v = 0; return; }
+      const cm = /^(?:chapter|psalm)\s+(\d{1,3})$/i.exec(t) || /^(\d{1,3})$/.exec(t);
+      if (cm && book && !byIds) { setVerse(book, +cm[1], 1); byMarkers++; }
+      blockStart = true;
+      return;
+    }
+    const n = num(node);
+    if (n && book && /chapter|chap-?num|chapnum|drop-?cap|\bc-?num/i.test(c)) { if (n !== ch) setVerse(book, n, 1); byMarkers++; return; }
+    if (n && book && ch && (/verse|vnum|v-?num|versenum|\bv\b/i.test(c) || (tag === 'sup' && !findFirst(node, (e) => e.local === 'a')))) {
+      if (n === 1 && v > 1) setVerse(book, ch + 1, 1);
+      else if (n > v) setVerse(book, ch, n);
+      byMarkers++;
+      return;
+    }
+    if (n && byIds && (n === v || n === ch)) return;
+    if (BLOCK.test(tag)) { blockStart = true; if (book && v) append(' '); }
+    for (const k of node.children) walk(k);
+    if (BLOCK.test(tag)) { blockStart = true; if (book && v) append(' '); }
+  };
+
+  for (const { href } of ep.chapters) {
+    const text = await ep.zip!.text(href);
+    if (!text) continue;
+    const doc = pageDoc(ep, href, text);
+    if (tocBook.has(href) && !byIds) { book = tocBook.get(href)!; ch = 0; }
+    v = 0;
+    blockStart = true;
+    walk(body(doc));
+  }
+
+  let verses = 0, cjk = 0, letters = 0;
+  for (const chapters of Object.values(data)) {
+    for (let c = 0; c < chapters.length; c++) {
+      const vs = (chapters[c] ||= []);
+      for (let i = 0; i < vs.length; i++) {
+        vs[i] ||= [''];
+        vs[i][0] = vs[i][0].replace(/\s+/g, ' ').replace(/ ([,.;:!?’”)\]，。；：！？、」』）])/g, '$1').replace(/([(\[“‘「『（]) /g, '$1').trim();
+        if (vs[i][0]) verses++;
+        for (const x of vs[i][0].slice(0, 40)) { if (/[㐀-鿿]/.test(x)) cjk++; else if (/[a-z]/i.test(x)) letters++; }
+      }
+    }
+  }
+  const lang = cjk > letters ? (/[們這說來為與們對]/.test(JSON.stringify(data).slice(0, 20000)) ? 'zh-Hant' : 'zh-Hans') : 'en';
+  return { title: ep.title, lang, data, report: { verses, byIds, byMarkers, books: Object.keys(data).length } };
+}
+
+const REF_PARA = /^\s*([1-3]?\s?[A-Za-z]{2,12})\.?\s+(\d{1,3})\s*:\s*(\d{1,3})\s+([\s\S]*)$/;
+const CJK_RE = /[㐀-鿿]/;
+const paragraphs = (doc: DElement) => findAll(doc, (el) => (el.local === 'p' || el.local === 'div') && !findFirst(el, (e) => e.local === 'p' || e.local === 'div'));
+async function countRefParagraphs(ep: Ebook) {
+  let n = 0;
+  for (const { href } of ep.chapters.slice(0, 80)) {
+    const text = await ep.zip!.text(href);
+    if (text) for (const p of paragraphs(pageDoc(ep, href, text))) if (REF_PARA.test(textContent(p))) n++;
+    if (n >= 50) break;
+  }
+  return n;
+}
+async function parseRefParagraphs(ep: Ebook, books: BibleBook[], findBook: (t: string) => BibleBook | null): Promise<ParsedBible> {
+  const data: BibleData = {}, alt: BibleData = {};
+  const byAbbr = new Map<string, BibleBook>();
+  const fromAbbr = (abbr: string, fileBook: BibleBook | null) => {
+    const key = abbr.toLowerCase().replace(/\s+/g, '');
+    if (byAbbr.has(key)) return byAbbr.get(key)!;
+    const n = /^[1-3]/.test(key) ? key[0] : '';
+    const letters = key.replace(/^[1-3]/, '');
+    const cands = books.filter((b) => { const nm = b.name.toLowerCase(); const bn = /^[1-3] /.test(nm) ? nm[0] : ''; return bn === n && nm.replace(/^[1-3] /, '').replace(/[^a-z]/g, '').startsWith(letters); });
+    const b = (fileBook && cands.includes(fileBook) ? fileBook : null) || (cands.length === 1 ? cands[0] : null)
+      || (fileBook && !cands.length ? fileBook : null) || cands[0] || null;
+    if (b) byAbbr.set(key, b);
+    return b;
+  };
+  const put = (set: BibleData, b: BibleBook, c: number, v: number, t: string) => {
+    const vs = ((set[b.id] ||= [])[c - 1] ||= []);
+    if (vs[v - 1]) vs[v - 1][0] += ` ${t}`;
+    else vs[v - 1] = v === 1 ? [t, 1] : [t];
+  };
+  let verses = 0;
+  for (const { href } of ep.chapters) {
+    const text = await ep.zip!.text(href);
+    if (!text) continue;
+    let fileBook: BibleBook | null = null, cur: { b: BibleBook; c: number; v: number } | null = null;
+    for (const p of paragraphs(pageDoc(ep, href, text))) {
+      const t = textContent(p).replace(/\s+/g, ' ').trim();
+      if (!t) continue;
+      const m = REF_PARA.exec(t);
+      if (m) {
+        const b = fromAbbr(m[1], fileBook);
+        if (!b) { cur = null; continue; }
+        cur = { b, c: +m[2], v: +m[3] };
+        put(data, b, cur.c, cur.v, m[4].trim());
+        verses++;
+        continue;
+      }
+      const named = /\(([A-Za-z0-9 ]{3,30})\)\s*$/.exec(t);
+      if (named && !cur) { fileBook = findBook(named[1]) || fileBook; continue; }
+      if (cur && CJK_RE.test(t) && !findFirst(p, (e) => e.local === 'a')) put(alt, cur.b, cur.c, cur.v, t);
+    }
+  }
+  const tidy = (set: BibleData) => { for (const chs of Object.values(set)) for (let c = 0; c < chs.length; c++) { chs[c] ||= []; for (let i = 0; i < chs[c].length; i++) chs[c][i] ||= ['']; } };
+  tidy(data); tidy(alt);
+  const altVerses = Object.values(alt).reduce((n, chs) => n + chs.reduce((m, vs) => m + vs.filter((x) => x[0]).length, 0), 0);
+  const sampleZh = JSON.stringify(alt).slice(0, 30000);
+  const zhLang = /[們這說來為與對個裡麼]/.test(sampleZh) && !/[们这说来为与对个里么]/.test(sampleZh) ? 'zh-Hant' : 'zh-Hans';
+  return { title: ep.title, lang: 'en', data, report: { verses, byIds: 0, byMarkers: 0, byRefs: verses, books: Object.keys(data).length },
+    alt: altVerses ? { lang: zhLang, data: alt, report: { verses: altVerses, books: Object.keys(alt).length } } : null };
+}
