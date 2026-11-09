@@ -26,7 +26,9 @@ export default function TabsLayout() {
       }}>
       <Tabs.Screen name="index" options={{ title: t('Read'), headerShown: false, tabBarIcon: icon('book-outline') }} />
       <Tabs.Screen name="notes" options={{ title: t('Notes'), tabBarIcon: icon('create-outline') }} />
-      <Tabs.Screen name="friends" options={{ title: t('Friends'), tabBarIcon: icon('people-outline') }} />
+      <Tabs.Screen name="shelf" options={{ title: t('Shelf'), tabBarIcon: icon('library-outline') }} />
+      <Tabs.Screen name="chat" options={{ title: t('Chat'), tabBarIcon: icon('chatbubbles-outline') }} />
+      <Tabs.Screen name="friends" options={{ href: null, title: t('Friends') }} />
       <Tabs.Screen name="account" options={{ title: t('Account'), tabBarIcon: icon('person-circle-outline') }} />
     </Tabs>
   );
