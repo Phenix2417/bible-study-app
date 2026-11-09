@@ -184,6 +184,7 @@ export function EditList({
                 style={[
                   styles.row,
                   { borderColor: c.border, backgroundColor: c.card, transform: [{ translateY: dragging ? drag!.dy : shift }] },
+                  Platform.OS === 'web' ? ({ userSelect: 'none', cursor: 'grab' } as object) : null,
                   dragging && { zIndex: 2, elevation: 4, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, borderColor: c.primary },
                 ]}>
                 <Text style={[styles.grip, { color: c.muted }]}>≡</Text>

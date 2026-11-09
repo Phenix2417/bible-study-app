@@ -12,6 +12,12 @@ same server as the web app (`server/`), so accounts, notes, highlights and frien
   the whole verse. Long-press also starts a selection. Pick a colour to highlight, tap **Note** to write a note, or tap
   **Copy**. Tap a highlighted word to read, edit or remove its notes.
 - **Friends' notes** are underlined in their colour. Tap one to read it.
+- **Commentary**: select verses and tap **Commentary** to read Matthew Henry, JFB, Adam Clarke, John Gill, Calvin,
+  Keil & Delitzsch, Tyndale Open Study Notes, 信望愛站註釋 (简/繁) or 串珠 cross references at those verses. Each comment
+  shows the verses it explains (tap the label to read them); references in the text are links; swipe sideways for the
+  next commentary. Select words in a comment to highlight the Bible text or write a note with the quote, which links
+  back to it. **Edit list** adds and removes commentaries; press and hold one to drag it into a new place. The list is
+  saved to your account, shared with the web app.
 - **Notes**: your notes and the ones friends share with you, newest first, with search. Tap one to open it in the
   reader.
 - **Friends**: add by username, accept or decline requests, and turn sharing your notes on or off for each friend.
@@ -20,7 +26,7 @@ same server as the web app (`server/`), so accounts, notes, highlights and frien
 Notes are stored exactly as the web app stores them (verse + word positions, counted the same way), so a highlight made
 on the phone shows in the same place on the web, and the other way round.
 
-Not in the app yet (still in the web app): chat, the dictionary and pronunciation, commentaries, the book shelf
+Not in the app yet (still in the web app): chat, the dictionary and pronunciation, commentaries read from your own books, the book shelf
 (EPUB/MOBI/PDF), importing Bibles, side-by-side versions and bookmarks.
 
 ## Run it

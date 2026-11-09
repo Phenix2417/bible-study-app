@@ -648,6 +648,7 @@ const SectionView = memo(function SectionView({
   onSectionLayout: (v: number, y: number) => void;
   onParaLayout: (v: number, k: number, y: number) => void;
 }) {
+  const [open, setOpen] = useState(false);
   const selBg = c.scheme === 'dark' ? 'rgba(143,220,196,0.35)' : 'rgba(0,107,88,0.22)';
   const flashBg = c.highlight.yellow;
   const on = (w: number, a: number, b: number) => a >= 0 && w >= a && w <= b;
@@ -677,7 +678,15 @@ const SectionView = memo(function SectionView({
       ) : (
         <Text style={[styles.label, { color: c.primary }]}>{s.label}</Text>
       )}
-      {s.verseText ? <Text style={[styles.verses, { color: c.muted, borderLeftColor: c.border }]}>{s.verseText}</Text> : null}
+      {s.verseText ? (
+        // (A long passage — a comment on a whole chapter — shows its first lines; More shows the rest.)
+        <Pressable disabled={s.to - s.from < 4} onPress={() => setOpen((o) => !o)} accessibilityRole={s.to - s.from < 4 ? undefined : 'button'}>
+          <Text numberOfLines={open || s.to - s.from < 4 ? undefined : 5} style={[styles.verses, { color: c.muted, borderLeftColor: c.border }]}>
+            {s.verseText}
+          </Text>
+          {s.to - s.from < 4 ? null : <Text style={[styles.more, { color: c.primary }]}>{open ? t('Less') : t('More')}</Text>}
+        </Pressable>
+      ) : null}
       <View>
         {s.wrapped.paras.map((para: Para, k: number) => (
           <Text
@@ -715,6 +724,7 @@ const styles = StyleSheet.create({
   entry: { borderRadius: 18, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 16 },
   label: { fontSize: 14, fontWeight: '600', marginBottom: 8 },
   verses: { fontSize: 14, lineHeight: 20, borderLeftWidth: 3, paddingLeft: 10, marginBottom: 10 },
+  more: { fontSize: 13, fontWeight: '600', marginTop: -6, marginBottom: 10, paddingLeft: 13 },
   footerNav: { flexDirection: 'row', gap: 12, marginTop: 8 },
   actions: { borderTopWidth: StyleSheet.hairlineWidth, padding: 12, gap: 10 },
   swatches: { flexDirection: 'row', justifyContent: 'space-around' },
