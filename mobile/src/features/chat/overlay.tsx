@@ -1,14 +1,15 @@
-// Sheets (bottom panels), confirmations and short notices for Chat, opened from anywhere as the web app's openSheet():
+// Sheets (bottom panels) and confirmations for Chat, opened from anywhere as the web app's openSheet():
 // openSheet((close) => <…/>). <ChatOverlay/> (in the root layout) draws them. (React Native's Alert has no buttons on
-// the web, so confirmations are sheets too.)
+// the web, so confirmations are sheets too.) Short notices are the app's own (components/overlay's toast): an open
+// sheet shows them over itself (<NoticesHere/>), so they aren't hidden under it on phones.
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { NoticesHere } from '../../components/overlay';
 import { Button } from '../../components/ui';
 import { t, useLang } from '../../lib/i18n';
 import { useColors } from '../../theme';
-import { useChatStore } from './store';
 
 type Sheet = { id: number; render: (close: () => void) => ReactNode; onClose?: () => void; scroll: boolean };
 let sheets: Sheet[] = [];
@@ -90,32 +91,23 @@ function SheetView({ sheet }: { sheet: Sheet }) {
           </Pressable>
         </Pressable>
       </KeyboardAvoidingView>
+      <NoticesHere />
     </Modal>
   );
 }
 
 export function ChatOverlay() {
   useLang();
-  const c = useColors();
-  const insets = useSafeAreaInsets();
   const list = useSyncExternalStore(
     (f) => (listeners.add(f), () => listeners.delete(f)),
     () => sheets,
     () => sheets,
   );
-  const { toast } = useChatStore();
   return (
     <>
       {list.map((s) => (
         <SheetView key={s.id} sheet={s} />
       ))}
-      {toast ? (
-        <View pointerEvents="none" style={[styles.toastWrap, { bottom: 90 + insets.bottom }]}>
-          <View style={[styles.toast, { backgroundColor: c.text }]}>
-            <Text style={{ color: c.background, fontSize: 14 }}>{t(toast.text)}</Text>
-          </View>
-        </View>
-      ) : null}
     </>
   );
 }
@@ -124,6 +116,4 @@ const styles = StyleSheet.create({
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: { maxHeight: '85%', padding: 18, borderTopLeftRadius: 20, borderTopRightRadius: 20, width: '100%', maxWidth: 640, alignSelf: 'center' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  toastWrap: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },
-  toast: { borderRadius: 12, paddingHorizontal: 16, paddingVertical: 10, maxWidth: 520 },
 });

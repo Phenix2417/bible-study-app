@@ -225,7 +225,7 @@ export async function uploadToChat(server: string, api: Api, chat: ChatTarget, p
       if (!isOpen(chat)) toast(`${picked.name} · ${t(`Sent to ${chat.name}`)}`);
     }
   } catch (e: any) {
-    if (!e?.cancelled && !stopped) toast(`${picked.name}: ${e?.message || 'Upload failed'}`);
+    if (!e?.cancelled && !stopped) toast(`${picked.name}: ${t(e?.message || 'Upload failed')}`);
   } finally {
     done();
     remove();

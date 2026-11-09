@@ -85,7 +85,7 @@ function VoiceRecorder({ onSend, close }: { onSend: (f: PickedFile) => void; clo
 
   const recording = rec.recording;
   const hint = allowed === false
-    ? 'Allow the microphone for this site to record.'
+    ? Platform.OS === 'web' ? 'Allow the microphone for this site to record.' : 'Allow the microphone for this app to record.'
     : recording ? 'Recording… tap again to stop.'
       : take ? 'Play it back, then send it or record again.'
         : 'Tap the red button to record a voice message (up to 1 minute).';
@@ -129,7 +129,7 @@ export async function recordVideo(onSend: (f: PickedFile) => void) {
   try {
     if (Platform.OS !== 'web') {
       const cam = await ImagePicker.requestCameraPermissionsAsync();
-      if (!cam.granted) return toast('Allow the camera and microphone for this site to record.');
+      if (!cam.granted) return toast('Allow the camera and microphone for this app to record.');
     }
     const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['videos'], videoMaxDuration: LIMIT, quality: 1 });
     if (r.canceled) return;

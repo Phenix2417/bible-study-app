@@ -112,7 +112,7 @@ function GroupMembers({ api, friends, group, onDone, onCancel }: { api: Api; fri
   return (
     <>
       <SheetTitle>{t(group ? 'Add members' : 'New group chat')}</SheetTitle>
-      {group ? null : <Field label={t('Group name')} value={name} onChangeText={setName} maxLength={40} placeholder="e.g. 周三查经小组" autoCapitalize="sentences" />}
+      {group ? null : <Field label={t('Group name')} value={name} onChangeText={setName} maxLength={40} placeholder={t('e.g. 周三查经小组')} autoCapitalize="sentences" />}
       <Text style={[styles.section, { color: c.muted }]}>{t('Friends')}</Text>
       {list.length ? (
         list.map((u) => {

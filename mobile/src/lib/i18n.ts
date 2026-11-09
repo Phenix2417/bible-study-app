@@ -579,6 +579,15 @@ const ZH: Record<string, string> = {
   "Friend note": "朋友的笔记",
   "Close": "关闭",
   "Couldn't reload.": "无法重新载入。",
+  // (Chat in the phone app: strings the web app's table doesn't have, or has under other words.)
+  "Couldn't save the file.": "无法保存文件。",
+  "Allow the camera and microphone for this site to record.": "请允许这个网站使用摄像头和麦克风来录制。",
+  "Allow the microphone for this site to record.": "请允许这个网站使用麦克风来录制。",
+  "Allow the camera and microphone for this app to record.": "请允许这个应用使用摄像头和麦克风来录制。",
+  "Allow the microphone for this app to record.": "请允许这个应用使用麦克风来录制。",
+  "e.g. 周三查经小组": "例如：周三查经小组",
+  "Something went wrong.": "出了点问题。",
+  "Upload failed": "上传失败",
 };
 const ZH_TEMPLATES: [string, string][] = [
   ['Edited today, {0}', '今天 {0} 编辑'], ['Today, {0}', '今天 {0}'], ['Edited {0}', '{0} 编辑'],
@@ -614,6 +623,8 @@ const ZH_TEMPLATES: [string, string][] = [
   ['This book couldn\'t be opened ({0}).', '这本书无法打开（{0}）。'], ['Chapter {0} of {1}', '第 {0} 章，共 {1} 章'], ['Chapter {0}', '第 {0} 章'],
   ['Section {0}', '第 {0} 部分'], ["Couldn't save the note: {0}", '无法保存笔记：{0}'],
   ['Display name can be at most {0} characters', '显示名称最多 {0} 个字符'], ['{0} · {1} MB', '{0} · {1} MB'],
+  // (Chat in the phone app.)
+  ['Upload failed ({0})', '上传失败（{0}）'],
 ];
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const compiled = ZH_TEMPLATES.map(([en, zh]) => {

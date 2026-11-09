@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { NoticesHere } from '../../components/overlay';
 import type { Api } from '../../lib/api';
 import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
@@ -14,6 +15,7 @@ import { useColors } from '../../theme';
 import { clock, fileExpiry, fileSize, interleave, isBookFile, isEpubFile, verseRef } from './format';
 import { menuSheet, type MenuItem } from './components';
 import { goToReader } from './nav';
+import { fitOf } from './embedSize';
 import { Frame } from './platform/Frame';
 import { saveFile } from './platform/save';
 import { ChatVideo } from './platform/Video';
@@ -64,8 +66,17 @@ function BibleCard({ v }: { v: BibleRef }) {
   const names = [name(v), v.alt ? name(v.alt) : ''].filter(Boolean).join(' + ');
   const verseText = { color: c.text, fontSize: 16, lineHeight: 26, fontFamily: Platform.select({ ios: 'Georgia', default: 'serif' }) } as const;
   const open = () => {
-    // "Open in Bible": the reader at the verse, in the version it was sent in when this person has it.
-    app.setPosition({ book: v.book, chapter: v.chapter, verse: v.start, ...(known ? { version: v.version } : {}) });
+    // "Open in Bible": the reader at the verses (lit up for a moment), in the version they were sent in when this person
+    // has it — and both versions side by side when they have the second one too.
+    const altKnown = known && !!v.alt && v.alt.version !== v.version && app.versions.some((x) => x.id === v.alt!.version);
+    app.goTo({
+      book: v.book,
+      chapter: v.chapter,
+      verse: v.start,
+      ...(v.end > v.start ? { until: v.end } : {}),
+      ...(known ? { version: v.version } : {}),
+      ...(altKnown ? { parallel: v.alt!.version } : {}),
+    });
     goToReader();
   };
   return (
@@ -183,7 +194,7 @@ function Embed({ v, link }: { v: any; link: string }) {
   const src = embedUrl(r);
   if (!src) return null;
   const s = shapeOf(r, at, max);
-  return <Frame src={src} style={{ width: s.width, height: s.height ?? s.width / (s.ratio || 16 / 9) }} />;
+  return <Frame src={src} fit={fitOf(r.kind)} style={{ width: s.width, height: s.height ?? s.width / (s.ratio || 16 / 9) }} />;
 }
 
 function CardShell({ href, max, children }: { href: string; max: number; children: React.ReactNode }) {
@@ -401,6 +412,7 @@ function ImagePreview({ url, f, onClose }: { url: string; f: ChatFile; onClose: 
           </View>
         ) : null}
       </View>
+      <NoticesHere />
     </Modal>
   );
 }
