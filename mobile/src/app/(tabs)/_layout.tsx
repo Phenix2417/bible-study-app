@@ -1,0 +1,31 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import Tabs from 'expo-router/js-tabs';
+import type { ComponentProps } from 'react';
+import type { ColorValue } from 'react-native';
+
+import { useColors } from '../../theme';
+
+type IconName = ComponentProps<typeof Ionicons>['name'];
+const icon = (name: IconName) =>
+  function TabIcon({ color, size }: { color: ColorValue; size: number }) {
+    return <Ionicons name={name} color={typeof color === 'string' ? color : undefined} size={size} />;
+  };
+
+export default function TabsLayout() {
+  const c = useColors();
+  return (
+    <Tabs
+      screenOptions={{
+        tabBarActiveTintColor: c.primary,
+        tabBarInactiveTintColor: c.muted,
+        tabBarStyle: { backgroundColor: c.background, borderTopColor: c.border },
+        headerStyle: { backgroundColor: c.background },
+        headerTintColor: c.text,
+      }}>
+      <Tabs.Screen name="index" options={{ title: 'Read', headerShown: false, tabBarIcon: icon('book-outline') }} />
+      <Tabs.Screen name="notes" options={{ title: 'Notes', tabBarIcon: icon('create-outline') }} />
+      <Tabs.Screen name="friends" options={{ title: 'Friends', tabBarIcon: icon('people-outline') }} />
+      <Tabs.Screen name="account" options={{ title: 'Me', tabBarIcon: icon('person-circle-outline') }} />
+    </Tabs>
+  );
+}

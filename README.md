@@ -133,6 +133,7 @@ before real use, and change the passwords.
 
 - `server/` — HTTP API + static files (`app.js`), database schema (`db.js`), book list.
 - `public/` — the app (plain HTML/CSS/JS, no build step) and `bible/*.json` scripture text.
+- `mobile/` — the native phone app (Expo / React Native), using the same server API. See `mobile/README.md`.
 - `scripts/build-bible.mjs` — regenerates `public/bible` from the `world-english-bible` npm package.
 - `test/` — API tests, including the sharing/privacy rules.
 
