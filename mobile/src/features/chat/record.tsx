@@ -1,9 +1,10 @@
 // Recording to send in chat (public/app.js recordSheet): a voice message of up to a minute, played back before it's
-// sent or recorded again. A video is recorded with the phone's camera (expo-image-picker), up to a minute too.
+// sent or recorded again. A video, up to a minute too: with the phone's camera (expo-image-picker), or in a browser
+// with the page's own recorder.
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
-import { useEffect, useRef, useState } from 'react';
+import { createElement, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '../../components/ui';
@@ -85,7 +86,7 @@ function VoiceRecorder({ onSend, close }: { onSend: (f: PickedFile) => void; clo
 
   const recording = rec.recording;
   const hint = allowed === false
-    ? 'Allow the microphone for this site to record.'
+    ? Platform.OS === 'web' ? 'Allow the microphone for this site to record.' : 'Allow the microphone for this app to record.'
     : recording ? 'Recording… tap again to stop.'
       : take ? 'Play it back, then send it or record again.'
         : 'Tap the red button to record a voice message (up to 1 minute).';
@@ -124,19 +125,169 @@ function VoiceRecorder({ onSend, close }: { onSend: (f: PickedFile) => void; clo
   );
 }
 
-/** Record a video with the camera (up to a minute), then send it. */
+/**
+ * Record a video with the camera (up to a minute), then send it: on phones the system camera; in a browser, the
+ * page's own recorder (as public/app.js recordSheet: the camera live, front or back, played back before it's sent).
+ */
 export async function recordVideo(onSend: (f: PickedFile) => void) {
+  if (Platform.OS === 'web') {
+    if (!(globalThis as any).navigator?.mediaDevices?.getUserMedia || typeof (globalThis as any).MediaRecorder === 'undefined') return toast("This browser can't record here.");
+    openSheet((close) => <WebVideoRecorder close={close} onSend={(f) => { close(); onSend(f); }} />, { scroll: false });
+    return;
+  }
   try {
-    if (Platform.OS !== 'web') {
-      const cam = await ImagePicker.requestCameraPermissionsAsync();
-      if (!cam.granted) return toast('Allow the camera and microphone for this site to record.');
-    }
+    const cam = await ImagePicker.requestCameraPermissionsAsync();
+    if (!cam.granted) return toast('Allow the camera and microphone for this app to record.');
     const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['videos'], videoMaxDuration: LIMIT, quality: 1 });
     if (r.canceled) return;
     for (const a of r.assets) onSend(pickedFromAsset(a, `video-${stamp()}.mp4`));
   } catch {
     toast("Couldn't start recording on this device.");
   }
+}
+
+// The browser's recorder for a video (with sound): the camera live (mirrored for the front one), a red button to start
+// and stop, up to a minute; then it plays back, to send or record again.
+function WebVideoRecorder({ onSend, close }: { onSend: (f: PickedFile) => void; close: () => void }) {
+  useLang();
+  const c = useColors();
+  const live = useRef<HTMLVideoElement | null>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const rec = useRef<MediaRecorder | null>(null);
+  const chunks = useRef<Blob[]>([]);
+  const started = useRef(0);
+  const ticker = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [facing, setFacing] = useState<'user' | 'environment'>('user');
+  const [phase, setPhase] = useState<'live' | 'recording' | 'review'>('live');
+  const [problem, setProblem] = useState('');
+  const [secs, setSecs] = useState(0);
+  const [take, setTake] = useState<{ blob: Blob; url: string; secs: number } | null>(null);
+  const stopDevice = () => {
+    stream.current?.getTracks().forEach((tr) => tr.stop());
+    stream.current = null;
+  };
+  const openDevice = async (face = facing) => {
+    stopDevice();
+    try {
+      stream.current = await navigator.mediaDevices.getUserMedia({ audio: true, video: { facingMode: face, width: { ideal: 720 }, height: { ideal: 720 } } });
+      setProblem('');
+      if (live.current) {
+        live.current.srcObject = stream.current;
+        live.current.play?.().catch(() => {});
+      }
+    } catch (e: any) {
+      setProblem(e?.name === 'NotAllowedError' ? 'Allow the camera and microphone for this site to record.' : "Couldn't start recording on this device.");
+    }
+  };
+  useEffect(() => {
+    openDevice();
+    return () => {
+      if (ticker.current) clearInterval(ticker.current);
+      if (rec.current && rec.current.state !== 'inactive') {
+        rec.current.onstop = null;
+        rec.current.stop();
+      }
+      stopDevice();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => () => void (take && URL.revokeObjectURL(take.url)), [take]);
+  const stop = () => {
+    if (rec.current && rec.current.state !== 'inactive') rec.current.stop();
+  };
+  const start = () => {
+    if (!stream.current) return;
+    const mime = ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'].find((x) => (MediaRecorder as any).isTypeSupported?.(x)) || '';
+    chunks.current = [];
+    let r: MediaRecorder;
+    try {
+      r = new MediaRecorder(stream.current, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 64000, videoBitsPerSecond: 1200000 });
+    } catch {
+      r = new MediaRecorder(stream.current);
+    }
+    r.ondataavailable = (e) => {
+      if (e.data?.size) chunks.current.push(e.data);
+    };
+    r.onstop = () => {
+      if (ticker.current) clearInterval(ticker.current);
+      const blob = new Blob(chunks.current, { type: (r.mimeType || mime || 'video/webm').split(';')[0] });
+      stopDevice();
+      setTake({ blob, url: URL.createObjectURL(blob), secs: Math.max(1, Math.round(((Date.now() - started.current) / 1000) * 10) / 10) });
+      setPhase('review');
+    };
+    rec.current = r;
+    r.start(1000);
+    started.current = Date.now();
+    setSecs(0);
+    setPhase('recording');
+    ticker.current = setInterval(() => {
+      const s = (Date.now() - started.current) / 1000;
+      setSecs(s);
+      if (s >= LIMIT) stop();
+    }, 200);
+  };
+  const again = async () => {
+    setTake(null);
+    setSecs(0);
+    setPhase('live');
+    await openDevice();
+  };
+  const flip = async () => {
+    const face = facing === 'user' ? 'environment' : 'user';
+    setFacing(face);
+    await openDevice(face);
+  };
+  const send = () => {
+    if (!take) return;
+    const type = take.blob.type;
+    const ext = /mp4/.test(type) ? 'mp4' : /ogg/.test(type) ? 'ogg' : 'webm';
+    const name = `video-${stamp()}.${ext}`;
+    const file = new File([take.blob], name, { type });
+    onSend({ uri: take.url, file, name, type, size: file.size, duration: take.secs });
+  };
+  const hint = problem || (phase === 'recording' ? 'Recording… tap again to stop.' : phase === 'review' ? 'Play it back, then send it or record again.' : 'Tap the red button to record (up to 1 minute).');
+  const videoStyle = { width: '100%', height: '100%', objectFit: 'cover', display: 'block', background: '#000' } as const;
+  return (
+    <View style={{ gap: 14 }}>
+      <SheetTitle>{t('Record video')}</SheetTitle>
+      <View style={[styles.videoStage, { backgroundColor: '#000' }]}>
+        {phase === 'review' && take
+          ? createElement('video', { key: 'review', src: take.url, controls: true, playsInline: true, style: { ...videoStyle, objectFit: 'contain' } })
+          : createElement('video', { key: 'live', ref: live, autoPlay: true, muted: true, playsInline: true, style: { ...videoStyle, transform: facing === 'user' ? 'scaleX(-1)' : undefined } })}
+      </View>
+      <Muted style={{ textAlign: 'center' }}>{t(hint)}</Muted>
+      <View style={styles.recRow}>
+        <View style={styles.recSide}>
+          {phase === 'live' ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={t('Switch camera')} onPress={flip} hitSlop={8}>
+              <Ionicons name="camera-reverse-outline" size={28} color={c.text} />
+            </Pressable>
+          ) : null}
+        </View>
+        <View style={{ alignItems: 'center', gap: 8 }}>
+          <Text style={{ color: c.text, fontVariant: ['tabular-nums'] }}>
+            {clock(phase === 'review' && take ? take.secs : secs)} / {clock(LIMIT)}
+          </Text>
+          {phase !== 'review' ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(phase === 'recording' ? 'Stop' : 'Record')}
+              disabled={!!problem}
+              onPress={phase === 'recording' ? stop : start}
+              style={[styles.recBtn, { borderColor: c.text, opacity: problem ? 0.4 : 1 }]}>
+              <View style={[phase === 'recording' ? styles.recStop : styles.recDot, { backgroundColor: '#e53935' }]} />
+            </Pressable>
+          ) : null}
+        </View>
+        <View style={styles.recSide} />
+      </View>
+      <View style={styles.actions}>
+        {phase === 'review' ? <Button label={t('Record again')} variant="plain" onPress={again} /> : <Button label={t('Cancel')} variant="plain" onPress={close} />}
+        <View style={{ flex: 1 }} />
+        {phase === 'review' ? <Button label={t('Send')} onPress={send} /> : null}
+      </View>
+    </View>
+  );
 }
 
 export function pickedFromAsset(a: ImagePicker.ImagePickerAsset, fallbackName: string): PickedFile {
@@ -156,5 +307,8 @@ const styles = StyleSheet.create({
   recBtn: { width: 68, height: 68, borderRadius: 34, borderWidth: 3, alignItems: 'center', justifyContent: 'center' },
   recDot: { width: 50, height: 50, borderRadius: 25 },
   recStop: { width: 26, height: 26, borderRadius: 5 },
+  videoStage: { height: 300, borderRadius: 16, overflow: 'hidden' },
+  recRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
+  recSide: { width: 60, alignItems: 'center', paddingBottom: 18 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 });

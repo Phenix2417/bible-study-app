@@ -32,9 +32,15 @@ same server as the web app (`server/`), so accounts, notes, highlights and frien
 - **Chat** (as in the web app, where it replaced Friends): private chats with friends and group chats, newest first,
   with search, All / Private / Groups, unread counts, and friend requests on top. **+** adds a friend or starts a group.
   In a conversation: send words, a verse (select it in the reader and tap **Share**), one of your notes, photos and
-  videos, a recorded video or voice message, or any file (up to 100 MB; large files go in pieces and carry on after a
-  dropped connection). Hold a message (right-click on a computer) to copy, quote, forward, edit, save or delete it.
-  YouTube, Vimeo, Bilibili, X, Spotify and other links play in the chat; other links show as cards. A friend's ⋯ turns
+  videos, a recorded video (the phone's camera, or in a browser the page's own recorder) or voice message, or any file
+  (up to 100 MB). On a phone a file is sent as a background upload that carries on while the app is in the background
+  (on iOS even when it's suspended); if that fails it goes in 1 MB pieces that carry on after a dropped connection,
+  as soon as the app is back; the screen stays on while files are being sent. Hold a message (right-click on a
+  computer) to copy, quote, forward, edit, save or delete it. YouTube, Vimeo, Bilibili, X, Spotify and other links
+  play in the chat (X and Instagram posts, and TikTok videos on phones, take their own height); other links show as
+  cards. A video or voice message that's playing keeps going in a small player at the bottom of the chat when it's
+  scrolled out of sight (play/pause, a bar to drag, back to it, ×). A two-version verse card's **Open in Bible**
+  opens both versions side by side when you have both. A friend's ⋯ turns
   "Can see my notes" on or off, or removes them; a group's ⋯ shows members, adds members, renames or leaves it. The
   Chat tab's badge counts friend requests and unread messages.
 - **Me**: display name, text size, sign out.
@@ -152,8 +158,9 @@ npx eas-cli@latest build --profile production --platform ios
 - `src/lib/api.ts` — the server API client.
 - `src/features/chat/` — Chat: the shared chat state and badge (`store.ts`, `badge.ts`), message helpers
   (`format.ts`, `video.ts` — a copy of `public/video.js`), message contents (`content.tsx`), uploads (`upload.ts`),
-  recording (`record.tsx`), sheets and notices (`overlay.tsx`, `components.tsx`), and web/phone versions of players,
-  saving and recording (`platform/`). The list is `src/app/(tabs)/chat.tsx`; a conversation is `src/app/chat/[id].tsx`.
+  recording (`record.tsx`), the mini player (`mini.tsx`), self-sizing posts (`embedSize.ts`), sheets (`overlay.tsx`,
+  `components.tsx`; notices are `components/overlay`'s, shown over an open sheet by `<NoticesHere/>`), and web/phone
+  versions of players, saving, recording and background uploads (`platform/`). The list is `src/app/(tabs)/chat.tsx`; a conversation is `src/app/chat/[id].tsx`.
 - `src/features/shelf/` — the shelf: `store.ts` (books, folders, covers, book notes), `epub.ts` / `mobi.ts` /
   `bibleEpub.ts` (ported from `public/epub.js` and `public/mobi.js`), `BookReader.tsx` and `PageView.tsx` (reading and
   selecting), `PdfView.tsx` / `PdfView.web.tsx`, `addBooks.ts`. Routes under `src/app/library/`. `hooks.ts` is where

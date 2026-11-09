@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { NoticesHere } from '../../components/overlay';
 import type { Api } from '../../lib/api';
 import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
@@ -14,6 +15,8 @@ import { useColors } from '../../theme';
 import { clock, fileExpiry, fileSize, interleave, isBookFile, isEpubFile, verseRef } from './format';
 import { menuSheet, type MenuItem } from './components';
 import { goToReader } from './nav';
+import { fitOf } from './embedSize';
+import { changed, follow, unfollow, type Media } from './mini';
 import { Frame } from './platform/Frame';
 import { saveFile } from './platform/save';
 import { ChatVideo } from './platform/Video';
@@ -64,8 +67,17 @@ function BibleCard({ v }: { v: BibleRef }) {
   const names = [name(v), v.alt ? name(v.alt) : ''].filter(Boolean).join(' + ');
   const verseText = { color: c.text, fontSize: 16, lineHeight: 26, fontFamily: Platform.select({ ios: 'Georgia', default: 'serif' }) } as const;
   const open = () => {
-    // "Open in Bible": the reader at the verse, in the version it was sent in when this person has it.
-    app.setPosition({ book: v.book, chapter: v.chapter, verse: v.start, ...(known ? { version: v.version } : {}) });
+    // "Open in Bible": the reader at the verses (lit up for a moment), in the version they were sent in when this person
+    // has it — and both versions side by side when they have the second one too.
+    const altKnown = known && !!v.alt && v.alt.version !== v.version && app.versions.some((x) => x.id === v.alt!.version);
+    app.goTo({
+      book: v.book,
+      chapter: v.chapter,
+      verse: v.start,
+      ...(v.end > v.start ? { until: v.end } : {}),
+      ...(known ? { version: v.version } : {}),
+      ...(altKnown ? { parallel: v.alt!.version } : {}),
+    });
     goToReader();
   };
   return (
@@ -183,7 +195,7 @@ function Embed({ v, link }: { v: any; link: string }) {
   const src = embedUrl(r);
   if (!src) return null;
   const s = shapeOf(r, at, max);
-  return <Frame src={src} style={{ width: s.width, height: s.height ?? s.width / (s.ratio || 16 / 9) }} />;
+  return <Frame src={src} fit={fitOf(r.kind)} style={{ width: s.width, height: s.height ?? s.width / (s.ratio || 16 / 9) }} />;
 }
 
 function CardShell({ href, max, children }: { href: string; max: number; children: React.ReactNode }) {
@@ -298,7 +310,8 @@ async function addToShelf(api: Api, f: ChatFile) {
 // One voice message plays at a time.
 let playingVoice: { player: AudioPlayer; stop: () => void } | null = null;
 
-export function FileView({ f, mine }: { f: ChatFile; mine: boolean }) {
+/** A file in a message. anchor: the message's id (the mini player follows a video or voice message playing there). */
+export function FileView({ f, mine, anchor }: { f: ChatFile; mine: boolean; anchor?: number }) {
   useLang();
   const c = useColors();
   const { api, server } = useApp();
@@ -323,9 +336,9 @@ export function FileView({ f, mine }: { f: ChatFile; mine: boolean }) {
   if (f.kind === 'image') return <ChatImage url={url} f={f} maxW={Math.min(240, width * 0.6)} />;
   if (f.kind === 'video') {
     const w = Math.min(280, width * 0.66);
-    return <ChatVideo uri={url} style={{ width: w, height: w * 0.75 }} />;
+    return <ChatVideo uri={url} anchor={anchor} style={{ width: w, height: w * 0.75 }} />;
   }
-  if (f.kind === 'audio') return <Voice url={url} f={f} mine={mine} />;
+  if (f.kind === 'audio') return <Voice url={url} f={f} mine={mine} anchor={anchor} />;
   const open = () => menuSheet(f.name, fileActions(api, server, f));
   // A book: its cover, title and author.
   if (isEpubFile(f)) {
@@ -401,20 +414,36 @@ function ImagePreview({ url, f, onClose }: { url: string; f: ChatFile; onClose: 
           </View>
         ) : null}
       </View>
+      <NoticesHere />
     </Modal>
   );
 }
 
-/** A voice message: play / pause, and the time left while it plays. */
-function Voice({ url, f, mine }: { url: string; f: ChatFile; mine: boolean }) {
+/** A voice message (or a sound file): play / pause, and the time left while it plays. A tap plays it from the start. */
+function Voice({ url, f, mine, anchor }: { url: string; f: ChatFile; mine: boolean; anchor?: number }) {
   const c = useColors();
   const player = useRef<AudioPlayer | null>(null);
   const [playing, setPlaying] = useState(false);
   const [left, setLeft] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  // What the mini player sees and does (it plays on from where it is).
+  const media = useRef<Media | null>(null);
+  if (!media.current && anchor != null) {
+    media.current = {
+      anchor,
+      kind: 'audio',
+      play: () => start(false),
+      pause: () => player.current?.pause(),
+      seek: (sec) => void player.current?.seekTo(sec).catch(() => {}),
+      playing: () => !!player.current?.playing,
+      time: () => player.current?.currentTime || 0,
+      duration: () => player.current?.duration || f.duration || 0,
+    };
+  }
   useEffect(
     () => () => {
       if (playingVoice?.player === player.current) playingVoice = null;
+      if (media.current) unfollow(media.current);
       player.current?.remove();
     },
     [],
@@ -424,28 +453,40 @@ function Voice({ url, f, mine }: { url: string; f: ChatFile; mine: boolean }) {
     setPlaying(false);
     setLeft(null);
   };
-  const toggle = () => {
-    if (playing) return stop();
+  function start(fromStart: boolean) {
     if (playingVoice && playingVoice.player !== player.current) playingVoice.stop();
     if (!player.current) {
       const p = createAudioPlayer({ uri: url }, { updateInterval: 250 });
       p.addListener('playbackStatusUpdate', (s) => {
         if (s.isBuffering && !s.playing) setLoading(true);
         else setLoading(false);
-        if (s.duration) setLeft(Math.max(0, s.duration - s.currentTime));
+        setPlaying(s.playing);
+        if (s.duration && (s.playing || s.currentTime > 0)) setLeft(Math.max(0, s.duration - s.currentTime));
+        if (media.current) changed(media.current);
         if (s.didJustFinish) {
           setPlaying(false);
           setLeft(null);
+          p.pause();
           p.seekTo(0).catch(() => {});
+          if (media.current) unfollow(media.current);
         }
       });
       player.current = p;
     }
     const p = player.current;
     playingVoice = { player: p, stop };
-    p.seekTo(0).catch(() => {});
+    if (fromStart) p.seekTo(0).catch(() => {});
     p.play();
     setPlaying(true);
+    if (media.current) follow(media.current);
+  }
+  const toggle = () => {
+    if (playing) return stop();
+    try {
+      start(true);
+    } catch {
+      toast("Couldn't play this voice message.");
+    }
   };
   const width = Math.round(Math.min(110 + (f.duration || 10) * 2.4, 240));
   return (

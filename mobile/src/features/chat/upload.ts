@@ -2,13 +2,17 @@
 // person already sent (or has on their shelf) isn't uploaded again; anything over 2 MB goes in 1 MB pieces that carry
 // on from what the server has after a dropped connection or the app being paused. Uploads are kept here, not on the
 // chat screen, so they carry on (two at a time) when you leave the chat; the open chat shows its own.
-// (The web app's service-worker background upload is web-only and not ported.)
+// On phones a file is first sent whole as a background upload task (platform/bgUpload), which the system keeps sending
+// while the app is in the background; if the connection fails it goes in pieces, which carry on as soon as the app is
+// back. (On the web, sending in the background is the service worker's job.)
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { AppState as RNAppState, Platform } from 'react-native';
 import { useSyncExternalStore } from 'react';
 
 import type { Api } from '../../lib/api';
 import { getLang, t } from '../../lib/i18n';
 import { getToken } from '../../lib/storage';
+import { backgroundUpload, canSendInBackground, sizeOf } from './platform/bgUpload';
 import { announceSent, isOpen, sendToChat, toast } from './store';
 import { chatKeyOf, type ChatFile, type ChatTarget, type Message } from './types';
 
@@ -23,6 +27,26 @@ let jobs: UploadJob[] = [];
 let nextId = 1;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((f) => f());
+// While files are being sent the screen stays on (as the web app: a phone may pause an app, or a page, whose screen has
+// gone off), and on the web leaving the page asks first.
+let awake = false;
+function keepAwakeWhileSending() {
+  if (jobs.length && !awake) {
+    awake = true;
+    activateKeepAwakeAsync('chat-uploads').catch(() => {});
+  } else if (!jobs.length && awake) {
+    awake = false;
+    deactivateKeepAwake('chat-uploads').catch(() => {});
+  }
+}
+if (Platform.OS === 'web' && typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', (e) => {
+    if (!jobs.length) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
+}
+listeners.add(keepAwakeWhileSending);
 const update = (id: number, patch: Partial<UploadJob>) => {
   jobs = jobs.map((j) => (j.id === id ? { ...j, ...patch } : j));
   emit();
@@ -95,7 +119,26 @@ function xhrSend(url: string, body: Blob, token: string | null, { method = 'POST
     x.send(body as any);
     watch();
   });
-  return { promise, abort: () => x.abort() };
+  return {
+    promise,
+    abort: () => x.abort(),
+    /** Give this try up so it's sent again (the app came back from the background with it stuck). */
+    kick: () => {
+      stalled = true;
+      x.abort();
+    },
+  };
+}
+
+// Calls f when the app comes back to the front after being away (phones); returns a function to stop.
+function onBack(f: () => void) {
+  if (Platform.OS === 'web') return () => {};
+  let away = RNAppState.currentState !== 'active';
+  const sub = RNAppState.addEventListener('change', (st) => {
+    if (st === 'active' && away) f();
+    away = st !== 'active';
+  });
+  return () => sub.remove();
 }
 
 // Resolves once the app is in front again (a phone stops uploads while the app is away).
@@ -110,11 +153,11 @@ const inFront = () =>
     });
   });
 
-async function sha256Of(picked: PickedFile, blob: Blob): Promise<string | null> {
+async function sha256Of(picked: PickedFile, blob: Blob | null): Promise<string | null> {
   try {
     if (Platform.OS === 'web') {
       const subtle = (globalThis as any).crypto?.subtle;
-      if (!subtle) return null;
+      if (!subtle || !blob) return null;
       const buf = await blob.arrayBuffer();
       return [...new Uint8Array(await subtle.digest('SHA-256', buf))].map((b) => b.toString(16).padStart(2, '0')).join('');
     }
@@ -130,18 +173,22 @@ async function sha256Of(picked: PickedFile, blob: Blob): Promise<string | null> 
 async function uploadFile(server: string, api: Api, picked: PickedFile, onProgress: (p: number) => void, isStopped: () => boolean, setAbort: (f: () => void) => void) {
   const token = await getToken();
   const q = new URLSearchParams({ name: picked.name || 'file', type: picked.type || '', ...(picked.duration ? { duration: String(picked.duration) } : {}) });
-  const blob: Blob = picked.file || (await (await fetch(picked.uri)).blob());
-  if (blob.size > MAX_CHAT_FILE) throw new Error(t('too large (100 MB at most)'));
-  if (!blob.size) throw new Error(t('empty file'));
+  // (On phones the file is read here only when it goes in pieces: a background upload sends it from where it is.)
+  const background = !picked.file && canSendInBackground(picked.uri);
+  let loaded: Blob | null = picked.file || null;
+  const getBlob = async () => (loaded ??= await (await fetch(picked.uri)).blob());
+  const size = background ? (sizeOf(picked.uri) ?? picked.size) : (await getBlob()).size;
+  if (size > MAX_CHAT_FILE) throw new Error(t('too large (100 MB at most)'));
+  if (!size) throw new Error(t('empty file'));
   const stop = () => {
     if (isStopped()) throw new Cancelled('Cancelled');
   };
-  if (picked.size > 64 * 1024) {
-    const sha = await sha256Of(picked, blob);
+  if (size > 64 * 1024) {
+    const sha = await sha256Of(picked, loaded);
     stop();
     if (sha) {
       try {
-        const r = await api<{ file: ChatFile }>('POST', `/api/chat-files/same?${q}`, { sha256: sha, size: picked.size });
+        const r = await api<{ file: ChatFile }>('POST', `/api/chat-files/same?${q}`, { sha256: sha, size });
         onProgress(1);
         return r;
       } catch (e: any) {
@@ -150,6 +197,20 @@ async function uploadFile(server: string, api: Api, picked: PickedFile, onProgre
     }
   }
   stop();
+  if (background) {
+    const job = backgroundUpload(`${server}/api/chat-files?${q}`, picked.uri, token, onProgress);
+    setAbort(job.abort);
+    try {
+      return (await job.promise) as { file: ChatFile };
+    } catch (e: any) {
+      const err = e as HttpErr;
+      if (isStopped() || err.cancelled) throw new Cancelled('Cancelled');
+      if (err.status) throw err; // the server said no (too large, no room…): sending it again won't help
+      onProgress(0); // the connection failed: in pieces, then, carrying on from what the server has
+    }
+    stop();
+  }
+  const blob = await getBlob();
   if (blob.size <= 2 * 1024 * 1024) {
     const job = xhrSend(`${server}/api/chat-files?${q}`, blob, token, { onProgress });
     setAbort(job.abort);
@@ -157,6 +218,9 @@ async function uploadFile(server: string, api: Api, picked: PickedFile, onProgre
   }
   // In pieces.
   const { id } = await api<{ id: string }>('POST', '/api/uploads', { size: blob.size });
+  // Back from the background with a piece under way: a phone has usually stopped it, so it's sent again at once.
+  let current: ReturnType<typeof xhrSend> | null = null;
+  const stopWatching = onBack(() => current?.kick());
   try {
     let received = 0,
       tries = 0;
@@ -170,6 +234,7 @@ async function uploadFile(server: string, api: Api, picked: PickedFile, onProgre
         onProgress: (p) => onProgress((received + p * piece.size) / blob.size),
       });
       setAbort(job.abort);
+      current = job;
       try {
         ({ received } = await job.promise);
         tries = 0;
@@ -188,6 +253,8 @@ async function uploadFile(server: string, api: Api, picked: PickedFile, onProgre
         } catch (e2: any) {
           if (e2?.status === 404) throw e2;
         }
+      } finally {
+        current = null;
       }
       onProgress(received / blob.size);
     }
@@ -195,6 +262,8 @@ async function uploadFile(server: string, api: Api, picked: PickedFile, onProgre
   } catch (e) {
     if (isStopped()) api('DELETE', `/api/uploads/${id}`).catch(() => {});
     throw e;
+  } finally {
+    stopWatching();
   }
 }
 
@@ -225,7 +294,7 @@ export async function uploadToChat(server: string, api: Api, chat: ChatTarget, p
       if (!isOpen(chat)) toast(`${picked.name} · ${t(`Sent to ${chat.name}`)}`);
     }
   } catch (e: any) {
-    if (!e?.cancelled && !stopped) toast(`${picked.name}: ${e?.message || 'Upload failed'}`);
+    if (!e?.cancelled && !stopped) toast(`${picked.name}: ${t(e?.message || 'Upload failed')}`);
   } finally {
     done();
     remove();

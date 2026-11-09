@@ -1,11 +1,42 @@
-// A video sent in chat, on the web: the browser's own player.
-import { createElement } from 'react';
+// A video sent in chat, on the web: the browser's own player. While it plays, the chat's mini player follows it.
+import { createElement, useEffect, useRef } from 'react';
 import { View, type ViewStyle } from 'react-native';
 
-export function ChatVideo({ uri, style }: { uri: string; style?: ViewStyle }) {
+import { changed, follow, unfollow, type Media } from '../mini';
+
+export function ChatVideo({ uri, style, anchor }: { uri: string; style?: ViewStyle; anchor?: number }) {
+  const ref = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v || anchor == null) return;
+    const media: Media = {
+      anchor,
+      kind: 'video',
+      play: () => void v.play().catch(() => {}),
+      pause: () => v.pause(),
+      seek: (sec) => (v.currentTime = sec),
+      playing: () => !v.paused && !v.ended,
+      time: () => v.currentTime || 0,
+      duration: () => (isFinite(v.duration) ? v.duration : 0),
+    };
+    const onPlay = () => follow(media);
+    const onChange = () => changed(media);
+    const onEnded = () => unfollow(media);
+    const events = ['pause', 'timeupdate', 'durationchange', 'loadedmetadata'];
+    v.addEventListener('play', onPlay);
+    v.addEventListener('ended', onEnded);
+    for (const e of events) v.addEventListener(e, onChange);
+    return () => {
+      v.removeEventListener('play', onPlay);
+      v.removeEventListener('ended', onEnded);
+      for (const e of events) v.removeEventListener(e, onChange);
+      unfollow(media);
+    };
+  }, [anchor]);
   return (
     <View style={[{ overflow: 'hidden', borderRadius: 10, backgroundColor: '#000' }, style]}>
       {createElement('video', {
+        ref,
         src: `${uri}#t=0.1`,
         controls: true,
         playsInline: true,

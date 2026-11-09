@@ -2,6 +2,7 @@
 // list (with friend requests), the friends list, a verse waiting to be sent to a chat, and short notices.
 import { useSyncExternalStore } from 'react';
 
+import { toast as appToast } from '../../components/overlay';
 import type { Api } from '../../lib/api';
 import type { FriendsPayload } from '../../state/AppState';
 import { chatKeyOf, type ChatTarget, type ChatsPayload, type Message, type VerseRef } from './types';
@@ -16,10 +17,9 @@ type State = {
   attach: Record<string, VerseRef>;
   /** A draft to start a chat with (e.g. "Ask a friend about this Bible"), by chat key. */
   prefill: Record<string, string>;
-  toast: { text: string; at: number } | null;
 };
 
-let state: State = { chats: null, chatsError: false, friends: null, shareTarget: null, attach: {}, prefill: {}, toast: null };
+let state: State = { chats: null, chatsError: false, friends: null, shareTarget: null, attach: {}, prefill: {} };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<State>) => {
   state = { ...state, ...patch };
@@ -76,12 +76,8 @@ export const setPrefill = (key: string, text: string | null) => {
   set({ prefill });
 };
 
-let toastTimer: ReturnType<typeof setTimeout> | null = null;
-export function toast(text: string) {
-  set({ toast: { text, at: Date.now() } });
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => set({ toast: null }), 3000);
-}
+/** A short notice: the app's own (components/overlay), which shows over any sheet or full-screen view that's open. */
+export const toast = (text: string) => appToast(text);
 
 /** Send a message to a chat. Resolves to the message sent, or null (the reason is shown). */
 export async function sendToChat(api: Api, chat: { kind: string; id: number }, body: { body?: string; ref?: VerseRef; file?: { id: string } }) {

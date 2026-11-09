@@ -36,6 +36,7 @@ import { Avatar, Row, chooseChat, groupMembersSheet, menuSheet, type MenuItem } 
 import { ExpiryLine, FileView, LinkEmbeds, VerseCard, fileActions } from '../../features/chat/content';
 import { avatarColor, convKey, dayLine, displayName, fileLabel, linkParts, noteVerse, splitQuote, verseRef } from '../../features/chat/format';
 import { Muted, SheetTitle, confirmSheet, openSheet } from '../../features/chat/overlay';
+import { MiniPlayer } from '../../features/chat/mini';
 import { goToChatList, goToReader } from '../../features/chat/nav';
 import { pickedFromAsset, recordVideo, recordVoice } from '../../features/chat/record';
 import {
@@ -84,6 +85,23 @@ export default function Conversation() {
 
   const scroll = useRef<ScrollViewInstance>(null);
   const lineY = useRef(new Map<number, number>());
+  const lineH = useRef(new Map<number, number>());
+  const view = useRef({ y: 0, h: 0 });
+  const miniCheck = useRef<() => void>(() => {});
+  const [miniH, setMiniH] = useState(0);
+  const fromEndNow = useRef(0);
+  // The mini player came while the latest messages were in view: room is made under them (see the list's padding)
+  // and they stay in view.
+  useEffect(() => {
+    if (!miniH) return;
+    // (Checked again a moment later, in case it came during a scroll that was still going.)
+    const timers = [350, 1000].map((ms) =>
+      setTimeout(() => {
+        if (fromEndNow.current > 2 && fromEndNow.current < miniH + 60) scroll.current?.scrollToEnd({ animated: true });
+      }, ms),
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [miniH]);
   const atBottom = useRef(true);
   const first = useRef(true);
   const shown = useRef<Message[]>([]);
@@ -477,13 +495,21 @@ export default function Conversation() {
         <View style={{ flex: 1 }}>
           <ScrollView
             ref={scroll}
-            contentContainerStyle={styles.list}
+            onLayout={(e) => {
+              view.current = { ...view.current, h: e.nativeEvent.layout.height };
+              miniCheck.current();
+            }}
+            // (Room below the last message for the mini player, while it shows.)
+            contentContainerStyle={[styles.list, miniH ? { paddingBottom: 12 + miniH + 8 } : null]}
             keyboardShouldPersistTaps="handled"
             scrollEventThrottle={100}
             onScroll={(e) => {
               const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
               const fromEnd = contentSize.height - contentOffset.y - layoutMeasurement.height;
               atBottom.current = fromEnd < 40;
+              fromEndNow.current = fromEnd;
+              view.current = { y: contentOffset.y, h: layoutMeasurement.height };
+              miniCheck.current();
               setFarFromEnd(fromEnd > Math.max(300, layoutMeasurement.height * 0.8));
             }}
             onContentSizeChange={() => {
@@ -500,7 +526,12 @@ export default function Conversation() {
               const newDay = !prev || m.createdAt - prev.createdAt > 30 * 60000 || new Date(m.createdAt).toDateString() !== new Date(prev.createdAt).toDateString();
               const from = m.mine ? user : m.from || friendUser || null;
               return (
-                <View key={m.id} onLayout={(e) => lineY.current.set(m.id, e.nativeEvent.layout.y)}>
+                <View
+                  key={m.id}
+                  onLayout={(e) => {
+                    lineY.current.set(m.id, e.nativeEvent.layout.y);
+                    lineH.current.set(m.id, e.nativeEvent.layout.height);
+                  }}>
                   {newDay ? <Text style={[styles.day, { color: c.muted }]}>{dayLine(m.createdAt)}</Text> : null}
                   <MessageLine
                     m={m}
@@ -515,11 +546,28 @@ export default function Conversation() {
               );
             })}
           </ScrollView>
+          <MiniPlayer
+            check={miniCheck}
+            isOut={(id, own) => {
+              const y = lineY.current.get(id),
+                h = lineH.current.get(id);
+              if (y == null || h == null || !view.current.h) return null;
+              return y < view.current.y || y + h > view.current.y + view.current.h - own;
+            }}
+            onShow={(id) => {
+              const y = lineY.current.get(id),
+                h = lineH.current.get(id) || 0;
+              if (y == null) return;
+              const room = view.current.h - miniH;
+              scroll.current?.scrollTo({ y: Math.max(0, h < room ? y - (room - h) / 2 : y - 8), animated: true });
+            }}
+            onVisible={(on, height) => setMiniH(on ? height : 0)}
+          />
           {farFromEnd ? (
             <Pressable
               accessibilityLabel={t('Down to the latest')}
               onPress={() => scroll.current?.scrollToEnd({ animated: true })}
-              style={[styles.down, { backgroundColor: c.card, borderColor: c.border }]}>
+              style={[styles.down, { backgroundColor: c.card, borderColor: c.border, bottom: 12 + (miniH ? miniH + 8 : 0) }]}>
               <Ionicons name="arrow-down" size={22} color={c.text} />
             </Pressable>
           ) : null}
@@ -708,7 +756,7 @@ function MessageLine({
               )}
             </Text>
           ) : null}
-          {m.file ? <FileView f={m.file} mine={m.mine} /> : null}
+          {m.file ? <FileView f={m.file} mine={m.mine} anchor={m.id} /> : null}
           {m.file && !m.file.expired && m.file.expiresAt ? <ExpiryLine f={m.file} align={m.mine ? 'right' : 'left'} /> : null}
           <LinkEmbeds text={m.body} />
           {m.editedAt ? <Text style={{ color: c.text, fontSize: 11, opacity: 0.6, alignSelf: 'flex-end' }}>{t('Edited')}</Text> : null}

@@ -46,11 +46,14 @@ const subscribe = (f: () => void) => {
     listeners.delete(f);
   };
 };
-const snapshot: { layers: Layer[]; notices: Notice[]; tip: Tip | null; waiting: number } = { layers, notices, tip, waiting };
+// Other screens' own Modals (a chat sheet, a picture full screen) that notices show inside, so they aren't hidden under
+// them on phones: the last one opened shows them (see <NoticesHere/>).
+let hosts: number[] = [];
+const snapshot: { layers: Layer[]; notices: Notice[]; tip: Tip | null; waiting: number; hosts: number[] } = { layers, notices, tip, waiting, hosts };
 let snap = snapshot;
 const getSnap = () => snap;
 const update = () => {
-  snap = { layers, notices, tip, waiting };
+  snap = { layers, notices, tip, waiting, hosts };
   emit();
 };
 
@@ -206,6 +209,31 @@ export function openMenu(items: (MenuItem | null | false | undefined)[], anchor:
   return () => closeLayer(id);
 }
 
+// ---------------- notices inside another Modal ----------------
+/**
+ * Put this last inside a screen's own <Modal>: while it's the top one open, notices (toast, notifyTop) show inside it,
+ * over it, instead of under it (on iOS and Android a Modal covers everything drawn outside it).
+ */
+export function NoticesHere() {
+  const s = useSyncExternalStore(subscribe, getSnap, getSnap);
+  const insets = useSafeAreaInsets();
+  const [id] = useState(() => ++seq);
+  useEffect(() => {
+    hosts = [...hosts, id];
+    update();
+    return () => {
+      hosts = hosts.filter((x) => x !== id);
+      update();
+    };
+  }, [id]);
+  if (s.hosts[s.hosts.length - 1] !== id) return null;
+  return (
+    <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+      <Notices list={s.notices} top={insets.top} />
+    </View>
+  );
+}
+
 // ---------------- the host ----------------
 export function OverlayHost() {
   const s = useSyncExternalStore(subscribe, getSnap, getSnap);
@@ -213,7 +241,7 @@ export function OverlayHost() {
   const modal = s.layers.length > 0;
   const above = (
     <>
-      <Notices list={s.notices} top={insets.top} />
+      {modal ? <NoticesHere /> : !s.hosts.length ? <Notices list={s.notices} top={insets.top} /> : null}
       {s.tip ? <TipBubble tip={s.tip} /> : null}
       {s.waiting > 0 ? <Spinner /> : null}
     </>
