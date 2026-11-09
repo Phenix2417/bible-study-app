@@ -3,6 +3,7 @@ import Stack from 'expo-router/stack';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View, useColorScheme } from 'react-native';
 
+import '../features/words/commentaryLink'; // commentary text -> the dictionary panel
 import { loadLang } from '../lib/i18n';
 import { AppProvider, useApp } from '../state/AppState';
 import { useColors } from '../theme';
@@ -29,6 +30,9 @@ function Navigator() {
         <Stack.Screen name="note" options={{ title: 'Note', presentation: 'modal' }} />
         {/* Commentary (src/features/commentary): opened from the reader's selection toolbar or a quote in a note. */}
         <Stack.Screen name="commentary" options={{ headerShown: false }} />
+        {/* Word tools (src/features/words): the dictionary for selected words, and one Strong's number. */}
+        <Stack.Screen name="dictionary" options={{ title: 'Dictionary', presentation: 'modal' }} />
+        <Stack.Screen name="strongs" options={{ title: "Strong's", presentation: 'modal' }} />
       </Stack.Protected>
     </Stack>
   );
