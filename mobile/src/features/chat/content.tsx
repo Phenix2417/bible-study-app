@@ -16,6 +16,7 @@ import { clock, fileExpiry, fileSize, interleave, isBookFile, isEpubFile, verseR
 import { menuSheet, type MenuItem } from './components';
 import { goToReader } from './nav';
 import { fitOf } from './embedSize';
+import { changed, follow, unfollow, type Media } from './mini';
 import { Frame } from './platform/Frame';
 import { saveFile } from './platform/save';
 import { ChatVideo } from './platform/Video';
@@ -309,7 +310,8 @@ async function addToShelf(api: Api, f: ChatFile) {
 // One voice message plays at a time.
 let playingVoice: { player: AudioPlayer; stop: () => void } | null = null;
 
-export function FileView({ f, mine }: { f: ChatFile; mine: boolean }) {
+/** A file in a message. anchor: the message's id (the mini player follows a video or voice message playing there). */
+export function FileView({ f, mine, anchor }: { f: ChatFile; mine: boolean; anchor?: number }) {
   useLang();
   const c = useColors();
   const { api, server } = useApp();
@@ -334,9 +336,9 @@ export function FileView({ f, mine }: { f: ChatFile; mine: boolean }) {
   if (f.kind === 'image') return <ChatImage url={url} f={f} maxW={Math.min(240, width * 0.6)} />;
   if (f.kind === 'video') {
     const w = Math.min(280, width * 0.66);
-    return <ChatVideo uri={url} style={{ width: w, height: w * 0.75 }} />;
+    return <ChatVideo uri={url} anchor={anchor} style={{ width: w, height: w * 0.75 }} />;
   }
-  if (f.kind === 'audio') return <Voice url={url} f={f} mine={mine} />;
+  if (f.kind === 'audio') return <Voice url={url} f={f} mine={mine} anchor={anchor} />;
   const open = () => menuSheet(f.name, fileActions(api, server, f));
   // A book: its cover, title and author.
   if (isEpubFile(f)) {
@@ -417,16 +419,31 @@ function ImagePreview({ url, f, onClose }: { url: string; f: ChatFile; onClose: 
   );
 }
 
-/** A voice message: play / pause, and the time left while it plays. */
-function Voice({ url, f, mine }: { url: string; f: ChatFile; mine: boolean }) {
+/** A voice message (or a sound file): play / pause, and the time left while it plays. A tap plays it from the start. */
+function Voice({ url, f, mine, anchor }: { url: string; f: ChatFile; mine: boolean; anchor?: number }) {
   const c = useColors();
   const player = useRef<AudioPlayer | null>(null);
   const [playing, setPlaying] = useState(false);
   const [left, setLeft] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  // What the mini player sees and does (it plays on from where it is).
+  const media = useRef<Media | null>(null);
+  if (!media.current && anchor != null) {
+    media.current = {
+      anchor,
+      kind: 'audio',
+      play: () => start(false),
+      pause: () => player.current?.pause(),
+      seek: (sec) => void player.current?.seekTo(sec).catch(() => {}),
+      playing: () => !!player.current?.playing,
+      time: () => player.current?.currentTime || 0,
+      duration: () => player.current?.duration || f.duration || 0,
+    };
+  }
   useEffect(
     () => () => {
       if (playingVoice?.player === player.current) playingVoice = null;
+      if (media.current) unfollow(media.current);
       player.current?.remove();
     },
     [],
@@ -436,28 +453,40 @@ function Voice({ url, f, mine }: { url: string; f: ChatFile; mine: boolean }) {
     setPlaying(false);
     setLeft(null);
   };
-  const toggle = () => {
-    if (playing) return stop();
+  function start(fromStart: boolean) {
     if (playingVoice && playingVoice.player !== player.current) playingVoice.stop();
     if (!player.current) {
       const p = createAudioPlayer({ uri: url }, { updateInterval: 250 });
       p.addListener('playbackStatusUpdate', (s) => {
         if (s.isBuffering && !s.playing) setLoading(true);
         else setLoading(false);
-        if (s.duration) setLeft(Math.max(0, s.duration - s.currentTime));
+        setPlaying(s.playing);
+        if (s.duration && (s.playing || s.currentTime > 0)) setLeft(Math.max(0, s.duration - s.currentTime));
+        if (media.current) changed(media.current);
         if (s.didJustFinish) {
           setPlaying(false);
           setLeft(null);
+          p.pause();
           p.seekTo(0).catch(() => {});
+          if (media.current) unfollow(media.current);
         }
       });
       player.current = p;
     }
     const p = player.current;
     playingVoice = { player: p, stop };
-    p.seekTo(0).catch(() => {});
+    if (fromStart) p.seekTo(0).catch(() => {});
     p.play();
     setPlaying(true);
+    if (media.current) follow(media.current);
+  }
+  const toggle = () => {
+    if (playing) return stop();
+    try {
+      start(true);
+    } catch {
+      toast("Couldn't play this voice message.");
+    }
   };
   const width = Math.round(Math.min(110 + (f.duration || 10) * 2.4, 240));
   return (
