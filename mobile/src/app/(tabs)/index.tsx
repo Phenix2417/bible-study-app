@@ -23,7 +23,9 @@ import { extend, partsOf, quoteOf, type Selection } from '../../lib/selection';
 import { useApp } from '../../state/AppState';
 import { HIGHLIGHT } from '../../lib/bible';
 import { useColors } from '../../theme';
+import { doubleTap, openDictionary, selectionWords } from '../../features/words'; // word tools: Dictionary (see below)
 
+const isDoubleTap = doubleTap(); // word tools: double-tap a word for its dictionary entry
 const covers = (n: Note, p: Place) => inRange(p, n.start, n.end);
 const tick = () => {
   if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
@@ -91,7 +93,15 @@ export default function Reader() {
 
   const lastWord = (v: number) => Math.max(0, (tokens[v - 1]?.length || 1) - 1);
 
+  // word tools: the selected words' dictionary entry (the dictionary is English–Chinese: not on Chinese text).
+  const dictionary = (s: Selection) =>
+    openDictionary({ words: selectionWords(tokens, s.start, s.end), book, chapter, verse: s.start.verse, lang: versionInfo(version).lang });
   const tapWord = (p: Place) => {
+    if (!chinese && isDoubleTap(`${book}/${chapter}/${p.verse}:${p.word}`)) { // word tools: double tap
+      setSel({ anchor: p, start: p, end: p });
+      dictionary({ anchor: p, start: p, end: p });
+      return;
+    }
     if (sel) {
       if (!cmpPlace(sel.start, sel.end) && !cmpPlace(sel.start, p)) setSel(null);
       else setSel(extend(sel.anchor, p));
@@ -275,6 +285,7 @@ export default function Reader() {
           <View style={styles.actionRow}>
             <Button label="Note" onPress={() => openEditor(mine.find(sameRange) || draft('yellow'))} style={{ flex: 1 }} />
             <Button label="Copy" variant="outline" onPress={copy} style={{ flex: 1 }} />
+            {!chinese ? <Button label="Dictionary" variant="outline" onPress={() => dictionary(sel)} style={{ flex: 1 }} /> : null /* word tools */}
             <Button label="✕" variant="plain" onPress={() => setSel(null)} />
           </View>
         </View>

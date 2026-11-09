@@ -20,7 +20,16 @@ same server as the web app (`server/`), so accounts, notes, highlights and frien
 Notes are stored exactly as the web app stores them (verse + word positions, counted the same way), so a highlight made
 on the phone shows in the same place on the web, and the other way round.
 
-Not in the app yet (still in the web app): chat, the dictionary and pronunciation, commentaries, the book shelf
+- **Dictionary** — select words and tap **Dictionary**, or double-tap a word (English text). One word: UK/US
+  phonetics with recorded pronunciation (press and hold for the sources), Chinese meanings and English definitions,
+  base form, word origin, and buttons for Theology/Doctrine, Easton, ISBE, the topical Bible (主题查经), Wikipedia and
+  the Greek/Hebrew behind it (Strong's), in your order (✎; those switched on open by themselves). References in them
+  open the Bible. Several words: the selection translated (Youdao), a button per word, and **Grammar**
+  ([compromise](https://github.com/spencermountain/compromise), on the phone). The panel is `src/features/words`
+  (`WordPanel`, or the `/dictionary` route via `openDictionary()`), so other readers can open it too; `/strongs?id=G5485`
+  shows one Strong's number, and `useWordMarks()` gives the reader the web app's dictionary counts.
+
+Not in the app yet (still in the web app): chat, commentaries, the book shelf
 (EPUB/MOBI/PDF), importing Bibles, side-by-side versions and bookmarks.
 
 ## Run it

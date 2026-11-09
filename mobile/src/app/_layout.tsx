@@ -27,6 +27,9 @@ function Navigator() {
         <Stack.Screen name="picker" options={{ title: 'Choose a chapter', presentation: 'modal' }} />
         <Stack.Screen name="versions" options={{ title: 'Bible version', presentation: 'modal' }} />
         <Stack.Screen name="note" options={{ title: 'Note', presentation: 'modal' }} />
+        {/* Word tools (src/features/words): the dictionary for selected words, and one Strong's number. */}
+        <Stack.Screen name="dictionary" options={{ title: 'Dictionary', presentation: 'modal' }} />
+        <Stack.Screen name="strongs" options={{ title: "Strong's", presentation: 'modal' }} />
       </Stack.Protected>
     </Stack>
   );
