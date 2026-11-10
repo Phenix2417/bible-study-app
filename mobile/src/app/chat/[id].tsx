@@ -6,6 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -780,10 +781,26 @@ function MessageLine({
   const media = !!m.file && !m.file.expired && !m.deleted && !m.ref && !rest && ['image', 'video'].includes(m.file.kind);
   const menu = (x: number, y: number) =>
     ref.current?.measureInWindow((bx, by, width, height) => onMenu({ x, y }, { x: bx, y: by, width, height }));
-  const bubble = (
+  // A video on a phone: its player's own buttons (play, seek, full screen) must get their taps, so the bubble doesn't
+  // take touches; its menu opens with a native long-press gesture instead (which lets taps through to the player).
+  const nativeVideo = Platform.OS !== 'web' && media && m.file?.kind === 'video';
+  const videoHold = useMemo(
+    () =>
+      Gesture.LongPress()
+        .minDuration(500)
+        .runOnJS(true)
+        .onStart((e) => {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+          ref.current?.measureInWindow((bx, by, width, height) => onMenu({ x: bx + e.x, y: by + e.y }, { x: bx, y: by, width, height }));
+        }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [onMenu],
+  );
+  const pressable = (
     <Pressable
       ref={ref}
       testID="bubble"
+      disabled={nativeVideo}
       onLongPress={(e) => {
         setHeld(true);
         if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); // (navigator.vibrate(10))
@@ -839,6 +856,7 @@ function MessageLine({
       {held || menuOn ? <Dim radius={media ? 12 : undefined} mine={m.mine} /> : null}
     </Pressable>
   );
+  const bubble = nativeVideo ? <GestureDetector gesture={videoHold}>{pressable}</GestureDetector> : pressable;
   return (
     <View
       testID="chat-line"

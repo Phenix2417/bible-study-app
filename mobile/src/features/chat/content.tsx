@@ -551,6 +551,16 @@ function Voice({ url, f, mine, anchor }: { url: string; f: ChatFile; mine: boole
     if (fromStart) p.seekTo(0).catch(() => {});
     p.play();
     setPlaying(true);
+    // (On phones a recording that can't be loaded or played fails quietly: if it hasn't started after a few seconds,
+    // stop and say so, rather than show it playing.)
+    if (Platform.OS !== 'web') {
+      setTimeout(() => {
+        if (player.current === p && playingVoice?.player === p && !p.playing && !(p.currentTime > 0)) {
+          stop();
+          toast("Couldn't play this voice message.");
+        }
+      }, 6000);
+    }
     if (media.current) follow(media.current);
   }
   const toggle = () => {
