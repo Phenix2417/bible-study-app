@@ -1,14 +1,13 @@
 // Controls for the settings kept with the account (the reader's ⋯ menu and the Account page use the same ones).
-import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
 import { Platform, Pressable, StyleSheet, Text } from 'react-native';
 
 import { getLang, setLang, t } from '../lib/i18n';
-import { webVersion } from '../lib/pwa';
 import { FONT_MAX, FONT_MIN, useApp } from '../state/AppState';
 import { useColors } from '../theme';
 import { toast, type MenuItem } from './overlay';
 import { useTip } from './ui';
+import { APP_VERSION } from '../version';
 
 /** A− / size / A+ for the Bible text; changes apply at once and are remembered (with the account). */
 export function TextSize() {
@@ -33,11 +32,8 @@ export function TextSize() {
   );
 }
 
-/** The version of the app running (and the update it runs, if any; on the web, the build its service worker has). */
-export const appVersion = () => {
-  const extra = Updates.updateId ? Updates.updateId.slice(0, 7) : webVersion();
-  return `${Constants.expoConfig?.version || ''}${extra ? ` (${extra})` : ''}`;
-};
+/** The version of the app running, as a short number like the old web app's ("v374"): src/version.ts. */
+export const appVersion = () => `v${APP_VERSION}`;
 export function reloadApp() {
   if (Platform.OS === 'web') (globalThis as any).location?.reload();
   else Updates.reloadAsync().catch(() => toast("Couldn't reload."));
