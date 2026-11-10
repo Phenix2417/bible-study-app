@@ -1,7 +1,10 @@
 // The tab bar, drawn as the old web app's .bottom-nav (public/styles.css): three tabs (Bible, Shelf, Chat) across the
 // bottom on the surface colour; each an icon over its name, the current one's icon on a pill. A screen hides it by
-// setting its tabBarStyle to { display: 'none' } (the Bible reader does while you read).
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+// setting its tabBarStyle to { display: 'none' }. A screen whose text runs under it (the Bible reader, as the web
+// app's) sets tabBarStyle { position: 'absolute' }: the bar then lies over the screen, and `barsHidden: true` slides it
+// down out of sight (.bottom-nav { transition: transform .22s ease }; body.bars-hidden → translateY(100%)).
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useColors } from '../theme';
@@ -19,10 +22,28 @@ export function BottomNav({ state, descriptors, navigation }: Props) {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const current = state.routes[state.index];
-  const hidden = StyleSheet.flatten(descriptors[current.key]?.options.tabBarStyle)?.display === 'none';
+  const opts = descriptors[current.key]?.options || {};
+  const style = StyleSheet.flatten(opts.tabBarStyle) || {};
+  const hidden = style.display === 'none';
+  const over = style.position === 'absolute';
+  const away = over && !!opts.barsHidden;
+  const [h, setH] = useState(84);
+  const y = useRef(new Animated.Value(away ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.timing(y, { toValue: away ? 1 : 0, duration: 220, easing: Easing.ease, useNativeDriver: Platform.OS !== 'web' }).start();
+  }, [away]);
   if (hidden) return null;
   return (
-    <View accessibilityRole="tablist" style={[styles.nav, { backgroundColor: c.card, paddingBottom: 14 + insets.bottom }]}>
+    <Animated.View
+      accessibilityRole="tablist"
+      onLayout={(e) => setH(e.nativeEvent.layout.height)}
+      pointerEvents={away ? 'none' : 'auto'}
+      style={[
+        styles.nav,
+        { backgroundColor: c.card, paddingBottom: 14 + insets.bottom },
+        over && styles.over,
+        over && { transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [0, h] }) }] },
+      ]}>
       {state.routes.map((r, i) => {
         const icon = NAV_ICONS[r.name];
         if (!icon) return null; // (screens reached from menus: Notes, Account, Friends)
@@ -47,18 +68,19 @@ export function BottomNav({ state, descriptors, navigation }: Props) {
           </Pressable>
         );
       })}
-    </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   // .bottom-nav { padding: 12px 8px calc(14px + safe area); grid of equal columns }
   nav: { flexDirection: 'row', paddingTop: 12, paddingHorizontal: 8 },
-  // .bottom-nav button { gap: 4px; font-size: 14px; font-weight: 500 }
-  item: { flex: 1, alignItems: 'center', gap: 4 },
+  over: { position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10 },
+  // .bottom-nav button { gap: 4px; font-size: 14px; font-weight: 500; padding 1px 6px }
+  item: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: 1, paddingHorizontal: 6 },
   // .bottom-nav .icon { 64×32, radius 16 }
   icon: { width: 64, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  label: { fontSize: 14, fontWeight: '500' },
+  label: { fontSize: 14, fontWeight: '500', lineHeight: 20.3 },
   // .badge[data-count]::after { top: -2px; right: 8px; min-width 16; height 16; radius 8; font-size 11px; colour #000 }
   badge: { position: 'absolute', top: -2, right: 8, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: '#000', fontSize: 11 },

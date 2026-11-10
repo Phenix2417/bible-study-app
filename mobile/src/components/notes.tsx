@@ -213,6 +213,16 @@ const openQuote = (q: QuoteRef) => {
   } else toast(t(`Open in ${q.name}`));
 };
 
+/** A commentary quote as a link to where it was quoted (.vref.qref). */
+export function QuoteLink({ q }: { q: QuoteRef }) {
+  const c = useColors();
+  return (
+    <Text accessibilityRole="link" onPress={() => openQuote(q)} style={{ color: c.primary, textDecorationLine: 'underline' }}>
+      “{q.text}”
+    </Text>
+  );
+}
+
 /** A note's text (.note-body: 17px, a little faded), with each commentary quote as a link to where it was quoted. */
 export function NoteBody({ body, lines }: { body: string; lines?: number }) {
   const c = useColors();

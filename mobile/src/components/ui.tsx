@@ -263,6 +263,37 @@ export function Hint({ children, style }: { children: ReactNode; style?: TextSty
   return <Text style={[{ color: c.muted, fontSize: 16, lineHeight: 23.2, marginTop: 6, marginBottom: 18 }, style]}>{children}</Text>;
 }
 
+/**
+ * .info-rows: a name (muted, 14px) and its value (15px) on each line, the names in a column as wide as the widest
+ * (grid: max-content 1fr; gap 8px 16px). Rows with no value are left out.
+ */
+export function InfoRows({ rows, style }: { rows: [string, string | null | undefined][]; style?: ViewStyle }) {
+  const c = useColors();
+  const shown = rows.filter(([, v]) => v && String(v).trim());
+  const [widths, setWidths] = useState<Record<number, number>>({});
+  const labelW = Math.max(0, ...Object.values(widths));
+  return (
+    <View style={[{ gap: 8, marginTop: 4, marginBottom: 8 }, style]}>
+      {/* (each name's own width, measured out of sight) */}
+      <View style={{ position: 'absolute', opacity: 0, left: 0, top: 0 }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        {shown.map(([k], i) => (
+          <View key={i} style={{ flexDirection: 'row' }}>
+            <Text style={styles.infoLabel} onLayout={(e) => { const w = e.nativeEvent.layout.width; setWidths((x) => (x[i] === w ? x : { ...x, [i]: w })); }}>
+              {k}
+            </Text>
+          </View>
+        ))}
+      </View>
+      {shown.map(([k, v], i) => (
+        <View key={i} style={{ flexDirection: 'row', gap: 16, alignItems: 'flex-start', opacity: labelW ? 1 : 0 }}>
+          <Text style={[styles.infoLabel, { color: c.muted, width: labelW || undefined }]}>{k}</Text>
+          <Text style={[styles.infoValue, { color: c.text }]}>{v}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 void Icon;
 
 const styles = StyleSheet.create({
@@ -281,4 +312,6 @@ const styles = StyleSheet.create({
   tbBtn: { width: 48, height: 48, borderRadius: 24 },
   tbTitle: { fontSize: 16, fontWeight: '600', lineHeight: 23.2 },
   tbSub: { fontSize: 12, lineHeight: 17.4 },
+  infoLabel: { fontSize: 14, lineHeight: 20.3 },
+  infoValue: { flex: 1, fontSize: 15, lineHeight: 21.75 },
 });

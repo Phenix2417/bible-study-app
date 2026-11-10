@@ -3,7 +3,8 @@
 // sheets (.scrim/.sheet: rising in, closed by a tap outside or a slide down), yes/no questions in the app's own sheet,
 // ⋯ menus (.more-menu) with switches and controls, and info bubbles on a long press (.tip). One host (<OverlayHost/>,
 // in the root layout) draws them; call the functions from anywhere.
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { router } from 'expo-router';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import {
   Animated,
   Dimensions,
@@ -17,6 +18,7 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type ScrollViewInstance,
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
@@ -479,6 +481,21 @@ function TipBubble({ tip: tp }: { tip: Tip }) {
 }
 
 function SheetLayer({ layer }: { layer: Extract<Layer, { kind: 'sheet' }> }) {
+  const close = () => closeLayer(layer.id);
+  return (
+    <SheetFrame label={layer.label} onClose={close}>
+      <View style={{ gap: 12 }}>{layer.render(close)}</View>
+    </SheetFrame>
+  );
+}
+
+/**
+ * A sheet's look and feel (.scrim + .sheet): the dimmed screen behind (a tap there closes it), the sheet rising in from
+ * the bottom (surface-2, 28 round at the top, the grab bar, 20px at the sides, at most 88% of the screen, scrolling),
+ * closed by a slide down — from its top bar at any time, or from anywhere once it's scrolled to the top. `footer`
+ * stays at its bottom (.sticky-actions). Used by openSheet, and by screens shown as a sheet (<RouteSheet/>).
+ */
+export function SheetFrame({ label, onClose, children, footer, scrollRef, contentStyle }: { label: string; onClose: () => void; children: ReactNode; footer?: ReactNode; scrollRef?: RefObject<ScrollViewInstance | null>; contentStyle?: ViewStyle }) {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const { height: H } = useWindowDimensions();
@@ -488,7 +505,9 @@ function SheetLayer({ layer }: { layer: Extract<Layer, { kind: 'sheet' }> }) {
   const fade = useRef(new Animated.Value(0)).current;
   const scrollY = useRef(0);
   const height = useRef(400);
-  const close = () => closeLayer(layer.id);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const close = () => closeRef.current();
   useEffect(() => {
     Animated.parallel([
       Animated.timing(y, { toValue: 0, duration: 200, easing: Easing.out(Easing.ease), useNativeDriver: native }),
@@ -496,7 +515,6 @@ function SheetLayer({ layer }: { layer: Extract<Layer, { kind: 'sheet' }> }) {
       Animated.timing(fade, { toValue: 1, duration: 150, easing: Easing.ease, useNativeDriver: native }),
     ]).start();
   }, []);
-  // Slide down to close: from its top bar at any time, or from anywhere once it's scrolled to the top.
   const startedOnBar = useRef(false);
   const pan = useRef(
     PanResponder.create({
@@ -516,7 +534,7 @@ function SheetLayer({ layer }: { layer: Extract<Layer, { kind: 'sheet' }> }) {
         const far = g.dy > Math.min(140, height.current * 0.3);
         if (fast || far) {
           Animated.timing(y, { toValue: height.current, duration: 200, easing: Easing.ease, useNativeDriver: native }).start();
-          setTimeout(close, 180);
+          setTimeout(() => closeRef.current(), 180);
         } else {
           Animated.parallel([
             Animated.timing(y, { toValue: 0, duration: 200, easing: Easing.ease, useNativeDriver: native }),
@@ -538,21 +556,37 @@ function SheetLayer({ layer }: { layer: Extract<Layer, { kind: 'sheet' }> }) {
       <Animated.View
         {...pan.panHandlers}
         accessibilityViewIsModal
-        accessibilityLabel={t(layer.label)}
+        accessibilityLabel={t(label)}
         onLayout={(e) => (height.current = e.nativeEvent.layout.height)}
         style={[styles.sheet, { backgroundColor: c.card, maxHeight: H * 0.88, opacity: rise, transform: [{ translateY: y }] }]}>
         <ScrollView
-          contentContainerStyle={{ paddingTop: 10, paddingHorizontal: 20, paddingBottom: 24 + insets.bottom }}
+          ref={scrollRef as any}
+          style={{ flexShrink: 1 }}
+          contentContainerStyle={[{ paddingTop: 10, paddingHorizontal: 20, paddingBottom: footer ? 0 : 24 + insets.bottom }, contentStyle]}
           keyboardShouldPersistTaps="handled"
           scrollEventThrottle={16}
           showsVerticalScrollIndicator={false}
           onScroll={(e) => (scrollY.current = e.nativeEvent.contentOffset.y)}>
           {/* .sheet::before: the grab bar */}
           <View style={[styles.grabber, { backgroundColor: c.muted }]} />
-          <View style={{ gap: 12 }}>{layer.render(close)}</View>
+          {children}
         </ScrollView>
+        {footer ? <View style={{ paddingTop: 10, paddingHorizontal: 20, paddingBottom: 8 + 24 + insets.bottom }}>{footer}</View> : null}
       </Animated.View>
     </View>
+  );
+}
+
+/**
+ * A screen shown as a sheet over the one it was opened from (its route presented as a transparent modal, with no
+ * header): the old app's sheets that are screens here (choosing a book, the versions, a note being written). Closing it
+ * goes back.
+ */
+export function RouteSheet({ label, children, footer, scrollRef, onClose }: { label: string; children: ReactNode; footer?: ReactNode; scrollRef?: RefObject<ScrollViewInstance | null>; onClose?: () => void }) {
+  return (
+    <SheetFrame label={label} footer={footer} scrollRef={scrollRef} onClose={onClose || (() => (router.canGoBack() ? router.back() : router.navigate('/')))}>
+      {children}
+    </SheetFrame>
   );
 }
 

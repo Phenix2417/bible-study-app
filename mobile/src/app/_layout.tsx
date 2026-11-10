@@ -14,6 +14,8 @@ import { loadLang, t, useLang } from '../lib/i18n';
 import { AppProvider, useApp } from '../state/AppState';
 import { useColors } from '../theme';
 
+const SHEET = { presentation: 'transparentModal', animation: 'none', headerShown: false, contentStyle: { backgroundColor: 'transparent' } } as const;
+
 function Navigator() {
   const { ready, user } = useApp();
   const c = useColors();
@@ -32,10 +34,12 @@ function Navigator() {
       </Stack.Protected>
       <Stack.Protected guard={!!user}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="picker" options={{ title: t('Choose a book'), presentation: 'modal' }} />
-        <Stack.Screen name="versions" options={{ title: t('Bible versions'), presentation: 'modal' }} />
-        <Stack.Screen name="note" options={{ title: t('Edit note'), presentation: 'modal' }} />
-        <Stack.Screen name="bookmarks" options={{ title: t('Bookmarks') }} />
+        {/* The old app's sheets that are screens here: shown as a sheet over the screen they were opened from. */}
+        <Stack.Screen name="picker" options={SHEET} />
+        <Stack.Screen name="versions" options={SHEET} />
+        <Stack.Screen name="note" options={SHEET} />
+        <Stack.Screen name="account" options={SHEET} />
+        <Stack.Screen name="bookmarks" options={{ headerShown: false }} />
         {/* Commentary (src/features/commentary): opened from the reader's selection toolbar or a quote in a note. */}
         <Stack.Screen name="commentary" options={{ headerShown: false }} />
         {/* Word tools (src/features/words): the dictionary for selected words, and one Strong's number. */}
