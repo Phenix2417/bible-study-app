@@ -10,6 +10,7 @@ import { openQuotedCommentary } from './commentary/QuoteText';
 import { openChat, shareVerseToChat } from './chat/nav';
 import { bookById } from './shelf/store';
 import { shelfHooks } from './shelf/hooks';
+import * as Words from './words';
 import { openDictionary } from './words';
 
 const ACTIONS: SelectionAction[] = [
@@ -33,15 +34,26 @@ const ACTIONS: SelectionAction[] = [
         },
       }),
   },
-  // Word tools: the dictionary for the selected words (English text only, as in the web app).
+  // Word tools: the dictionary for the selected words (English text only, as in the web app) — its bubble in the
+  // selection bubble's place, by the words, with the selection bubble's row; the selection stays while it's open.
   {
     id: 'dictionary',
     label: 'Dictionary',
-    icon: 'search-outline',
+    icon: 'dictionary',
     show: (x) => !x.chinese,
     onPress: (x) => {
-      x.clear();
-      openDictionary({ words: x.words.map((w) => w.t), book: x.book, chapter: x.chapter, verse: Math.floor(x.start.verse), lang: 'en' });
+      const where = x.place();
+      // (The dictionary as a bubble — it has closeDictionary — takes the selection bubble's place; as a page, it doesn't.)
+      const bubble = typeof (Words as { closeDictionary?: unknown }).closeDictionary === 'function';
+      if (bubble) x.replaceBubble(true);
+      else x.clear();
+      openDictionary({
+        words: x.words.map((w) => w.t), book: x.book, chapter: x.chapter, verse: Math.floor(x.start.verse), lang: 'en',
+        // (The bubble's API: where the words are, the visible text, the row to show, and when it closes.)
+        ...(where ? { anchor: where.anchor, area: where.area } : {}),
+        row: x.row(),
+        onClose: () => x.replaceBubble(false),
+      } as Parameters<typeof openDictionary>[0]);
     },
   },
 ];
@@ -79,6 +91,7 @@ export function Integrations() {
       shareVerseToChat(api.current, ref, p.note);
     };
     shelfHooks.setParallel = (id) => setSetting.current('parallel', id);
+    hooks.closeDictionary = () => (Words as { closeDictionary?: () => void }).closeDictionary?.();
     hooks.openDictionary = (word, at) => openDictionary({ words: [word], book: at.book, chapter: at.chapter, verse: at.verse, lang: 'en' });
   }, []);
   return null;

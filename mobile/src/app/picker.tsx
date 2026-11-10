@@ -2,7 +2,7 @@
 // books in two columns under each testament (the one being read on the pill colour), then a book's chapters as
 // squares (the one being read in the app's colour). The names are in the translation's language, as the reader's.
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 
 import { RouteSheet, SheetTitle, TextButton } from '../components/overlay';
@@ -26,14 +26,6 @@ export default function Picker() {
     setPosition({ book: b, chapter });
     router.back();
   };
-  // (The book being read, in the middle of the list.)
-  useEffect(() => {
-    if (book) return;
-    const id = setTimeout(() => {
-      if (currentY.current != null) scroll.current?.scrollTo({ y: Math.max(0, currentY.current - 200), animated: false });
-    }, 30);
-    return () => clearTimeout(id);
-  }, [book]);
 
   const testament = (n: number) => (chinese ? ['旧约', '新约'][n] : ['Old Testament', 'New Testament'][n]);
   // .books { columns: 2; column-gap: 8px }: down the first column, then the second.
@@ -91,7 +83,8 @@ export default function Picker() {
       ) : (
         <View>
           <SheetTitle>{t('Choose a book')}</SheetTitle>
-          <Text style={[styles.section, { color: c.muted }]}>{testament(0)}</Text>
+          {/* (18px under the title: its 16px margin and the label's 18px collapse) */}
+          <Text style={[styles.section, { color: c.muted, marginTop: 2 }]}>{testament(0)}</Text>
           {column(BOOKS.slice(0, OT_COUNT), ot)}
           <Text style={[styles.section, { color: c.muted }]}>{testament(1)}</Text>
           {column(BOOKS.slice(OT_COUNT), nt)}

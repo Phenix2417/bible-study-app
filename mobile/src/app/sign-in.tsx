@@ -108,14 +108,17 @@ export default function SignIn() {
 
 const styles = StyleSheet.create({
   auth: { paddingHorizontal: 20, paddingBottom: 40, maxWidth: 420, width: '100%', alignSelf: 'center' },
-  logo: { width: 72, height: 72, borderRadius: 18, overflow: 'hidden', marginBottom: 18 },
+  // (.auth .logo { margin-bottom 18px }, and the 6.2px an image leaves under itself on its line of text)
+  logo: { width: 72, height: 72, borderRadius: 18, overflow: 'hidden', marginBottom: 24.2 },
   // .auth h1 { 28px; 500; margin: 0 0 6px }
   h1: { fontSize: 28, fontWeight: '500', lineHeight: 40.6, marginBottom: 6 },
-  hint: { fontSize: 16, lineHeight: 23.2, marginTop: 6, marginBottom: 18 },
+  // (.hint's 6px top margin falls inside the h1's 6px, as CSS margins collapse)
+  hint: { fontSize: 16, lineHeight: 23.2, marginBottom: 18 },
   form: { marginTop: 28 - 18 },
   field: { marginBottom: 14 },
   error: { fontSize: 16, lineHeight: 23.2, marginBottom: 16 },
-  submit: { width: '100%', padding: 14, borderRadius: 22, alignItems: 'center', marginTop: 6 },
+  // (16px under the last field — its 14px and the empty error line's 16px collapse — then the button's 6px, on its line)
+  submit: { width: '100%', padding: 14, borderRadius: 22, alignItems: 'center', marginTop: 8 },
   submitText: { fontSize: 17, fontWeight: '500', lineHeight: 24.65 },
   switchMode: { alignSelf: 'center', marginTop: 16, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 20 },
   textBtn: { fontSize: 17, fontWeight: '500', lineHeight: 24.65 },

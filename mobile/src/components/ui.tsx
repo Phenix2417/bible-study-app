@@ -1,7 +1,7 @@
 // The app's buttons, fields and cards, drawn as the web app's (public/styles.css: .filled-btn, .tonal-btn, .text-btn,
 // .field, .card, .segmented, .swatch, .icon-btn, .more-btn, .title-bar).
 import { useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type TextStyle, type ViewInstance, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type TextStyle, type ViewInstance, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Color } from '../lib/bible';
@@ -11,6 +11,9 @@ import { AnyIcon, Icon } from './Icon';
 import { openMenu, showTip, type IconName, type MenuItem, type Rect } from './overlay';
 
 export { FilledButton, SheetActions, SheetTitle, TextButton, TonalButton } from './overlay';
+
+/** A text box shows it has the focus by its border in the app's colour (.field input:focus), not the browser's ring. */
+export const NO_RING = (Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) as TextStyle;
 
 /**
  * A button with words. `primary`: .filled-btn (the app's colour); `outline` / `tonal`: .tonal-btn (the pill colour);
@@ -70,7 +73,7 @@ export function Field(props: TextInputProps & { label: string; right?: ReactNode
       {...rest}
       onFocus={(e) => (setFocused(true), onFocus?.(e))}
       onBlur={(e) => (setFocused(false), onBlur?.(e))}
-      style={[styles.input, { color: c.text, borderColor: focused ? c.primary : c.border, backgroundColor: c.surface }, right ? { flex: 1, minWidth: 0 } : null, style]}
+      style={[styles.input, NO_RING, { color: c.text, borderColor: focused ? c.primary : c.border, backgroundColor: c.surface }, right ? { flex: 1, minWidth: 0 } : null, style]}
     />
   );
   return (
@@ -271,22 +274,23 @@ export function InfoRows({ rows, style }: { rows: [string, string | null | undef
   const c = useColors();
   const shown = rows.filter(([, v]) => v && String(v).trim());
   const [widths, setWidths] = useState<Record<number, number>>({});
-  const labelW = Math.max(0, ...Object.values(widths));
+  // (+1: a width given in whole pixels must not wrap the widest name)
+  const labelW = Math.max(0, ...Object.values(widths)) + 1;
   return (
-    <View style={[{ gap: 8, marginTop: 4, marginBottom: 8 }, style]}>
+    <View style={[{ gap: 8, marginBottom: 8 }, style]}>
       {/* (each name's own width, measured out of sight) */}
-      <View style={{ position: 'absolute', opacity: 0, left: 0, top: 0 }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={{ position: 'absolute', opacity: 0, left: 0, top: 0, width: 2000, alignItems: 'flex-start' }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {shown.map(([k], i) => (
           <View key={i} style={{ flexDirection: 'row' }}>
-            <Text style={styles.infoLabel} onLayout={(e) => { const w = e.nativeEvent.layout.width; setWidths((x) => (x[i] === w ? x : { ...x, [i]: w })); }}>
+            <Text numberOfLines={1} style={[styles.infoLabel, { flexShrink: 0 }]} onLayout={(e) => { const w = e.nativeEvent.layout.width; setWidths((x) => (x[i] === w ? x : { ...x, [i]: w })); }}>
               {k}
             </Text>
           </View>
         ))}
       </View>
       {shown.map(([k, v], i) => (
-        <View key={i} style={{ flexDirection: 'row', gap: 16, alignItems: 'flex-start', opacity: labelW ? 1 : 0 }}>
-          <Text style={[styles.infoLabel, { color: c.muted, width: labelW || undefined }]}>{k}</Text>
+        <View key={i} style={{ flexDirection: 'row', gap: 16, alignItems: 'flex-start', opacity: labelW > 1 ? 1 : 0 }}>
+          <Text style={[styles.infoLabel, { color: c.muted, width: labelW > 1 ? labelW : undefined }]}>{k}</Text>
           <Text style={[styles.infoValue, { color: c.text }]}>{v}</Text>
         </View>
       ))}

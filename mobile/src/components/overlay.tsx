@@ -505,6 +505,7 @@ export function SheetFrame({ label, onClose, children, footer, scrollRef, conten
   const fade = useRef(new Animated.Value(0)).current;
   const scrollY = useRef(0);
   const height = useRef(400);
+  const [footerH, setFooterH] = useState(0);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const close = () => closeRef.current();
@@ -551,7 +552,7 @@ export function SheetFrame({ label, onClose, children, footer, scrollRef, conten
   return (
     <View style={StyleSheet.absoluteFill}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim, opacity: fade }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel={t('Close')} />
+        <Outside onPress={close} />
       </Animated.View>
       <Animated.View
         {...pan.panHandlers}
@@ -562,7 +563,7 @@ export function SheetFrame({ label, onClose, children, footer, scrollRef, conten
         <ScrollView
           ref={scrollRef as any}
           style={{ flexShrink: 1 }}
-          contentContainerStyle={[{ paddingTop: 10, paddingHorizontal: 20, paddingBottom: footer ? 0 : 24 + insets.bottom }, contentStyle]}
+          contentContainerStyle={[{ paddingTop: 10, paddingHorizontal: 20, paddingBottom: (footer ? footerH : 0) + 24 + insets.bottom }, contentStyle]}
           keyboardShouldPersistTaps="handled"
           scrollEventThrottle={16}
           showsVerticalScrollIndicator={false}
@@ -571,7 +572,12 @@ export function SheetFrame({ label, onClose, children, footer, scrollRef, conten
           <View style={[styles.grabber, { backgroundColor: c.muted }]} />
           {children}
         </ScrollView>
-        {footer ? <View style={{ paddingTop: 10, paddingHorizontal: 20, paddingBottom: 8 + 24 + insets.bottom }}>{footer}</View> : null}
+        {/* (.sticky-actions: at the bottom of the sheet, over the content that runs on under it) */}
+        {footer ? (
+          <View onLayout={(e) => setFooterH(e.nativeEvent.layout.height)} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: c.card, paddingTop: 10, paddingHorizontal: 20, paddingBottom: 8 + insets.bottom }}>
+            {footer}
+          </View>
+        ) : null}
       </Animated.View>
     </View>
   );
@@ -605,7 +611,7 @@ function MenuLayer({ layer }: { layer: Extract<Layer, { kind: 'menu' }> }) {
   const right = Math.max(8, width - (a.x + a.width));
   return (
     <View style={StyleSheet.absoluteFill}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel={t('Close')} />
+      <Outside onPress={close} />
       <Animated.View
         accessibilityRole="menu"
         accessibilityLabel={t('More options')}
@@ -653,10 +659,26 @@ function MenuLayer({ layer }: { layer: Extract<Layer, { kind: 'menu' }> }) {
   );
 }
 
+/**
+ * The dimmed screen around a sheet or menu: a tap there closes it. (Not a focusable button, as the web app's scrim
+ * isn't: so opening a sheet doesn't put the focus ring on the whole screen.)
+ */
+function Outside({ onPress }: { onPress: () => void }) {
+  return (
+    <View
+      style={StyleSheet.absoluteFill}
+      accessibilityLabel={t('Close')}
+      onStartShouldSetResponder={() => true}
+      onResponderRelease={onPress}
+    />
+  );
+}
+
 const shadow = (y: number, r: number, o: number, elevation: number): ViewStyle => ({ shadowColor: '#000', shadowOffset: { width: 0, height: y }, shadowRadius: r / 2, shadowOpacity: o, elevation });
 
 const styles = StyleSheet.create({
-  h2: { fontSize: 22, fontWeight: '500', marginTop: 4, marginBottom: 16, lineHeight: 31.9 },
+  // (.sheet h2 { margin: 4px 0 16px }: its top margin falls inside the grab bar's 14px, as CSS margins collapse)
+  h2: { fontSize: 22, fontWeight: '500', marginBottom: 16, lineHeight: 31.9 },
   actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
   textBtn: { paddingHorizontal: 12, paddingVertical: 10, borderRadius: 20 },
   textBtnSmall: { paddingHorizontal: 10, paddingVertical: 8 },

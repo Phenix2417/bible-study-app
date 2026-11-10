@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { FilledButton, RouteSheet, SheetActions, SheetTitle, TextButton, toast, TonalButton } from '../components/overlay';
-import { Card } from '../components/ui';
+import { Card, NO_RING } from '../components/ui';
 import { t, useLang } from '../lib/i18n';
 import { useApp, type User } from '../state/AppState';
 import { useColors } from '../theme';
@@ -55,7 +55,7 @@ export default function Account() {
             autoCorrect={false}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
-            style={[styles.input, { color: c.text, backgroundColor: c.surface, borderColor: focused ? c.primary : c.border }]}
+            style={[styles.input, NO_RING, { color: c.text, backgroundColor: c.surface, borderColor: focused ? c.primary : c.border }]}
           />
           <TonalButton label="Save" onPress={saveName} disabled={busy} />
         </View>
@@ -98,7 +98,8 @@ const styles = StyleSheet.create({
   input: { flex: 1, minWidth: 0, borderWidth: 1, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 14, fontSize: 17, lineHeight: 24.65 },
   // .hint { muted; margin: 12px 0 0 }
   hint: { fontSize: 16, lineHeight: 23.2, marginTop: 12 },
-  hintP: { fontSize: 16, lineHeight: 23.2, marginTop: 6, marginBottom: 18 },
+  // (.hint's 6px top margin falls inside the card's 14px, as CSS margins collapse)
+  hintP: { fontSize: 16, lineHeight: 23.2, marginBottom: 18 },
   shareRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   rowLabel: { fontSize: 17, fontWeight: '500', lineHeight: 24.65 },
   fontRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },

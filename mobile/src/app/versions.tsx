@@ -64,12 +64,12 @@ export default function Versions() {
         </View>
       }>
       <SheetTitle>{t('Bible versions')}</SheetTitle>
-      <Text style={[styles.note, { color: c.muted }]}>{hint}</Text>
+      <Text style={[styles.note, { color: c.muted, marginTop: 0 }]}>{hint}</Text>
       {groups
         .filter(([, list]) => list.length)
-        .map(([title, list]) => (
+        .map(([title, list], gi) => (
           <View key={title}>
-            <Text style={[styles.section, { color: c.muted }]}>{title === '中文' ? title : t(title)}</Text>
+            <Text style={[styles.section, { color: c.muted, marginTop: gi ? 10 : 14 }]}>{title === '中文' ? title : t(title)}</Text>
             <View style={styles.list}>
               {list.map((v) => {
                 const n = picks.indexOf(v.id) + 1;
@@ -85,8 +85,9 @@ export default function Versions() {
                         style={[styles.item, n ? { backgroundColor: c.pill } : null]}>
                         <Text style={[styles.short, { color: c.text }]}>{v.short}</Text>
                         <Text style={[styles.name, { color: c.muted }]}>
-                          {v.name}
-                          {year ? <Text style={{ fontSize: 13.5 }}>{isChineseLang(v.lang) ? `（${year}）` : ` (${year})`}</Text> : null}
+                          {/* (.version-year: never on a line of its own — kept with the name's last word) */}
+                          {year ? v.name.replace(/ (\S+)$/, '\u00a0$1') : v.name}
+                          {year ? <Text style={{ fontSize: 13.5 }}>{isChineseLang(v.lang) ? `（${year}）` : `\u00a0(${year})`}</Text> : null}
                         </Text>
                         <View style={[styles.pickN, n ? { backgroundColor: c.primary } : null]}>
                           <Text style={[styles.pickText, { color: n ? c.onPrimary : c.text }]}>{n || ''}</Text>

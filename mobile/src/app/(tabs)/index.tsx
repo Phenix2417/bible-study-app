@@ -94,6 +94,16 @@ export type SelectionContext = {
   chinese: boolean;
   /** Clear the selection (most actions do, first). */
   clear: () => void;
+  /**
+   * Where the selection is now, on the screen (window coordinates), for a bubble put by it as the selection bubble is
+   * (the dictionary's): `anchor` — the selection's middle (x), its first word's top and last word's bottom; `area` —
+   * the part of the screen showing the text, between the bars.
+   */
+  place: () => { anchor: { x: number; top: number; bottom: number }; area: { top: number; bottom: number } } | null;
+  /** The selection bubble's own row (colours | Note, Copy, the actions), for a bubble shown in its place. */
+  row: () => ReactNode;
+  /** Another bubble shows in the selection bubble's place (the dictionary's, which has its row): hide this one meanwhile. */
+  replaceBubble: (open: boolean) => void;
 };
 export type SelectionAction = { id: string; label: string; icon: IconName; onPress: (ctx: SelectionContext) => void; show?: (ctx: SelectionContext) => boolean };
 export const SELECTION_ACTIONS: SelectionAction[] = [
@@ -282,6 +292,11 @@ export default function Reader() {
   const [headH, setHeadH] = useState(63);
   const [rootH, setRootH] = useState(664);
   const [bubbleSize, setBubbleSize] = useState({ w: 0, h: 0 });
+  // The dictionary's bubble in the selection bubble's place (it has the same row): this one hidden meanwhile.
+  const [bubbleReplaced, setBubbleReplaced] = useState(false);
+  const dictAfterSelect = useRef(false);
+  const placeRef = useRef<() => ReturnType<SelectionContext['place']>>(() => null);
+  const rowRef = useRef<ReactNode>(null);
   const flashAnim = useRef(new Animated.Value(0)).current;
   const slideX = useRef(new Animated.Value(0)).current;
   const fade = useRef(new Animated.Value(1)).current;
@@ -746,7 +761,12 @@ export default function Reader() {
       lastTap.current = null;
       setBars(false);
       const w = words.find((x) => !cmpPlace(x, p.word!));
-      if (w) hooks.openDictionary(w.t, { book, chapter, version: w.alt ? altVersion! : version, verse: Math.floor(w.verse), word: w.word });
+      if (!w) return;
+      tick();
+      if (SELECTION_ACTIONS.some((a) => a.id === 'dictionary')) {
+        setSel({ start: p.word, end: p.word });
+        dictAfterSelect.current = true;
+      } else hooks.openDictionary?.(w.t, { book, chapter, version: w.alt ? altVersion! : version, verse: Math.floor(w.verse), word: w.word });
       return;
     }
     if (lastTap.current) clearTimeout(lastTap.current.timer);
@@ -933,6 +953,12 @@ export default function Reader() {
   const startHandle = useMemo(() => handleGesture('start'), [words, verses]);
   const endHandle = useMemo(() => handleGesture('end'), [words, verses]);
 
+  useEffect(() => {
+    if (sel || !bubbleReplaced) return;
+    setBubbleReplaced(false);
+    hooks.closeDictionary?.();
+  }, [sel, bubbleReplaced]);
+
   // ---- what the selection makes ----
   const ctx = useMemo((): SelectionContext | null => {
     if (!sel) return null;
@@ -951,6 +977,7 @@ export default function Reader() {
     return {
       start, end, book, chapter, textVersion, version, parallel: altVersion, quote: selectedQuote(words, sel), mainQuote: main, altQuote: second,
       sharedVerse, words: words.filter((w) => inRange(w, start, end)), chinese: isChinese(textVersion), clear: () => setSel(null),
+      place: () => placeRef.current(), row: () => rowRef.current, replaceBubble: (open) => setBubbleReplaced(open),
     };
   }, [sel, words, version, altVersion, book, chapter]);
 
@@ -1092,6 +1119,32 @@ export default function Reader() {
     </View>
   );
 
+  const bubbleRow = ctx ? (
+    <View style={styles.bubbleRow}>
+      {COLORS.map((col) => (
+        <Swatch key={col} size={28} color={col} label={t(`Highlight ${t(col)}`)} onPress={() => highlight(col)} />
+      ))}
+      <View style={[styles.selDivider, { backgroundColor: c.border }]} />
+      <BubbleButton icon="notes" label="Note" onPress={() => { const n = existing || draft('yellow'); setSel(null); openNoteEditor(app, n); }} />
+      <BubbleButton icon="copy" label="Copy" onPress={copy} />
+      {actions.map((a) => (
+        <BubbleButton key={a.id} icon={ACTION_ICON[a.id] || a.icon} label={a.label} onPress={() => a.onPress(ctx)} />
+      ))}
+    </View>
+  ) : null;
+  rowRef.current = bubbleRow;
+  placeRef.current = () => {
+    if (!sel || !hs || !he) return null;
+    const oneLine = Math.abs(hs.y - he.y) < 4;
+    const x = oneLine ? chapterX + (hs.x + he.x + he.tw) / 2 : chapterX + hs.x + Math.min(60, hs.tw / 2);
+    return { anchor: { x, top: chapterY + hs.y, bottom: chapterY + he.y + he.h }, area };
+  };
+  useEffect(() => {
+    if (!dictAfterSelect.current || !ctx || !hs) return;
+    dictAfterSelect.current = false;
+    SELECTION_ACTIONS.find((a) => a.id === 'dictionary')?.onPress(ctx);
+  });
+
   const running = `${bookName(book, chinese)} ${chapter} · ${versionsLabel}`;
   return (
     <View style={{ flex: 1, backgroundColor: c.background, overflow: 'hidden' }} onLayout={(e) => setRootH(e.nativeEvent.layout.height)}>
@@ -1107,7 +1160,7 @@ export default function Reader() {
           onContentSizeChange={(_w, h) => (contentH.current = h)}
           contentContainerStyle={[styles.page, { paddingTop: padTop, paddingBottom: 110 + insets.bottom, paddingLeft: 18 + insets.left, paddingRight: 18 + insets.right }]}>
           <SwipeArea gesture={swipe}>
-          <Animated.View style={{ paddingTop: 6, transform: [{ translateX: slideX }], opacity: fade }}>
+          <Animated.View style={{ paddingTop: 5.6 /* (.reader-body's 6px, less the .4px a line of inline text sits higher than a block's) */, transform: [{ translateX: slideX }], opacity: fade }}>
             {error ? (
               <View>
                 {/* .error { colour: error; margin: 0 0 16px } then .row-actions with Try again (.tonal-btn) */}
@@ -1225,7 +1278,7 @@ export default function Reader() {
       </Animated.View>
 
       {/* The selection bubble (.sel-toolbar), by the selected words: colours | Note, Copy, the other parts' actions. */}
-      {sel && ctx && bubble ? (
+      {sel && ctx && bubble && !bubbleReplaced ? (
         <View
           accessibilityRole="toolbar"
           accessibilityLabel={t('Selection actions')}
@@ -1236,17 +1289,7 @@ export default function Reader() {
           style={[styles.bubble, { backgroundColor: c.surface, left: bubble.left, top: bubble.top, maxWidth: screenW - 16, opacity: bubble.hidden || !bubbleSize.w ? 0 : 1 }]}
           pointerEvents={bubble.hidden ? 'none' : 'auto'}>
           <View style={[styles.bubbleArrow, { backgroundColor: c.surface, left: bubble.arrow - 7 }, bubble.below ? { top: -7 } : { bottom: -7 }]} />
-          <View style={styles.bubbleRow}>
-            {COLORS.map((col) => (
-              <Swatch key={col} size={28} color={col} label={t(`Highlight ${t(col)}`)} onPress={() => highlight(col)} />
-            ))}
-            <View style={[styles.selDivider, { backgroundColor: c.border }]} />
-            <BubbleButton icon="notes" label="Note" onPress={() => { const n = existing || draft('yellow'); setSel(null); openNoteEditor(app, n); }} />
-            <BubbleButton icon="copy" label="Copy" onPress={copy} />
-            {actions.map((a) => (
-              <BubbleButton key={a.id} icon={ACTION_ICON[a.id] || a.icon} label={a.label} onPress={() => a.onPress(ctx)} />
-            ))}
-          </View>
+          {bubbleRow}
         </View>
       ) : null}
     </View>

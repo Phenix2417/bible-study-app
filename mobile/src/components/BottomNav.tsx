@@ -13,12 +13,15 @@ import { Icon, type IconName } from './Icon';
 type Props = {
   state: { index: number; routes: { key: string; name: string }[] };
   descriptors: Record<string, { options: any }>;
-  navigation: { emit: (e: any) => any; navigate: (name: string) => void };
+  // (This version of the tab navigator gives the bar `emitter` and `navigateToTab`; older ones, `navigation`.)
+  emitter?: { emit: (e: any) => any };
+  navigateToTab?: (key: string) => void;
+  navigation?: { emit: (e: any) => any; navigate: (name: string) => void };
 };
 
 export const NAV_ICONS: Record<string, IconName> = { index: 'read', shelf: 'books', chat: 'message' };
 
-export function BottomNav({ state, descriptors, navigation }: Props) {
+export function BottomNav({ state, descriptors, emitter, navigateToTab, navigation }: Props) {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const current = state.routes[state.index];
@@ -51,8 +54,10 @@ export function BottomNav({ state, descriptors, navigation }: Props) {
         const on = i === state.index;
         const badge = options.tabBarBadge;
         const press = () => {
-          const e = navigation.emit({ type: 'tabPress', target: r.key, canPreventDefault: true });
-          if (!on && !e.defaultPrevented) navigation.navigate(r.name);
+          const e = (emitter || navigation)?.emit({ type: 'tabPress', target: r.key, canPreventDefault: true });
+          if (on || e?.defaultPrevented) return;
+          if (navigateToTab) navigateToTab(r.key);
+          else navigation?.navigate(r.name);
         };
         return (
           <Pressable key={r.key} onPress={press} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={options.title} style={styles.item}>

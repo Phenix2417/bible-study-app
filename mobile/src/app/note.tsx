@@ -7,7 +7,7 @@ import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } fro
 
 import { QuoteLink } from '../components/notes';
 import { confirmSheet, FilledButton, RouteSheet, SheetActions, SheetTitle, TextButton, toast } from '../components/overlay';
-import { Swatch } from '../components/ui';
+import { NO_RING, Swatch } from '../components/ui';
 import { COLORS, type Color } from '../lib/bible';
 import { noteTitle, quoteRefs } from '../lib/format';
 import { t, useLang } from '../lib/i18n';
@@ -62,7 +62,8 @@ export default function NoteEditor() {
           ))}
         </View>
         {/* .field: Note, and its box (at least 120 high) */}
-        <View style={{ marginBottom: 14 }}>
+        {/* (14px under it, and the 5.4px a text box leaves below itself on its line, as an inline-block) */}
+        <View style={{ marginBottom: 19.4 }}>
           <Text style={[styles.label, { color: c.muted }]}>{t('Note')}</Text>
           <TextInput
             value={body}
@@ -74,7 +75,7 @@ export default function NoteEditor() {
             autoFocus
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
-            style={[styles.input, { color: c.text, borderColor: focused ? c.primary : c.border, backgroundColor: c.surface }]}
+            style={[styles.input, NO_RING, { color: c.text, borderColor: focused ? c.primary : c.border, backgroundColor: c.surface }]}
           />
         </View>
         {quotes.length ? (

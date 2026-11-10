@@ -31,6 +31,8 @@ export const hooks: {
   openCommentary?: (verse: number | null) => void;
   /** A double tap on a word in the reader: its dictionary entry. Set by the dictionary agent. */
   openDictionary?: (word: string, at: { book: string; chapter: number; version: string; verse: number; word: number }) => void;
+  /** Close the dictionary's bubble (the selection it was opened on went). Set by the dictionary agent. */
+  closeDictionary?: () => void;
   /** Called after a note is saved or deleted (e.g. a shelf reader redrawing). */
   onNotesChanged?: (note: Note | null) => void;
 } = {};

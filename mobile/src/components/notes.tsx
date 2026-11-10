@@ -271,7 +271,7 @@ export function NoteCard({ note: n, friend, onPress, menu, compact, over, under,
             {dn(n.author)}
           </Text>
         ) : null}
-        {menu ? <MoreButton items={menu} style={{ margin: -10, marginLeft: 'auto' }} /> : null}
+        {menu ? <MoreButton items={menu} style={{ margin: -10, marginLeft: 'auto', alignSelf: 'center' }} /> : null}
       </View>
       {under ? <Text style={[styles.under, { color: c.muted }]}>{under}</Text> : null}
       <NoteQuote note={n} lines={compact ? 4 : undefined} />
@@ -289,7 +289,7 @@ const styles = StyleSheet.create({
   over: { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18.85 },
   time: { fontSize: 13, lineHeight: 18.85, textAlign: 'right' },
   // .card-head { space-between; baseline; gap 8; 500 17px; margin-bottom 10px } .who { primary; 15px }
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  head: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
   title: { flexShrink: 1, fontSize: 17, fontWeight: '500', lineHeight: 24.65 },
   who: { fontSize: 15, fontWeight: '500', lineHeight: 21.75 },
   under: { fontSize: 14, lineHeight: 20.3, marginTop: -4, marginBottom: 10 },
