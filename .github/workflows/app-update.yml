@@ -44,6 +44,13 @@ jobs:
         working-directory: mobile
         run: npm ci
 
+      # The update's message starts with the app's version (mobile/src/version.ts), as the app's ⋯ menu shows it:
+      # "v375 · the bottom tabs switch screens again".
       - name: Publish the update
         working-directory: mobile
-        run: eas update --branch preview --environment preview --non-interactive --message "${{ github.event.head_commit.message || 'Manual update' }}"
+        env:
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          VERSION="v$(grep -oE 'APP_VERSION = [0-9]+' src/version.ts | grep -oE '[0-9]+')"
+          TITLE="$(printf '%s' "${SUBJECT:-Manual update}" | head -n 1 | sed -E 's/^v[0-9]+: ?//')"
+          eas update --branch preview --environment preview --non-interactive --message "$VERSION · $TITLE"
