@@ -10,6 +10,7 @@ import { DictionaryOverlay } from '../features/words/bubble';
 import { Integrations } from '../features/integrations';
 import { ShelfOverlays } from '../features/shelf/ui';
 import { OverlayHost } from '../components/overlay';
+import { VersionTag } from '../components/VersionTag';
 import { RouteMemory, WebApp } from '../components/shell';
 import { loadLang, t, useLang } from '../lib/i18n';
 import { AppProvider, useApp } from '../state/AppState';
@@ -84,6 +85,8 @@ export default function RootLayout() {
         <DictionaryOverlay />
         {/* Notices, sheets, menus and questions over every screen. */}
         <OverlayHost />
+        {/* The version, always on screen (top centre). */}
+        <VersionTag />
         <ShelfOverlays />
       </AppProvider>
       <StatusBar style="auto" />
