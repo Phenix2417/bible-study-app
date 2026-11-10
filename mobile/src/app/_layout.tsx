@@ -1,6 +1,5 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
 import Stack from 'expo-router/stack';
-import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
@@ -10,6 +9,7 @@ import { DictionaryOverlay } from '../features/words/bubble';
 import { Integrations } from '../features/integrations';
 import { ShelfOverlays } from '../features/shelf/ui';
 import { OverlayHost } from '../components/overlay';
+import { StatusStrip } from '../components/StatusStrip';
 import { VersionTag } from '../components/VersionTag';
 import { RouteMemory, WebApp } from '../components/shell';
 import { loadLang, t, useLang } from '../lib/i18n';
@@ -87,9 +87,10 @@ export default function RootLayout() {
         <OverlayHost />
         {/* The version, always on screen (top centre). */}
         <VersionTag />
+        {/* Phones: the status bar on the dark theme colour, as the old app (screens' bars start below it). */}
+        <StatusStrip />
         <ShelfOverlays />
       </AppProvider>
-      <StatusBar style="auto" />
     </Themed>
     </GestureHandlerRootView>
   );
