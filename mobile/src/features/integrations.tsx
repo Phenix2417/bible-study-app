@@ -51,7 +51,7 @@ const ACTIONS: SelectionAction[] = [
         words: x.words.map((w) => w.t), book: x.book, chapter: x.chapter, verse: Math.floor(x.start.verse), lang: 'en',
         // (The bubble's API: where the words are, the visible text, the row to show, and when it closes.)
         ...(where ? { anchor: where.anchor, area: where.area } : {}),
-        row: x.row(),
+        row: x.row('dictionary'),
         onClose: () => x.replaceBubble(false),
       } as Parameters<typeof openDictionary>[0]);
     },

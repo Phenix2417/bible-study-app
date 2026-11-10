@@ -49,14 +49,11 @@ export function reloadApp() {
 /** What every ⋯ menu ends with: the interface language switch (in the other language, so it can be found), and the app's version (a tap reloads it). */
 export const menuEnd = (): MenuItem[] => [
   { id: 'ui-language', label: getLang() === 'zh' ? 'English interface' : '中文界面', icon: 'versions', raw: true, action: () => setLang(getLang() === 'zh' ? 'en' : 'zh') },
-  // (As the web app's: only once the version is known — on the web, from its service worker.)
-  ...(Platform.OS !== 'web' || webVersion()
-    ? [{
-        id: 'app-version', raw: true, icon: 'refresh' as const,
-        label: getLang() === 'zh' ? `应用版本 ${appVersion()} · 点按重新载入` : `App version ${appVersion()} · tap to reload`,
-        action: reloadApp,
-      }]
-    : []),
+  {
+    id: 'app-version', raw: true, icon: 'refresh',
+    label: getLang() === 'zh' ? `应用版本 ${appVersion()} · 点按重新载入` : `App version ${appVersion()} · tap to reload`,
+    action: reloadApp,
+  },
 ];
 
 const styles = StyleSheet.create({

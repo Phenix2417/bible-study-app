@@ -101,7 +101,8 @@ export type SelectionContext = {
    */
   place: () => { anchor: { x: number; top: number; bottom: number }; area: { top: number; bottom: number } } | null;
   /** The selection bubble's own row (colours | Note, Copy, the actions), for a bubble shown in its place. */
-  row: () => ReactNode;
+  /** The bubble's row of colours and buttons (active: the action whose panel is open, drawn pressed as .dict-btn[aria-expanded]). */
+  row: (active?: string) => ReactNode;
   /** Another bubble shows in the selection bubble's place (the dictionary's, which has its row): hide this one meanwhile. */
   replaceBubble: (open: boolean) => void;
 };
@@ -296,7 +297,7 @@ export default function Reader() {
   const [bubbleReplaced, setBubbleReplaced] = useState(false);
   const dictAfterSelect = useRef(false);
   const placeRef = useRef<() => ReturnType<SelectionContext['place']>>(() => null);
-  const rowRef = useRef<ReactNode>(null);
+  const rowRef = useRef<(active?: string) => ReactNode>(() => null);
   const flashAnim = useRef(new Animated.Value(0)).current;
   const slideX = useRef(new Animated.Value(0)).current;
   const fade = useRef(new Animated.Value(1)).current;
@@ -977,7 +978,7 @@ export default function Reader() {
     return {
       start, end, book, chapter, textVersion, version, parallel: altVersion, quote: selectedQuote(words, sel), mainQuote: main, altQuote: second,
       sharedVerse, words: words.filter((w) => inRange(w, start, end)), chinese: isChinese(textVersion), clear: () => setSel(null),
-      place: () => placeRef.current(), row: () => rowRef.current, replaceBubble: (open) => setBubbleReplaced(open),
+      place: () => placeRef.current(), row: (active) => rowRef.current(active), replaceBubble: (open) => setBubbleReplaced(open),
     };
   }, [sel, words, version, altVersion, book, chapter]);
 
@@ -1119,7 +1120,7 @@ export default function Reader() {
     </View>
   );
 
-  const bubbleRow = ctx ? (
+  const makeRow = (active?: string) => ctx ? (
     <View style={styles.bubbleRow}>
       {COLORS.map((col) => (
         <Swatch key={col} size={28} color={col} label={t(`Highlight ${t(col)}`)} onPress={() => highlight(col)} />
@@ -1128,11 +1129,12 @@ export default function Reader() {
       <BubbleButton icon="notes" label="Note" onPress={() => { const n = existing || draft('yellow'); setSel(null); openNoteEditor(app, n); }} />
       <BubbleButton icon="copy" label="Copy" onPress={copy} />
       {actions.map((a) => (
-        <BubbleButton key={a.id} icon={ACTION_ICON[a.id] || a.icon} label={a.label} onPress={() => a.onPress(ctx)} />
+        <BubbleButton key={a.id} icon={ACTION_ICON[a.id] || a.icon} label={a.label} on={a.id === active} onPress={() => a.onPress(ctx)} />
       ))}
     </View>
   ) : null;
-  rowRef.current = bubbleRow;
+  const bubbleRow = makeRow();
+  rowRef.current = makeRow;
   placeRef.current = () => {
     if (!sel || !hs || !he) return null;
     const oneLine = Math.abs(hs.y - he.y) < 4;
@@ -1297,7 +1299,7 @@ export default function Reader() {
 }
 
 /** A round icon button in the selection bubble (.bubble-btn: 36px, a 22px icon in the app's colour). */
-function BubbleButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+function BubbleButton({ icon, label, onPress, on }: { icon: IconName; label: string; onPress: () => void; on?: boolean }) {
   const c = useColors();
   const tip = useTip(t(label));
   return (
@@ -1305,8 +1307,13 @@ function BubbleButton({ icon, label, onPress }: { icon: IconName; label: string;
       {...tip}
       accessibilityRole="button"
       accessibilityLabel={t(label)}
+      accessibilityState={on ? { expanded: true } : undefined}
       onPress={onPress}
-      style={({ pressed }) => [styles.bubbleBtn, pressed && { backgroundColor: c.scheme === 'dark' ? 'rgba(143,220,196,0.14)' : 'rgba(0,107,88,0.14)' }]}>
+      style={({ pressed }) => [
+        styles.bubbleBtn,
+        // (.dict-btn[aria-expanded="true"]: the app's colour at 16%; :active, at 14%)
+        on ? { backgroundColor: c.scheme === 'dark' ? 'rgba(143,220,196,0.16)' : 'rgba(0,107,88,0.16)' } : pressed && { backgroundColor: c.scheme === 'dark' ? 'rgba(143,220,196,0.14)' : 'rgba(0,107,88,0.14)' },
+      ]}>
       <AnyIcon name={icon} size={22} color={c.primary} />
     </Pressable>
   );

@@ -207,7 +207,7 @@ const CREDIT_MULTI = `Translation: Youdao · ${CREDIT_ONE}`;
 
 const styles = StyleSheet.create({
   // .sel-toolbar: padding 10px 12px 6px, radius 28, column, gap 4
-  bar: { position: 'absolute', borderRadius: 28, paddingTop: 10, paddingHorizontal: 12, paddingBottom: 6, alignItems: 'center' },
+  bar: { position: 'absolute', borderRadius: 28, paddingTop: 10, paddingHorizontal: 12, paddingBottom: 6, alignItems: 'center', gap: 4 },
   arrow: { position: 'absolute', width: 14, height: 14, borderRadius: 2, transform: [{ rotate: '45deg' }] },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   // .dict: padding 8px 6px 2px
