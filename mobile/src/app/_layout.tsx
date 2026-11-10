@@ -6,6 +6,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import '../features/words/commentaryLink'; // commentary text -> the dictionary panel
 import { ChatOverlay } from '../features/chat/overlay';
+import { DictionaryOverlay } from '../features/words/bubble';
 import { Integrations } from '../features/integrations';
 import { ShelfOverlays } from '../features/shelf/ui';
 import { OverlayHost } from '../components/overlay';
@@ -75,6 +76,8 @@ export default function RootLayout() {
         {/* Chat, the dictionary and commentaries plugged into the reader (src/features/integrations.tsx). */}
         <Integrations />
         <ChatOverlay />
+        {/* The dictionary bubble over the text (openDictionary, src/features/words). */}
+        <DictionaryOverlay />
         {/* Notices, sheets, menus and questions over every screen. */}
         <OverlayHost />
         <ShelfOverlays />

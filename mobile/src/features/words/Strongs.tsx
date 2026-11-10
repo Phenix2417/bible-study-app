@@ -1,23 +1,34 @@
-// A Strong's number (G3704, H430) on its own: the word, transliteration, how to say it (with a recording when
-// Wikimedia has one), Strong's meaning and the KJV's renderings. For Strong's numbers in commentary text.
+// A Strong's number (G3704, H430) on its own, as the web app shows one tapped in commentary text: a sheet with the word
+// big, its transliteration and number, how to say it (with a recording when Wikimedia has one), its meaning and the KJV's
+// renderings (public/app.js strongsSheet).
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text } from 'react-native';
+import { Text, View } from 'react-native';
 
-import { toast } from '../../components/overlay';
+import { openSheet, toast } from '../../components/overlay';
 import { t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
 import { strongsEntries, type StrongsWord, type WordCtx } from './data';
-import { Panel, StrongsEntry, type PanelCtx } from './sections';
+import { font } from './look';
+import { Panel, StrongsSheetBody, type PanelCtx } from './sections';
 
-export function StrongsView({ id }: { id: string }) {
+export const cleanStrongsId = (id: string) => String(id || '').toUpperCase().replace(/^([GH])0*(?=\d)/, '$1');
+
+/** Open a Strong's number's sheet (`w`: its entry, when already known). */
+export function openStrongs(id: string, w?: StrongsWord | null) {
+  const clean = cleanStrongsId(id);
+  openSheet(() => <StrongsView id={clean} known={w || undefined} />, { label: `Strong's ${clean}` });
+}
+
+export function StrongsView({ id, known }: { id: string; known?: StrongsWord }) {
   const app = useApp();
   const c = useColors();
-  const lang = useLang();
+  useLang();
   const ctx = useMemo<WordCtx>(() => ({ server: app.server, api: app.api }), [app.server, app.api]);
-  const [w, setW] = useState<StrongsWord | null | undefined | 'error'>(undefined);
+  const [w, setW] = useState<StrongsWord | null | undefined | 'error'>(known);
   useEffect(() => {
+    if (known) return;
     let live = true;
     strongsEntries(ctx, [id])
       .then((m) => live && setW(m.get(id) || null))
@@ -35,27 +46,14 @@ export function StrongsView({ id }: { id: string }) {
     lookUp: () => {},
     notify: (msg) => toast(msg),
   };
-  const greek = id[0] === 'G';
   return (
     <Panel.Provider value={panel}>
-      <ScrollView contentContainerStyle={styles.page}>
-        {w === undefined ? <ActivityIndicator color={c.primary} /> : null}
-        {w === 'error' ? <Text style={{ color: c.muted }}>{t("Couldn't load the dictionary. Check your connection.")}</Text> : null}
-        {w === null ? <Text style={{ color: c.muted }}>{`Strong's ${id}: —`}</Text> : null}
-        {w && w !== 'error' ? (
-          <>
-            <Text style={{ color: c.muted, fontSize: 13 }}>
-              {greek ? (lang === 'zh' ? '希腊文' : 'Greek') : lang === 'zh' ? '希伯来文' : 'Hebrew'} · Strong's {id}
-            </Text>
-            <StrongsEntry w={w} big />
-            <Text style={{ color: c.muted, fontSize: 11 }}>Strong's Greek and Hebrew dictionaries (1890, 1894) · Open Scriptures, CC BY-SA</Text>
-          </>
-        ) : null}
-      </ScrollView>
+      <View>
+        {w === undefined ? <Text style={[font(16), { color: c.muted }]}>…</Text> : null}
+        {w === 'error' ? <Text style={[font(16), { color: c.muted }]}>{t("Couldn't load the dictionary. Check your connection.")}</Text> : null}
+        {w === null ? <Text style={[font(16), { color: c.muted }]}>{`Strong's ${id}: —`}</Text> : null}
+        {w && w !== 'error' ? <StrongsSheetBody id={id} w={w} /> : null}
+      </View>
     </Panel.Provider>
   );
 }
-
-const styles = StyleSheet.create({
-  page: { padding: 20, gap: 12, maxWidth: 720, width: '100%', alignSelf: 'center' },
-});
