@@ -3,12 +3,12 @@
 // drag, the time, a button back to it in the chat, and ×. The last one to start playing is the one it follows.
 // Players say what they're doing through a Media handle: follow() when they start, changed() as they go, unfollow()
 // when they end or go away.
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react';
-import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
+import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 
 import { t, useLang } from '../../lib/i18n';
 import { useColors } from '../../theme';
+import { FilledIcon, Icon, T } from './ui';
 import { clock } from './format';
 
 export type Media = {
@@ -99,18 +99,16 @@ export function MiniPlayer({
         height.current = e.nativeEvent.layout.height;
         onVisible?.(true, height.current);
       }}
-      style={[styles.bar, { backgroundColor: c.card, borderColor: c.border }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={t(playing ? 'Pause' : 'Play')} hitSlop={8} onPress={() => (playing ? media.pause() : media.play())} style={styles.btn}>
-        <Ionicons name={playing ? 'pause' : 'play'} size={24} color={c.text} />
+      style={styles.bar}>
+      <Pressable testID="mini-play" accessibilityRole="button" accessibilityLabel={t(playing ? 'Pause' : 'Play')} hitSlop={8} onPress={() => (playing ? media.pause() : media.play())} style={styles.btn}>
+        <Filled name={playing ? 'pause' : 'play'} />
       </Pressable>
       <View style={{ flex: 1, gap: 2 }}>
         <Seek fraction={dur ? time / dur : 0} duration={dur} onSeek={(f) => dur && media.seek(f * dur)} />
-        <Text style={{ color: c.muted, fontSize: 12, fontVariant: ['tabular-nums'] }}>
-          {clock(time)} / {clock(dur)}
-        </Text>
+        <T style={styles.time}>{`${clock(time)} / ${clock(dur)}`}</T>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={t('Show in chat')} hitSlop={8} onPress={() => onShow(media.anchor)} style={styles.btn}>
-        <Ionicons name={media.kind === 'video' ? 'videocam-outline' : 'mic-outline'} size={22} color={c.text} />
+        <View style={styles.shadow}><Icon name={media.kind === 'video' ? 'video' : 'mic'} size={28} color="#fff" /></View>
       </Pressable>
       <Pressable
         accessibilityRole="button"
@@ -121,7 +119,7 @@ export function MiniPlayer({
           unfollow(media);
         }}
         style={styles.btn}>
-        <Ionicons name="close" size={22} color={c.text} />
+        <View style={styles.shadow}><Icon name="close" size={28} color="#fff" /></View>
       </Pressable>
     </View>
     </View>
@@ -152,23 +150,31 @@ function Seek({ fraction, duration, onSeek }: { fraction: number; duration: numb
       }}
       onResponderTerminate={() => setDragging(null)}
       style={styles.seek}>
-      <View pointerEvents="none" style={[styles.track, { backgroundColor: c.surface }]}>
-        <View style={{ width: `${f * 100}%`, height: '100%', backgroundColor: c.primary, borderRadius: 2 }} />
+      <View pointerEvents="none" style={[styles.track, { backgroundColor: 'rgba(255,255,255,0.35)' }]}>
+        <View style={{ width: `${f * 100}%`, height: '100%', backgroundColor: '#fff', borderRadius: 2 }} />
       </View>
-      <View pointerEvents="none" style={[styles.knob, { left: `${f * 100}%`, backgroundColor: c.primary }]} />
+      <View pointerEvents="none" style={[styles.knob, { left: `${f * 100}%`, backgroundColor: '#fff' }]} />
     </View>
   );
 }
 
+/** The play / pause icon, filled (.mini-play .line-icon { fill: currentColor }). */
+function Filled({ name }: { name: 'play' | 'pause' }) {
+  return (
+    <View style={styles.shadow}>
+      <FilledIcon name={name} size={28} color="#fff" />
+    </View>
+  );
+}
+
+// (styles.css .mini-player: see-through dark, white controls, over the bottom of the messages)
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', left: 10, right: 10, bottom: 8, alignItems: 'center' },
-  bar: {
-    width: '100%', flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 6,
-    borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, maxWidth: 560,
-    elevation: 6, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 3 },
-  },
-  btn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  seek: { height: 22, justifyContent: 'center' },
+  wrap: { position: 'absolute', left: 4, right: 4, bottom: 12 }, // (sticky at the bottom of the list, inside its 12 of padding)
+  bar: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 4, borderRadius: 14, backgroundColor: 'rgba(20,20,22,0.38)' },
+  btn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', paddingBottom: 6.6 }, // (.icon-btn: its icon 28 across)
+  shadow: { filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.5))' } as any,
+  time: { color: '#fff', fontSize: 11, opacity: 0.95, fontVariant: ['tabular-nums'], textShadowColor: 'rgba(0,0,0,0.5)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2 },
+  seek: { height: 18, justifyContent: 'center' },
   track: { height: 4, borderRadius: 2, overflow: 'hidden' },
-  knob: { position: 'absolute', width: 12, height: 12, borderRadius: 6, marginLeft: -6, top: 5 },
+  knob: { position: 'absolute', width: 14, height: 14, borderRadius: 7, marginLeft: -7, top: 2 },
 });
