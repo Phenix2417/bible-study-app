@@ -2,7 +2,6 @@
 // date lines and, in groups, who wrote each; a long press on a message for Copy, Quote, Forward, Edit, Save, Delete;
 // the box to write in, with a verse, quote or edit waiting above it and the + panel (verse, note, photos and videos,
 // recording, voice, file) under it. New messages are fetched every few seconds while it's open.
-import Ionicons from '@expo/vector-icons/Ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
@@ -10,7 +9,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
+  Animated,
   AppState as RNAppState,
   KeyboardAvoidingView,
   Linking,
@@ -18,24 +17,23 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
   type ScrollViewInstance,
   type TextInputInstance,
   type TextInputKeyPressEvent,
+  type ViewInstance,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button } from '../../components/ui';
 import { noteRef } from '../../lib/bible';
 import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
-import { Avatar, Row, chooseChat, groupMembersSheet, menuSheet, type MenuItem } from '../../features/chat/components';
+import { Avatar, Row, chooseChat, groupMembersSheet } from '../../features/chat/components';
 import { ExpiryLine, FileView, LinkEmbeds, VerseCard, fileActions } from '../../features/chat/content';
 import { avatarColor, convKey, dayLine, displayName, fileLabel, linkParts, noteVerse, splitQuote, verseRef } from '../../features/chat/format';
-import { Muted, SheetTitle, confirmSheet, openSheet } from '../../features/chat/overlay';
+import { ConfirmText, Muted, SheetActions, SheetTitle, closeMenus, confirmSheet, openMessageMenu, openMoreMenu, openSheet } from '../../features/chat/overlay';
 import { MiniPlayer } from '../../features/chat/mini';
 import { goToChatList, goToReader } from '../../features/chat/nav';
 import { pickedFromAsset, recordVideo, recordVoice } from '../../features/chat/record';
@@ -52,6 +50,7 @@ import {
 } from '../../features/chat/store';
 import { chatKeyOf, isBookRef, messagesPath, parseChatKey, type ChatTarget, type Group, type Message, type VerseRef } from '../../features/chat/types';
 import { uploadToChat, useUploads, type PickedFile } from '../../features/chat/upload';
+import { FONT, Field, FilledBtn, Icon, LH, RoundBtn, T, TextBtn, TitleBar, type IconName } from '../../features/chat/ui';
 
 const sigOf = (m: Message) => `${m.id}:${m.editedAt || ''}:${m.deleted ? 1 : 0}`;
 const sigList = (l: Message[]) => l.map(sigOf).join(',');
@@ -80,6 +79,18 @@ export default function Conversation() {
   const [quoting, setQuoting] = useState<{ id: number; text: string } | null>(null);
   const [flash, setFlash] = useState<number | null>(null);
   const [farFromEnd, setFarFromEnd] = useState(false);
+  const [menuOn, setMenuOn] = useState(false); // (the ⋯ menu is open)
+  const [menuFor, setMenuFor] = useState<number | null>(null); // (the message whose menu is open)
+  const [inputH, setInputH] = useState(0);
+  const [panelW, setPanelW] = useState(0);
+  const insets = useSafeAreaInsets();
+  const moreBtn = useRef<ViewInstance>(null);
+  const listTop = useRef<number | null>(null);
+  // The + turns into × (45°) while its panel is open.
+  const turn = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(turn, { toValue: plus ? 1 : 0, duration: 150, useNativeDriver: Platform.OS !== 'web' }).start();
+  }, [plus, turn]);
   const attached = store.attach[key] || null;
   const uploads = useUploads(key);
 
@@ -174,9 +185,9 @@ export default function Conversation() {
 
   if (!chat) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: c.background, padding: 20 }}>
-        <Text style={{ color: c.danger }}>{t('Not found')}</Text>
-      </SafeAreaView>
+      <View style={{ flex: 1, backgroundColor: c.background, padding: 20 }}>
+        <T style={{ color: c.danger }}>{t('Not found')}</T>
+      </View>
     );
   }
 
@@ -216,9 +227,9 @@ export default function Conversation() {
       target = shown.current.find((x) => !x.deleted && want && plainText(x).replace(/\s+/g, ' ').trim().startsWith(want))?.id ?? null;
     }
     if (target == null || !lineY.current.has(target)) return toast('The original message isn’t in this chat any more.');
-    scroll.current?.scrollTo({ y: Math.max(0, lineY.current.get(target)! - 120), animated: true });
+    scroll.current?.scrollTo({ y: Math.max(0, lineY.current.get(target)! - (view.current.h - (lineH.current.get(target) || 0)) / 2), animated: true });
     setFlash(target);
-    setTimeout(() => setFlash((f) => (f === target ? null : f)), 1300);
+    setTimeout(() => setFlash((f) => (f === target ? null : f)), 500);
   };
 
   const send = async () => {
@@ -263,6 +274,7 @@ export default function Conversation() {
     const body = `↪ [${source.conv}#${source.id}] ${String(source.from).replace(/\n/g, ' ').slice(0, 100)}\n${rest.trim()}`;
     chooseChat({
       title: t('Forward to'),
+      label: 'Forward to',
       chats,
       withNote: true,
       onPick: async (x, note) => {
@@ -283,18 +295,27 @@ export default function Conversation() {
       toast(e?.message || 'Something went wrong.');
     }
   };
-  // The menu for a message (in the usual order: copy, quote, forward, edit; what can be done with a file; delete last).
-  const messageMenu = (m: Message) => {
+  // The menu for a message: a dark bar of buttons just over the point touched, as in WeChat (in the usual order: copy,
+  // quote, forward, edit; what can be done with a file; delete last).
+  const messageMenu = (m: Message, at: { x: number; y: number }, rect: { x: number; y: number; width: number; height: number }) => {
     const rest = splitQuote(m.body).rest.trim();
-    const items: (MenuItem | null)[] = [
-      m.file && !m.ref && !rest ? null : { label: 'Copy', icon: 'copy-outline', run: () => Clipboard.setStringAsync(plainText(m)).then(() => toast('Copied')) },
-      { label: 'Quote', icon: 'chatbox-ellipses-outline', run: () => startQuote(m) },
-      m.file?.expired && !m.ref && !rest ? null : { label: 'Forward', icon: 'arrow-redo-outline', run: () => forward(m) },
-      m.mine && rest ? { label: 'Edit', icon: 'pencil-outline', run: () => startEdit(m) } : null,
+    const items = [
+      m.file && !m.ref && !rest ? null : { label: 'Copy', icon: 'copy' as IconName, run: () => Clipboard.setStringAsync(plainText(m)).then(() => toast('Copied')) },
+      { label: 'Quote', icon: 'quote' as IconName, run: () => startQuote(m) },
+      m.file?.expired && !m.ref && !rest ? null : { label: 'Forward', icon: 'forward' as IconName, run: () => forward(m) },
+      m.mine && rest ? { label: 'Edit', icon: 'pencil' as IconName, run: () => startEdit(m) } : null,
       ...(m.file ? fileActions(api, server, m.file, { save: m.file.kind !== 'audio' }) : []),
-      m.mine ? { label: 'Delete', icon: 'trash-outline', danger: true, run: () => removeMessage(m) } : null,
-    ];
-    menuSheet(null, items.filter(Boolean) as MenuItem[]);
+      m.mine ? { label: 'Delete', icon: 'trash' as IconName, run: () => removeMessage(m) } : null,
+    ].filter(Boolean) as { label: string; icon: IconName; run: () => void }[];
+    const show = (top: number) => {
+      setMenuFor(m.id);
+      openMessageMenu(at, rect, items, { areaTop: top, onClose: () => setMenuFor((x) => (x === m.id ? null : x)) });
+    };
+    if (listTop.current != null) return show(listTop.current);
+    scroll.current?.measureInWindow?.((_x: number, y: number) => {
+      listTop.current = y;
+      show(y);
+    }) ?? show(8);
   };
 
   /* ----- sending files, verses and notes ----- */
@@ -323,7 +344,7 @@ export default function Conversation() {
       <>
         <SheetTitle>{t('Share a note')}</SheetTitle>
         {notes.length ? (
-          notes.map((n) => (
+          <View style={{ gap: 8 }}>{notes.map((n) => (
             <Pressable
               key={n.id}
               onPress={async () => {
@@ -334,27 +355,26 @@ export default function Conversation() {
                   show([...shown.current, m]);
                 }
               }}
-              style={({ pressed }) => [styles.notePick, { borderColor: c.border, backgroundColor: pressed ? c.surface : c.card }]}>
-              <Text style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>{noteRef(n, getLang() === 'zh')}</Text>
-              <Text style={{ color: c.text, fontStyle: 'italic' }} numberOfLines={2}>{n.quote.slice(0, 120)}</Text>
-              {n.body ? <Text style={{ color: c.text }} numberOfLines={2}>{n.body.slice(0, 120)}</Text> : null}
+              style={[styles.notePick, { backgroundColor: c.surface }]}>
+              <T style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>{noteRef(n, getLang() === 'zh')}</T>
+              <T style={{ color: c.text, fontSize: 15, lineHeight: 15 * LH, fontFamily: SERIF_WEB, borderRadius: 8 }} numberOfLines={2}>{n.quote.slice(0, 120)}</T>
+              {n.body ? <T style={{ color: c.muted, fontSize: 14, opacity: 0.85 }} numberOfLines={2}>{n.body.slice(0, 120)}</T> : null}
             </Pressable>
-          ))
+          ))}</View>
         ) : (
           <Muted>{t('No notes yet. In the Bible tab, hold a word to start a highlight.')}</Muted>
         )}
       </>
-    ));
+    ), { label: 'Share a note' });
   };
   const shareVerseHere = () =>
     openSheet((close) => (
       <>
         <SheetTitle>{t('Share a verse')}</SheetTitle>
-        <Muted>{t('In the Bible tab, select the verses, then tap Share to chat in the bubble: they come back to this chat.')}</Muted>
-        <View style={styles.sheetActions}>
-          <View style={{ flex: 1 }} />
-          <Button label={t('Cancel')} variant="plain" onPress={close} />
-          <Button
+        <ConfirmText>{t('In the Bible tab, select the verses, then tap Share to chat in the bubble: they come back to this chat.')}</ConfirmText>
+        <SheetActions>
+          <TextBtn label={t('Cancel')} onPress={close} />
+          <FilledBtn
             label={t('Go to Bible')}
             onPress={() => {
               close();
@@ -363,33 +383,37 @@ export default function Conversation() {
               toast('Select the verses to share');
             }}
           />
-        </View>
+        </SheetActions>
       </>
-    ));
-  const plusItems: [string, React.ComponentProps<typeof Ionicons>['name'], () => void][] = [
-    ['Verse', 'book-outline', shareVerseHere],
-    ['Note', 'create-outline', pickNote],
-    ['Photos & videos', 'image-outline', pickMedia],
-    ['Record video', 'videocam-outline', () => recordVideo(sendFile)],
-    ['Voice', 'mic-outline', () => recordVoice(sendFile)],
-    ['File', 'document-outline', pickFiles],
+    ), { label: 'Share a verse' });
+  const plusItems: [string, IconName, () => void][] = [
+    ['Verse', 'read', shareVerseHere],
+    ['Note', 'notes', pickNote],
+    ['Photos & videos', 'image', pickMedia],
+    ['Record video', 'video', () => recordVideo(sendFile)],
+    ['Voice', 'mic', () => recordVoice(sendFile)],
+    ['File', 'file', pickFiles],
   ];
 
   /* ----- the ⋯ menu ----- */
-  const openMenu = () => {
-    if (chat.kind === 'group') {
-      return menuSheet(null, [
-        { label: 'Members', icon: 'people-outline', run: groupMembers },
-        { label: 'Add members', icon: 'person-add-outline', run: addMembers },
-        { label: 'Rename group', icon: 'pencil-outline', run: renameGroup },
-        { label: 'Leave group', icon: 'exit-outline', danger: true, run: leaveGroup },
-      ]);
-    }
-    menuSheet(null, [
-      { label: 'Can see my notes', icon: 'document-text-outline', toggle: { value: !!friendUser?.sharing, set: setSharing } },
-      { label: 'Remove friend', icon: 'person-remove-outline', danger: true, run: removeFriend },
-    ]);
-  };
+  const openMenu = () =>
+    moreBtn.current?.measureInWindow((x, y, width, height) => {
+      setMenuOn(true);
+      openMoreMenu(
+        { x, y, width, height },
+        chat.kind === 'group'
+          ? [
+              { id: 'group-members', label: 'Members', icon: 'friends', run: groupMembers },
+              { id: 'group-rename', label: 'Rename group', icon: 'pencil', run: renameGroup },
+              { id: 'group-leave', label: 'Leave group', icon: 'close', run: leaveGroup },
+            ]
+          : [
+              { id: 'friend-share', label: 'Can see my notes', icon: 'notes', toggle: { get: () => !!friendUser?.sharing, set: setSharing } },
+              { id: 'friend-remove', label: 'Remove friend', icon: 'close', run: removeFriend },
+            ],
+        { onClose: () => setMenuOn(false) },
+      );
+    });
   async function setSharing(on: boolean) {
     try {
       await api('PUT', `/api/friends/${chat!.id}/sharing`, { enabled: on });
@@ -425,21 +449,20 @@ export default function Conversation() {
       <>
         <SheetTitle>{name}</SheetTitle>
         {(group?.members || []).map((u) => (
-          <Row key={u.id} left={<Avatar name={displayName(u)} size={38} />} title={displayName(u)} sub={`@${u.username}`} />
+          <Row key={u.id} left={<Avatar name={displayName(u)} />} title={displayName(u)} sub={`@${u.username}`} />
         ))}
-        <View style={styles.sheetActions}>
-          <View style={{ flex: 1 }} />
-          <Button label={t('Done')} variant="plain" onPress={close} />
-          <Button
+        <SheetActions>
+          <TextBtn label={t('Done')} onPress={close} />
+          <FilledBtn
             label={t('Add members')}
             onPress={() => {
               close();
               addMembers();
             }}
           />
-        </View>
+        </SheetActions>
       </>
-    ));
+    ), { label: 'Members' });
   }
   function renameGroup() {
     openSheet((close) => <RenameGroup current={name} onCancel={close} onSave={async (n) => {
@@ -451,7 +474,7 @@ export default function Conversation() {
       } catch (e: any) {
         toast(e?.message || 'Something went wrong.');
       }
-    }} />);
+    }} />, { label: 'Rename group' });
   }
   async function leaveGroup() {
     const ok = await confirmSheet({ title: `Leave ${name}?`, message: "You won't see this group's messages any more.", action: 'Leave' });
@@ -470,37 +493,44 @@ export default function Conversation() {
   // Enter sends on a computer keyboard (Shift+Enter: a new line).
   const onKeyPress = (e: TextInputKeyPressEvent) => {
     const ne: any = e.nativeEvent;
-    if (Platform.OS === 'web' && ne.key === 'Enter' && !ne.shiftKey && !ne.isComposing) {
+    if (Platform.OS === 'web' && ne.key === 'Enter' && !ne.shiftKey && !ne.isComposing && (globalThis as any).matchMedia?.('(pointer: fine)').matches) {
       (e as any).preventDefault?.();
       send();
     }
   };
+  const togglePlus = () => {
+    const open = !plus;
+    if (open) {
+      input.current?.blur();
+      setTimeout(() => scroll.current?.scrollToEnd({ animated: false }), 0);
+    }
+    setPlus(open);
+  };
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: c.background }}>
-      <View style={[styles.head, { borderBottomColor: c.border }]}>
-        <Pressable accessibilityLabel={t('Back to Chat')} hitSlop={10} onPress={goToChatList} style={styles.headBtn}>
-          <Ionicons name="chevron-back" size={26} color={c.text} />
-        </Pressable>
-        <View style={{ flex: 1, alignItems: 'center', minWidth: 0 }}>
-          <Text style={{ color: c.text, fontSize: 17, fontWeight: '700' }} numberOfLines={1}>{name}</Text>
-          {sub ? <Text style={{ color: c.muted, fontSize: 12 }} numberOfLines={1}>{sub}</Text> : null}
+    <View style={{ flex: 1, backgroundColor: c.background }}>
+      <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.head}>
+          <TitleBar
+            title={name}
+            sub={<T testID="chat-sub" style={{ fontSize: 12, color: c.muted }} numberOfLines={1}>{sub}</T>}
+            onBack={goToChatList}
+            backLabel="Back to Chat"
+            menu={<RoundBtn ref={moreBtn} testID="conv-more" icon="more" label="More options" size={48} iconSize={26} on={menuOn} onPress={openMenu} />}
+          />
         </View>
-        <Pressable accessibilityLabel={t('More options')} hitSlop={10} onPress={openMenu} style={styles.headBtn}>
-          <Ionicons name="ellipsis-horizontal" size={24} color={c.text} />
-        </Pressable>
-      </View>
 
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minHeight: 0 }}>
           <ScrollView
             ref={scroll}
+            testID="chat-msgs"
             onLayout={(e) => {
               view.current = { ...view.current, h: e.nativeEvent.layout.height };
+              listTop.current = null;
               miniCheck.current();
             }}
             // (Room below the last message for the mini player, while it shows.)
-            contentContainerStyle={[styles.list, miniH ? { paddingBottom: 12 + miniH + 8 } : null]}
+            contentContainerStyle={[styles.list, miniH ? { paddingBottom: 12 + miniH } : null]}
             keyboardShouldPersistTaps="handled"
             scrollEventThrottle={100}
             onScroll={(e) => {
@@ -510,7 +540,8 @@ export default function Conversation() {
               fromEndNow.current = fromEnd;
               view.current = { y: contentOffset.y, h: layoutMeasurement.height };
               miniCheck.current();
-              setFarFromEnd(fromEnd > Math.max(300, layoutMeasurement.height * 0.8));
+              closeMenus(); // (a menu belongs to where it was opened)
+              setFarFromEnd(fromEnd >= Math.max(300, layoutMeasurement.height * 0.8));
             }}
             onContentSizeChange={() => {
               if (atBottom.current || first.current) {
@@ -518,32 +549,33 @@ export default function Conversation() {
                 if (messages?.length) first.current = false;
               }
             }}>
-            {error ? <Text style={{ color: c.danger, textAlign: 'center' }}>{t(error)}</Text> : null}
-            {!messages && !error ? <ActivityIndicator color={c.primary} style={{ marginTop: 30 }} /> : null}
-            {messages && !messages.length ? <Text style={{ color: c.muted, textAlign: 'center', marginTop: 30 }}>{t('No messages yet.')}</Text> : null}
+            {error ? <T style={{ color: c.danger, marginBottom: 16 }}>{t(error)}</T> : null}
+            {!messages && !error ? <T style={{ color: c.muted, fontSize: 14, marginTop: 4 }}>{t('Loading…')}</T> : null}
+            {messages && !messages.length ? <T style={{ color: c.muted, fontSize: 14, marginTop: 4 }}>{t('No messages yet.')}</T> : null}
             {messages?.map((m, i) => {
               const prev = messages[i - 1];
               const newDay = !prev || m.createdAt - prev.createdAt > 30 * 60000 || new Date(m.createdAt).toDateString() !== new Date(prev.createdAt).toDateString();
               const from = m.mine ? user : m.from || friendUser || null;
-              return (
-                <View
+              return [
+                newDay ? (
+                  <T key={`d${m.id}`} style={[styles.day, { color: c.muted, backgroundColor: c.surface }]}>{dayLine(m.createdAt)}</T>
+                ) : null,
+                <MessageLine
                   key={m.id}
-                  onLayout={(e) => {
-                    lineY.current.set(m.id, e.nativeEvent.layout.y);
-                    lineH.current.set(m.id, e.nativeEvent.layout.height);
-                  }}>
-                  {newDay ? <Text style={[styles.day, { color: c.muted }]}>{dayLine(m.createdAt)}</Text> : null}
-                  <MessageLine
-                    m={m}
-                    from={from}
-                    group={chat.kind === 'group'}
-                    here={convKey(chat, user?.id || 0)}
-                    flash={flash === m.id}
-                    onMenu={() => !m.deleted && messageMenu(m)}
-                    onGoTo={goToMessage}
-                  />
-                </View>
-              );
+                  m={m}
+                  from={from}
+                  group={chat.kind === 'group'}
+                  here={convKey(chat, user?.id || 0)}
+                  flash={flash === m.id}
+                  menuOn={menuFor === m.id}
+                  onLayout={(y, h) => {
+                    lineY.current.set(m.id, y);
+                    lineH.current.set(m.id, h);
+                  }}
+                  onMenu={(at, rect) => !m.deleted && messageMenu(m, at, rect)}
+                  onGoTo={goToMessage}
+                />,
+              ];
             })}
           </ScrollView>
           <MiniPlayer
@@ -559,16 +591,22 @@ export default function Conversation() {
                 h = lineH.current.get(id) || 0;
               if (y == null) return;
               const room = view.current.h - miniH;
-              scroll.current?.scrollTo({ y: Math.max(0, h < room ? y - (room - h) / 2 : y - 8), animated: true });
+              scroll.current?.scrollTo({ y: Math.max(0, h < room ? y - (room - h) : y - 8), animated: true });
             }}
             onVisible={(on, height) => setMiniH(on ? height : 0)}
           />
           {farFromEnd ? (
             <Pressable
+              testID="chat-down"
               accessibilityLabel={t('Down to the latest')}
               onPress={() => scroll.current?.scrollToEnd({ animated: true })}
-              style={[styles.down, { backgroundColor: c.card, borderColor: c.border, bottom: 12 + (miniH ? miniH + 8 : 0) }]}>
-              <Ionicons name="arrow-down" size={22} color={c.text} />
+              style={[styles.down, { backgroundColor: c.primary, bottom: 12 + (miniH ? miniH : 0) }]}>
+              {({ pressed }) => (
+                <>
+                  <Icon name="arrowDown" size={24} color={c.onPrimary} />
+                  {pressed ? <Dim radius={24} /> : null}
+                </>
+              )}
             </Pressable>
           ) : null}
         </View>
@@ -579,38 +617,32 @@ export default function Conversation() {
             text={attached.text}
             onClose={() => setAttach(key, null)}
             label="Remove"
+            bar={c.highlight.yellow}
           />
         ) : null}
-        {quoting ? <Waiting text={quoting.text} onClose={() => setQuoting(null)} /> : null}
-        {editing ? <Waiting head={t('Edit message')} text={splitQuote(editing.body).rest} onClose={stopEditing} /> : null}
+        {quoting ? <Waiting text={quoting.text} onClose={() => setQuoting(null)} bar={c.muted} /> : null}
+        {editing ? <Waiting head={t('Edit message')} text={splitQuote(editing.body).rest} onClose={stopEditing} bar={c.primary} /> : null}
         {uploads.map((u) => (
-          <View key={u.id} style={[styles.upload, { borderTopColor: c.border }]}>
-            <View style={{ flex: 1, gap: 6 }}>
-              <Text style={{ color: c.text, fontSize: 14 }} numberOfLines={1}>{u.name}</Text>
-              <View style={[styles.track, { backgroundColor: c.surface }]}>
-                <View style={{ width: `${Math.round(u.progress * 100)}%`, height: '100%', backgroundColor: c.primary, borderRadius: 3 }} />
+          <View key={u.id} style={[styles.upload, { backgroundColor: c.surface }]}>
+            <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+              <T style={{ color: c.text, fontSize: 13 }} numberOfLines={1}>{u.name}</T>
+              <View style={[styles.track, { backgroundColor: c.border }]}>
+                <View style={{ width: `${Math.round(u.progress * 100)}%`, height: '100%', backgroundColor: c.primary }} />
               </View>
             </View>
-            <Pressable accessibilityLabel={t('Cancel')} hitSlop={8} onPress={u.cancel}>
-              <Ionicons name="close" size={22} color={c.muted} />
-            </Pressable>
+            <RoundBtn icon="close" label="Cancel" onPress={u.cancel} style={{ backgroundColor: c.surface }} />
           </View>
         ))}
 
-        <View style={[styles.bar, { borderTopColor: c.border }]}>
-          <Pressable
-            accessibilityLabel={t('Send more')}
-            accessibilityState={{ expanded: plus }}
-            hitSlop={6}
-            onPress={() => {
-              input.current?.blur();
-              setPlus((p) => !p);
-            }}
-            style={[styles.barBtn, { borderColor: c.text, transform: [{ rotate: plus ? '45deg' : '0deg' }] }]}>
-            <Ionicons name="add" size={22} color={c.text} />
+        <View style={[styles.bar, { borderTopColor: c.border, paddingBottom: plus ? 8 : 10 + insets.bottom }]}>
+          <Pressable testID="chat-plus" accessibilityLabel={t('Send more')} accessibilityState={{ expanded: plus }} onPress={togglePlus} style={[styles.round, { backgroundColor: c.surface }]}>
+            <Animated.View style={{ transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '45deg'] }) }] }}>
+              <Icon name="plus" size={20} color={c.primary} />
+            </Animated.View>
           </Pressable>
           <TextInput
             ref={input}
+            testID="chat-input"
             value={text}
             onChangeText={changeText}
             onFocus={() => setPlus(false)}
@@ -619,18 +651,19 @@ export default function Conversation() {
             maxLength={2000}
             placeholder={editing ? '' : t(attached ? 'Add a comment (optional)' : 'Say something…')}
             placeholderTextColor={c.muted}
-            style={[styles.input, { color: c.text, backgroundColor: c.card, borderColor: c.border }]}
+            onContentSizeChange={(e) => setInputH(e.nativeEvent.contentSize.height)}
+            style={[
+              styles.input,
+              { color: c.text, backgroundColor: c.card, borderColor: c.border, height: Math.max(INPUT_MIN, Math.min(140, text ? inputH + 2 : INPUT_MIN)) },
+              Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none' } as any),
+            ]}
           />
-          <Pressable
-            accessibilityLabel={t('Send')}
-            disabled={sending || (!text.trim() && !attached && !editing)}
-            onPress={send}
-            style={[styles.send, { backgroundColor: c.primary, opacity: sending || (!text.trim() && !attached) ? 0.5 : 1 }]}>
-            {sending ? <ActivityIndicator color={c.onPrimary} size="small" /> : <Ionicons name="send" size={18} color={c.onPrimary} />}
+          <Pressable testID="chat-send" accessibilityLabel={t('Send')} disabled={sending} onPress={send} style={[styles.round, { backgroundColor: c.primary }]}>
+            <Icon name="send" size={20} color={c.onPrimary} />
           </Pressable>
         </View>
         {plus ? (
-          <View style={[styles.plusPanel, { borderTopColor: c.border }]}>
+          <View testID="plus-panel" onLayout={(e) => setPanelW(e.nativeEvent.layout.width)} style={[styles.plusPanel, { borderTopColor: c.border, paddingBottom: 14 + insets.bottom }]}>
             {plusItems.map(([label, icon, run]) => (
               <Pressable
                 key={label}
@@ -639,61 +672,74 @@ export default function Conversation() {
                   setPlus(false);
                   run();
                 }}
-                style={styles.plusItem}>
-                <View style={[styles.plusIcon, { backgroundColor: c.card }]}>
-                  <Ionicons name={icon} size={26} color={c.text} />
-                </View>
-                <Text style={{ color: c.muted, fontSize: 12, textAlign: 'center' }}>{t(label)}</Text>
+                // (four to a row: grid-template-columns: repeat(4, 1fr), 8 between)
+                style={[styles.plusItem, { width: panelW ? (panelW - 8 - 24) / 4 : '22%' }]}>
+                {({ pressed }) => (
+                  <>
+                    <View style={[styles.plusIcon, { backgroundColor: c.surface }]}>
+                      <Icon name={icon} size={26} color={c.text} />
+                      {pressed ? <Dim radius={16} amount={0.08} /> : null}
+                    </View>
+                    <T style={{ color: c.text, fontSize: 12, textAlign: 'center' }}>{t(label)}</T>
+                  </>
+                )}
               </Pressable>
             ))}
           </View>
         ) : null}
       </KeyboardAvoidingView>
-    </SafeAreaView>
-  );
-}
-
-/** What waits above the box: a verse to send, a message being quoted or edited. */
-function Waiting({ head, text, onClose, label = 'Cancel' }: { head?: string; text: string; onClose: () => void; label?: string }) {
-  const c = useColors();
-  return (
-    <View style={[styles.waiting, { backgroundColor: c.card, borderTopColor: c.border }]}>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        {head ? <Text style={{ color: c.primary, fontSize: 13, fontWeight: '600' }} numberOfLines={1}>{head}</Text> : null}
-        <Text style={{ color: c.muted, fontSize: 13 }} numberOfLines={2}>{text}</Text>
-      </View>
-      <Pressable accessibilityLabel={t(label)} hitSlop={8} onPress={onClose}>
-        <Ionicons name="close" size={22} color={c.muted} />
-      </Pressable>
     </View>
   );
 }
 
+/** Darker by `amount` (brightness(1 - amount) on the web: the same as black at that opacity over it). */
+function Dim({ radius, mine, amount = 0.1 }: { radius?: number; mine?: boolean; amount?: number }) {
+  const r = radius != null ? { borderRadius: radius } : mine ? styles.bubbleMine : styles.bubbleTheirs;
+  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, r, { backgroundColor: `rgba(0,0,0,${amount})` }]} />;
+}
+
+// (a textarea of one row: its line, 10 above and below, its border)
+const INPUT_MIN = 16 * LH + 22;
+
+/** What waits above the box (.chat-attach): a verse to send, a message being quoted or edited. */
+function Waiting({ head, text, onClose, label = 'Cancel', bar }: { head?: string; text: string; onClose: () => void; label?: string; bar: string }) {
+  const c = useColors();
+  return (
+    <View testID="chat-attach" style={[styles.waiting, { backgroundColor: c.surface }]}>
+      <View style={{ flex: 1, minWidth: 0, borderLeftWidth: 3, borderLeftColor: bar, paddingLeft: 10 }}>
+        {head ? <T style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>{head}</T> : null}
+        <T style={{ color: c.text, fontSize: 15, lineHeight: 22.5, fontFamily: SERIF_WEB }} numberOfLines={2}>{text}</T>
+      </View>
+      <RoundBtn icon="close" label={label} onPress={onClose} style={{ backgroundColor: c.surface }} />
+    </View>
+  );
+}
+const SERIF_WEB = Platform.select({ ios: 'Georgia', android: 'serif', default: '"Noto Serif", Georgia, serif' });
+
 function RenameGroup({ current, onSave, onCancel }: { current: string; onSave: (n: string) => void; onCancel: () => void }) {
   useLang();
-  const c = useColors();
   const [n, setN] = useState(current);
   return (
     <>
       <SheetTitle>{t('Rename group')}</SheetTitle>
-      <Text style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>{t('Group name')}</Text>
-      <TextInput value={n} onChangeText={setN} maxLength={40} autoFocus style={[styles.input, { color: c.text, backgroundColor: c.card, borderColor: c.border, maxHeight: 50 }]} />
-      <View style={styles.sheetActions}>
-        <View style={{ flex: 1 }} />
-        <Button label={t('Cancel')} variant="plain" onPress={onCancel} />
-        <Button label={t('Save')} onPress={() => onSave(n)} disabled={!n.trim()} />
-      </View>
+      <Field label={t('Group name')} value={n} onChangeText={setN} maxLength={40} />
+      <SheetActions>
+        <TextBtn label={t('Cancel')} onPress={onCancel} />
+        <FilledBtn label={t('Save')} onPress={() => onSave(n)} />
+      </SheetActions>
     </>
   );
 }
 
-/** One message: an avatar and (in groups) the writer's name for others' messages, then its bubble. */
+/** One message (.chat-line): an avatar and (in groups) the writer's name for others' messages, then its bubble. */
 function MessageLine({
   m,
   from,
   group,
   here,
   flash,
+  menuOn,
+  onLayout,
   onMenu,
   onGoTo,
 }: {
@@ -702,101 +748,125 @@ function MessageLine({
   group: boolean;
   here: string;
   flash: boolean;
-  onMenu: () => void;
+  menuOn: boolean;
+  onLayout: (y: number, h: number) => void;
+  onMenu: (at: { x: number; y: number }, rect: { x: number; y: number; width: number; height: number }) => void;
   onGoTo: (id: number | null, words?: string) => void;
 }) {
   const c = useColors();
   const split = useMemo(() => splitQuote(m.body), [m.body]);
   const rest = split.rest.trim();
   const tint = avatarColor(displayName(from), c.scheme);
+  const ref = useRef<ViewInstance>(null);
+  const [held, setHeld] = useState(false);
   // A picture or video on its own fills the bubble.
   const media = !!m.file && !m.file.expired && !m.deleted && !m.ref && !rest && ['image', 'video'].includes(m.file.kind);
+  const menu = (x: number, y: number) =>
+    ref.current?.measureInWindow((bx, by, width, height) => onMenu({ x, y }, { x: bx, y: by, width, height }));
   const bubble = (
     <Pressable
-      onLongPress={onMenu}
-      delayLongPress={400}
-      // (A right click on a computer opens the menu too.)
-      {...(Platform.OS === 'web' ? ({ onContextMenu: (e: any) => (e.preventDefault(), onMenu()) } as any) : {})}
-      style={({ pressed }) => [
+      ref={ref}
+      testID="bubble"
+      onLongPress={(e) => {
+        setHeld(true);
+        menu(e.nativeEvent.pageX, e.nativeEvent.pageY);
+      }}
+      onPressOut={() => setHeld(false)}
+      delayLongPress={500}
+      // (A right click on a computer opens the menu too, where it's clicked.)
+      {...(Platform.OS === 'web' ? ({ onContextMenu: (e: any) => (e.preventDefault(), menu(e.nativeEvent.clientX, e.nativeEvent.clientY)) } as any) : {})}
+      style={[
         styles.bubble,
         m.mine ? styles.bubbleMine : styles.bubbleTheirs,
-        media ? { padding: 0, backgroundColor: 'transparent', minWidth: 170, overflow: 'visible', alignItems: m.mine ? 'flex-end' : 'flex-start' } : { backgroundColor: tint },
-        (pressed || flash) && { opacity: 0.75 },
-        flash && { borderWidth: 2, borderColor: c.primary },
+        media ? styles.media : { backgroundColor: tint },
+        flash && { boxShadow: `0 0 0 3px ${c.primary}` },
+        Platform.OS === 'web' && ({ userSelect: 'none', cursor: 'default', transitionProperty: 'box-shadow', transitionDuration: flash ? '0.15s' : '0.7s' } as any),
       ]}>
       {m.deleted ? (
-        <Text style={{ color: c.text, fontStyle: 'italic', opacity: 0.7 }}>{t('This message was deleted')}</Text>
+        <T style={[styles.text, { color: c.text, fontStyle: 'italic', opacity: 0.7 }]}>{t('This message was deleted')}</T>
       ) : (
         <>
           {split.fwd ? (
-            <Pressable
-              disabled={!(split.fwd.conv === here && split.fwd.id != null)}
-              onPress={() => onGoTo(split.fwd!.id)}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 5, opacity: 0.8 }}>
-              <Ionicons name="arrow-redo" size={13} color={c.text} />
-              <Text style={{ color: c.text, fontSize: 12 }}>{getLang() === 'zh' ? `转发自 ${split.fwd.from}` : `Forwarded from ${split.fwd.from}`}</Text>
+            <Pressable disabled={!(split.fwd.conv === here && split.fwd.id != null)} onPress={() => onGoTo(split.fwd!.id)} style={styles.fwd}>
+              <Icon name="forward" size={14} color={c.text} />
+              <T style={{ color: c.text, fontSize: 12 }}>{getLang() === 'zh' ? `转发自 ${split.fwd.from}` : `Forwarded from ${split.fwd.from}`}</T>
             </Pressable>
           ) : null}
           {split.quote ? (
-            <Pressable onPress={() => onGoTo(split.qid, split.quote.replace(/^[^:]{1,60}:\s*/, ''))} style={[styles.quote, { backgroundColor: 'rgba(127,127,127,0.16)' }]}>
-              <Text style={{ color: c.text, fontSize: 13, lineHeight: 18, opacity: 0.85 }} numberOfLines={3}>{split.quote}</Text>
+            <Pressable onPress={() => onGoTo(split.qid, split.quote.replace(/^[^:]{1,60}:\s*/, ''))} style={styles.quote}>
+              <T style={{ color: c.text, fontSize: 13, lineHeight: 18.2 }} numberOfLines={2}>{split.quote}</T>
             </Pressable>
           ) : null}
           {m.ref ? <VerseCard v={m.ref as VerseRef} /> : null}
           {rest ? (
-            <Text style={{ color: c.text, fontSize: 16, lineHeight: 22 }} selectable={Platform.OS === 'web'}>
-              {linkParts(split.rest.trim()).map((p, i) =>
+            <T style={[styles.text, { color: c.text }]}>
+              {linkParts(split.rest).map((p, i) =>
                 p.href ? (
-                  <Text key={i} style={{ color: c.primary, textDecorationLine: 'underline' }} onPress={() => Linking.openURL(p.href!).catch(() => {})}>
+                  <T key={i} style={[styles.text, { color: c.text, textDecorationLine: 'underline' }]} onPress={() => Linking.openURL(p.href!).catch(() => {})}>
                     {p.text}
-                  </Text>
+                  </T>
                 ) : (
                   p.text
                 ),
               )}
-            </Text>
+            </T>
           ) : null}
           {m.file ? <FileView f={m.file} mine={m.mine} anchor={m.id} /> : null}
-          {m.file && !m.file.expired && m.file.expiresAt ? <ExpiryLine f={m.file} align={m.mine ? 'right' : 'left'} /> : null}
+          {m.file && !m.file.expired && m.file.expiresAt ? <ExpiryLine f={m.file} media={media} align={m.mine ? 'right' : 'left'} /> : null}
           <LinkEmbeds text={m.body} />
-          {m.editedAt ? <Text style={{ color: c.text, fontSize: 11, opacity: 0.6, alignSelf: 'flex-end' }}>{t('Edited')}</Text> : null}
+          {m.editedAt ? <T style={{ color: c.text, fontSize: 11, opacity: 0.7, alignSelf: 'flex-end', marginTop: -4 }}>{t('Edited')}</T> : null}
         </>
       )}
+      {/* (held, or its menu open: a little darker — filter: brightness(.9)) */}
+      {held || menuOn ? <Dim radius={media ? 12 : undefined} mine={m.mine} /> : null}
     </Pressable>
   );
-  if (m.mine) return <View style={[styles.line, { justifyContent: 'flex-end' }]}>{bubble}</View>;
   return (
-    <View style={styles.line}>
-      <Avatar name={displayName(from) || '?'} size={36} />
-      <View style={{ flexShrink: 1, gap: 3, alignItems: 'flex-start' }}>
-        {group ? <Text style={{ color: c.muted, fontSize: 12 }}>{from ? displayName(from) : '—'}</Text> : null}
-        {bubble}
-      </View>
+    <View
+      testID="chat-line"
+      {...(m.mine ? ({ dataSet: { mine: '1' } } as any) : {})}
+      onLayout={(e) => onLayout(e.nativeEvent.layout.y, e.nativeEvent.layout.height)}
+      style={[styles.line, m.mine && styles.lineMine]}>
+      {m.mine ? (
+        bubble
+      ) : (
+        <>
+          <Avatar name={displayName(from) || '?'} size={36} />
+          <View style={styles.col}>
+            {group ? <T style={{ color: c.muted, fontSize: 12 }}>{from ? displayName(from) : '—'}</T> : null}
+            {bubble}
+          </View>
+        </>
+      )}
     </View>
   );
 }
 
+// (styles.css .chat-screen, .chat-msgs, .chat-line, .chat-bubble, .chat-bar, .chat-plus-panel, .chat-attach, .note-pick)
 const styles = StyleSheet.create({
-  head: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, gap: 4 },
-  headBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  list: { padding: 12, gap: 10, maxWidth: 820, width: '100%', alignSelf: 'center' },
-  day: { textAlign: 'center', fontSize: 12, marginVertical: 6 },
-  line: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  bubble: { paddingVertical: 9, paddingHorizontal: 13, gap: 8, maxWidth: 560, flexShrink: 1, overflow: 'hidden' },
-  bubbleMine: { borderTopLeftRadius: 16, borderTopRightRadius: 4, borderBottomLeftRadius: 16, borderBottomRightRadius: 16, marginLeft: 48 },
-  bubbleTheirs: { borderTopLeftRadius: 4, borderTopRightRadius: 16, borderBottomLeftRadius: 16, borderBottomRightRadius: 16, marginRight: 40 },
-  quote: { paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6 },
-  down: { position: 'absolute', right: 14, bottom: 12, width: 42, height: 42, borderRadius: 21, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
-  waiting: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth },
-  upload: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth },
-  track: { height: 6, borderRadius: 3, overflow: 'hidden' },
-  bar: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 10, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth },
-  barBtn: { width: 36, height: 36, borderRadius: 18, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', marginBottom: 2 },
-  input: { flex: 1, borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingTop: 9, paddingBottom: 9, fontSize: 16, maxHeight: 140, minHeight: 40 },
-  send: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  plusPanel: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 10, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, rowGap: 14 },
-  plusItem: { width: '25%', alignItems: 'center', gap: 6 },
-  plusIcon: { width: 58, height: 58, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  notePick: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, padding: 12, gap: 4 },
-  sheetActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  screen: { flex: 1, width: '100%', maxWidth: 680, alignSelf: 'center', paddingHorizontal: 16 },
+  head: { marginHorizontal: -16, zIndex: 2 },
+  list: { paddingVertical: 12, gap: 10 },
+  day: { alignSelf: 'center', fontSize: 12, borderRadius: 12, paddingVertical: 3, paddingHorizontal: 12, marginVertical: 4, overflow: 'hidden' },
+  line: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, maxWidth: '88%', alignSelf: 'flex-start' },
+  lineMine: { alignSelf: 'flex-end', justifyContent: 'flex-end' },
+  col: { flexShrink: 1, minWidth: 0, gap: 3 },
+  bubble: { paddingVertical: 9, paddingHorizontal: 13, gap: 8, minWidth: 0, flexShrink: 1 },
+  bubbleMine: { borderTopLeftRadius: 16, borderTopRightRadius: 4, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },
+  bubbleTheirs: { borderTopLeftRadius: 4, borderTopRightRadius: 16, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },
+  media: { paddingVertical: 0, paddingHorizontal: 0, backgroundColor: 'transparent', overflow: 'hidden', borderRadius: 12 },
+  text: { fontSize: 16, lineHeight: 24 },
+  fwd: { flexDirection: 'row', alignItems: 'center', gap: 6, opacity: 0.8, marginBottom: 4 },
+  quote: { paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6, backgroundColor: 'rgba(127,127,127,0.16)', opacity: 0.85 },
+  down: { position: 'absolute', right: 4, width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 14px rgba(0,0,0,0.3)', zIndex: 2 },
+  waiting: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, borderRadius: 14, paddingTop: 8, paddingBottom: 8, paddingLeft: 12, paddingRight: 6, marginTop: 6 },
+  upload: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, paddingVertical: 6, paddingLeft: 12, paddingRight: 6, marginTop: 6 },
+  track: { height: 4, borderRadius: 2, overflow: 'hidden' },
+  bar: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingTop: 8, borderTopWidth: 1 },
+  round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  input: { flex: 1, borderWidth: 1, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 10, fontSize: 16, lineHeight: 16 * LH, fontFamily: FONT },
+  plusPanel: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 14, columnGap: 8, paddingTop: 14, paddingHorizontal: 4, borderTopWidth: 1 },
+  plusItem: { alignItems: 'center', gap: 6 },
+  plusIcon: { width: 58, height: 58, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  notePick: { gap: 4, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 12 },
 });

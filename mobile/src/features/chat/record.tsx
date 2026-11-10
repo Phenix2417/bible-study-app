@@ -1,17 +1,16 @@
 // Recording to send in chat (public/app.js recordSheet): a voice message of up to a minute, played back before it's
 // sent or recorded again. A video, up to a minute too: with the phone's camera (expo-image-picker), or in a browser
 // with the page's own recorder.
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import { createElement, useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
-import { Button } from '../../components/ui';
 import { t, useLang } from '../../lib/i18n';
 import { useColors } from '../../theme';
 import { clock } from './format';
-import { Muted, SheetTitle, openSheet } from './overlay';
+import { SheetActions, SheetTitle, openSheet } from './overlay';
+import { FilledBtn, T, TextBtn, Icon, type IconName } from './ui';
 import { useVoiceRecorder, type Take } from './platform/recorder';
 import { toast } from './store';
 import type { PickedFile } from './upload';
@@ -20,7 +19,7 @@ const LIMIT = 60;
 const stamp = () => new Date().toISOString().replace(/\D/g, '').slice(0, 14);
 
 export function recordVoice(onSend: (f: PickedFile) => void) {
-  openSheet((close) => <VoiceRecorder close={close} onSend={(f) => { close(); onSend(f); }} />, { scroll: false });
+  openSheet((close) => <VoiceRecorder close={close} onSend={(f) => { close(); onSend(f); }} />, { label: 'Voice message' });
 }
 
 function VoiceRecorder({ onSend, close }: { onSend: (f: PickedFile) => void; close: () => void }) {
@@ -91,37 +90,40 @@ function VoiceRecorder({ onSend, close }: { onSend: (f: PickedFile) => void; clo
       : take ? 'Play it back, then send it or record again.'
         : 'Tap the red button to record a voice message (up to 1 minute).';
   return (
-    <View style={{ gap: 14 }}>
+    <>
       <SheetTitle>{t('Voice message')}</SheetTitle>
       <View style={[styles.stage, { backgroundColor: c.surface }]}>
-        <Ionicons name="mic" size={46} color={recording ? c.danger : c.muted} />
-      </View>
-      <Muted style={{ textAlign: 'center' }}>{t(hint)}</Muted>
-      <View style={{ alignItems: 'center', gap: 8 }}>
-        <Text style={{ color: c.text, fontVariant: ['tabular-nums'] }}>
-          {clock(take && !recording ? take.secs : secs)} / {clock(LIMIT)}
-        </Text>
-        {!take || recording ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t(recording ? 'Stop' : 'Record')}
-            disabled={allowed === false}
-            onPress={recording ? stop : start}
-            style={[styles.recBtn, { borderColor: c.text, opacity: allowed === false ? 0.4 : 1 }]}>
-            <View style={[recording ? styles.recStop : styles.recDot, { backgroundColor: '#e53935' }]} />
+        {take && !recording ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={t(playing ? 'Pause' : 'Play')} onPress={playBack} style={[styles.playBack, { backgroundColor: c.card }]}>
+            <Icon name={playing ? 'pause' : 'play'} size={26} color={c.text} />
+            <T style={{ color: c.text, fontSize: 14, fontVariant: ['tabular-nums'] }}>{clock(take.secs)}</T>
           </Pressable>
         ) : (
-          <Pressable accessibilityRole="button" accessibilityLabel={t(playing ? 'Pause' : 'Play')} onPress={playBack} style={[styles.recBtn, { borderColor: c.text }]}>
-            <Ionicons name={playing ? 'pause' : 'play'} size={30} color={c.text} />
-          </Pressable>
+          <Icon name="mic" size={40} color={c.muted} />
         )}
       </View>
-      <View style={styles.actions}>
-        {take && !recording ? <Button label={t('Record again')} variant="plain" onPress={start} /> : <Button label={t('Cancel')} variant="plain" onPress={close} />}
-        <View style={{ flex: 1 }} />
-        {take && !recording ? <Button label={t('Send')} onPress={send} /> : null}
+      <T style={[styles.hint, { color: c.muted }]}>{t(hint)}</T>
+      <View style={styles.controls}>
+        <View style={styles.side} />
+        <View style={styles.center}>
+          <T style={[styles.clock, { color: c.muted }]}>{`${clock(take && !recording ? take.secs : secs)} / ${clock(LIMIT)}`}</T>
+          {!take || recording ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t(recording ? 'Stop' : 'Record')}
+              disabled={allowed === false}
+              onPress={recording ? stop : start}
+              style={[styles.recBtn, { borderColor: c.border, opacity: allowed === false ? 0.4 : 1 }]}>
+              <View style={[recording ? styles.recStop : styles.recDot]} />
+            </Pressable>
+          ) : null}
+        </View>
+        <View style={styles.side} />
       </View>
-    </View>
+      <SheetActions left={take && !recording ? <TextBtn label={t('Record again')} onPress={start} /> : null}>
+        {take && !recording ? <FilledBtn label={t('Send')} onPress={send} /> : null}
+      </SheetActions>
+    </>
   );
 }
 
@@ -132,7 +134,7 @@ function VoiceRecorder({ onSend, close }: { onSend: (f: PickedFile) => void; clo
 export async function recordVideo(onSend: (f: PickedFile) => void) {
   if (Platform.OS === 'web') {
     if (!(globalThis as any).navigator?.mediaDevices?.getUserMedia || typeof (globalThis as any).MediaRecorder === 'undefined') return toast("This browser can't record here.");
-    openSheet((close) => <WebVideoRecorder close={close} onSend={(f) => { close(); onSend(f); }} />, { scroll: false });
+    openSheet((close) => <WebVideoRecorder close={close} onSend={(f) => { close(); onSend(f); }} />, { label: 'Record video' });
     return;
   }
   try {
@@ -248,45 +250,41 @@ function WebVideoRecorder({ onSend, close }: { onSend: (f: PickedFile) => void; 
   const hint = problem || (phase === 'recording' ? 'Recording… tap again to stop.' : phase === 'review' ? 'Play it back, then send it or record again.' : 'Tap the red button to record (up to 1 minute).');
   const videoStyle = { width: '100%', height: '100%', objectFit: 'cover', display: 'block', background: '#000' } as const;
   return (
-    <View style={{ gap: 14 }}>
+    <>
       <SheetTitle>{t('Record video')}</SheetTitle>
-      <View style={[styles.videoStage, { backgroundColor: '#000' }]}>
+      <View style={styles.videoStage}>
         {phase === 'review' && take
           ? createElement('video', { key: 'review', src: take.url, controls: true, playsInline: true, style: { ...videoStyle, objectFit: 'contain' } })
           : createElement('video', { key: 'live', ref: live, autoPlay: true, muted: true, playsInline: true, style: { ...videoStyle, transform: facing === 'user' ? 'scaleX(-1)' : undefined } })}
       </View>
-      <Muted style={{ textAlign: 'center' }}>{t(hint)}</Muted>
-      <View style={styles.recRow}>
-        <View style={styles.recSide}>
+      <T style={[styles.hint, { color: c.muted }]}>{t(hint)}</T>
+      <View style={styles.controls}>
+        <View style={styles.side}>
           {phase === 'live' ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={t('Switch camera')} onPress={flip} hitSlop={8}>
-              <Ionicons name="camera-reverse-outline" size={28} color={c.text} />
+            <Pressable accessibilityRole="button" accessibilityLabel={t('Switch camera')} onPress={flip} style={[styles.iconBtn, { backgroundColor: c.surface }]}>
+              <Icon name="flipCamera" size={24} color={c.text} />
             </Pressable>
           ) : null}
         </View>
-        <View style={{ alignItems: 'center', gap: 8 }}>
-          <Text style={{ color: c.text, fontVariant: ['tabular-nums'] }}>
-            {clock(phase === 'review' && take ? take.secs : secs)} / {clock(LIMIT)}
-          </Text>
+        <View style={styles.center}>
+          <T style={[styles.clock, { color: c.muted }]}>{`${clock(phase === 'review' && take ? take.secs : secs)} / ${clock(LIMIT)}`}</T>
           {phase !== 'review' ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t(phase === 'recording' ? 'Stop' : 'Record')}
               disabled={!!problem}
               onPress={phase === 'recording' ? stop : start}
-              style={[styles.recBtn, { borderColor: c.text, opacity: problem ? 0.4 : 1 }]}>
-              <View style={[phase === 'recording' ? styles.recStop : styles.recDot, { backgroundColor: '#e53935' }]} />
+              style={[styles.recBtn, { borderColor: c.border, opacity: problem ? 0.4 : 1 }]}>
+              <View style={[phase === 'recording' ? styles.recStop : styles.recDot]} />
             </Pressable>
           ) : null}
         </View>
-        <View style={styles.recSide} />
+        <View style={styles.side} />
       </View>
-      <View style={styles.actions}>
-        {phase === 'review' ? <Button label={t('Record again')} variant="plain" onPress={again} /> : <Button label={t('Cancel')} variant="plain" onPress={close} />}
-        <View style={{ flex: 1 }} />
-        {phase === 'review' ? <Button label={t('Send')} onPress={send} /> : null}
-      </View>
-    </View>
+      <SheetActions left={phase === 'review' ? <TextBtn label={t('Record again')} onPress={again} /> : null}>
+        {phase === 'review' ? <FilledBtn label={t('Send')} onPress={send} /> : null}
+      </SheetActions>
+    </>
   );
 }
 
@@ -302,13 +300,18 @@ export function pickedFromAsset(a: ImagePicker.ImagePickerAsset, fallbackName: s
   };
 }
 
+// (styles.css .rec-*)
 const styles = StyleSheet.create({
-  stage: { height: 140, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  recBtn: { width: 68, height: 68, borderRadius: 34, borderWidth: 3, alignItems: 'center', justifyContent: 'center' },
-  recDot: { width: 50, height: 50, borderRadius: 25 },
-  recStop: { width: 26, height: 26, borderRadius: 5 },
-  videoStage: { height: 300, borderRadius: 16, overflow: 'hidden' },
-  recRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
-  recSide: { width: 60, alignItems: 'center', paddingBottom: 18 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stage: { height: 120, borderRadius: 14, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  videoStage: { width: '100%', aspectRatio: 3 / 4, maxHeight: '52%', alignSelf: 'center', borderRadius: 14, overflow: 'hidden', backgroundColor: '#000' },
+  playBack: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 18, borderRadius: 24 },
+  hint: { textAlign: 'center', fontSize: 14, marginTop: 10 },
+  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
+  side: { width: 44, alignItems: 'center', justifyContent: 'center' },
+  center: { alignItems: 'center', gap: 6 },
+  clock: { fontSize: 14, fontVariant: ['tabular-nums'] },
+  recBtn: { width: 68, height: 68, borderRadius: 34, borderWidth: 4, alignItems: 'center', justifyContent: 'center' },
+  recDot: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#e5373a' },
+  recStop: { width: 26, height: 26, borderRadius: 6, backgroundColor: '#e5373a' },
+  iconBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
 });

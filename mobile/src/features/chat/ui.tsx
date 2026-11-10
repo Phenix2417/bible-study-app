@@ -1,0 +1,167 @@
+// Chat's look, as the old web app draws it (public/styles.css): its text (Roboto / the system font, line height 1.45),
+// buttons (.text-btn, .filled-btn, .tonal-btn), fields (.field), round avatars (.avatar), the ⋯ button (.more-btn) and
+// the title bar of a page you go into (.title-bar). Sizes are the web app's CSS pixels, the same on phones.
+import { forwardRef, useState, type ReactNode } from 'react';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewInstance, type PressableProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { SvgXml } from 'react-native-svg';
+
+import { Icon as LineIcon, type IconName } from '../../components/Icon';
+import { ICONS } from '../../components/icons';
+import { t } from '../../lib/i18n';
+import { useColors } from '../../theme';
+import { avatarColor } from './format';
+
+/** body { font: 16px/1.45 Roboto, system-ui, … } — on phones, the system font (as the web app in their browser). */
+export const FONT = Platform.select({ web: 'Roboto, system-ui, -apple-system, "Segoe UI", sans-serif', default: undefined });
+export const LH = 1.45;
+
+export type { IconName };
+/** An icon as the web app draws it (svg.line-icon: a 1.75 line). */
+export function Icon(p: { name: IconName; size?: number; color?: string; strokeWidth?: number }) {
+  return <LineIcon strokeWidth={1.75} {...p} />;
+}
+
+/** An icon filled in its colour (the play / pause of voice messages and the mini player). */
+export function FilledIcon({ name, size = 24, color }: { name: IconName; size?: number; color: string }) {
+  const xml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="${color}" stroke="${color}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+  return <SvgXml xml={xml} width={size} height={size} />;
+}
+
+/** Text as the web app's: its font, and line height 1.45 of its size unless given. */
+export function T({ style, ...p }: TextProps) {
+  const s = (StyleSheet.flatten(style) || {}) as TextStyle;
+  const size = s.fontSize ?? 16;
+  return <Text {...p} style={[{ fontFamily: FONT, fontSize: 16 }, style, s.lineHeight == null ? { lineHeight: size * LH } : null]} />;
+}
+
+type BtnProps = { label: string; onPress?: () => void; disabled?: boolean; icon?: IconName; style?: StyleProp<ViewStyle>; testID?: string };
+
+/** .text-btn: the primary colour, no background (a tint while pressed). */
+export function TextBtn({ label, onPress, disabled, danger, small, style, testID }: BtnProps & { danger?: boolean; small?: boolean }) {
+  const c = useColors();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.textBtn, small && styles.smallText, pressed && { backgroundColor: c.scheme === 'dark' ? 'rgba(143,220,196,0.14)' : 'rgba(0,107,88,0.14)' }, disabled && { opacity: 0.5 }, style]}>
+      <T style={[styles.textBtnLabel, small && { fontSize: 15 }, { color: danger ? c.danger : c.primary }]}>{label}</T>
+    </Pressable>
+  );
+}
+
+/** .filled-btn (and .small-btn, .danger-btn). */
+export function FilledBtn({ label, onPress, disabled, icon, danger, small, style, testID }: BtnProps & { danger?: boolean; small?: boolean }) {
+  const c = useColors();
+  const fg = danger ? (c.scheme === 'dark' ? '#690005' : '#ffffff') : c.onPrimary;
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.filled, small && styles.small, { backgroundColor: danger ? c.danger : c.primary }, pressed && { opacity: 0.9 }, style]}>
+      {icon ? <Icon name={icon} size={22} color={fg} /> : null}
+      <T style={[styles.btnLabel, small && { fontSize: 14 }, { color: fg }]}>{label}</T>
+    </Pressable>
+  );
+}
+
+/** .tonal-btn: on the pill colour. */
+export function TonalBtn({ label, onPress, disabled, icon, style, testID }: BtnProps) {
+  const c = useColors();
+  return (
+    <Pressable testID={testID} accessibilityRole="button" disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.filled, { backgroundColor: c.pill }, pressed && { opacity: 0.9 }, style]}>
+      {icon ? <Icon name={icon} size={22} color={c.text} /> : null}
+      <T style={[styles.btnLabel, { color: c.text }]}>{label}</T>
+    </Pressable>
+  );
+}
+
+/** .field: a label over a box to type in. */
+export const Field = forwardRef<any, TextInputProps & { label?: string }>(function Field({ label, style, onFocus, onBlur, ...p }, ref) {
+  const c = useColors();
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={styles.field}>
+      {label ? <T style={[styles.fieldLabel, { color: c.muted }]}>{label}</T> : null}
+      <TextInput
+        ref={ref}
+        placeholderTextColor={c.muted}
+        onFocus={(e) => (setFocused(true), onFocus?.(e))}
+        onBlur={(e) => (setFocused(false), onBlur?.(e))}
+        {...p}
+        style={[styles.input, { color: c.text, backgroundColor: c.surface, borderColor: focused ? c.primary : c.border }, Platform.OS === 'web' && ({ outlineStyle: 'none' } as any), style]} />
+    </View>
+  );
+});
+
+/** .avatar: the person's first letter on their colour (always the same for the same name), or a group's icon. */
+export function Avatar({ name, group, size = 48 }: { name: string; group?: boolean; size?: number }) {
+  const c = useColors();
+  const big = size >= 48;
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+      style={{ width: size, height: size, borderRadius: group ? 14 : size / 2, backgroundColor: avatarColor(name || '?', c.scheme), alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+      {group ? (
+        <Icon name="friends" size={24} color={c.text} />
+      ) : (
+        <T style={{ color: c.text, fontSize: big ? 20 : 15, fontWeight: '600' }}>{([...(name || '?')][0] || '?').toUpperCase()}</T>
+      )}
+    </View>
+  );
+}
+
+/** A round icon button: .more-btn (40, no background) or a title bar's (48). */
+export const RoundBtn = forwardRef<ViewInstance, { icon: IconName; label: string; onPress?: () => void; size?: number; iconSize?: number; on?: boolean; color?: string; style?: StyleProp<ViewStyle>; testID?: string } & Omit<PressableProps, 'style' | 'children'>>(
+  function RoundBtn({ icon, label, onPress, size = 40, iconSize = 24, on, color, style, testID, ...rest }, ref) {
+    const c = useColors();
+    return (
+      <Pressable
+        ref={ref}
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={t(label)}
+        onPress={onPress}
+        {...rest}
+        style={[{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', flexShrink: 0 }, on && { backgroundColor: c.pill }, style]}>
+        <Icon name={icon} size={iconSize} color={color || c.text} />
+      </Pressable>
+    );
+  },
+);
+
+/** .title-bar: back on the left, the title in the middle (and a line under it), its ⋯ on the right. */
+export function TitleBar({ title, sub, onBack, backLabel = 'Back', menu }: { title: string; sub?: ReactNode; onBack: () => void; backLabel?: string; menu?: ReactNode }) {
+  const c = useColors();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.titleBar, { backgroundColor: c.card, paddingTop: 6 + insets.top }]} testID="title-bar">
+      <RoundBtn icon="back" label={backLabel} size={48} iconSize={26} onPress={onBack} testID="tb-back" />
+      <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
+        <T style={[styles.tbTitle, { color: c.text }]} numberOfLines={1}>{title}</T>
+        {typeof sub === 'string' ? <T style={{ fontSize: 12, color: c.muted }} numberOfLines={1}>{sub}</T> : sub}
+      </View>
+      {menu || <View style={{ width: 48 }} />}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  textBtn: { paddingVertical: 10, paddingHorizontal: 12, borderRadius: 20 },
+  smallText: { paddingVertical: 8, paddingHorizontal: 10 },
+  textBtnLabel: { fontSize: 17, fontWeight: '500' },
+  filled: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, borderRadius: 22, paddingVertical: 11, paddingHorizontal: 22 },
+  small: { paddingVertical: 8, paddingHorizontal: 16 },
+  btnLabel: { fontSize: 16, fontWeight: '500' },
+  field: { marginBottom: 14 },
+  fieldLabel: { fontSize: 14, marginBottom: 6 },
+  input: { borderWidth: 1, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 14, fontSize: 17, lineHeight: 17 * LH, fontFamily: FONT },
+  titleBar: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingBottom: 6, boxShadow: '0 0 10px rgba(0,0,0,0.12)', zIndex: 2 },
+  tbTitle: { fontSize: 16, fontWeight: '600' },
+});

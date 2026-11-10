@@ -1,32 +1,39 @@
-// Chat: private chats with friends and group chats, newest first, with search and All / Private / Groups; friend
-// requests on top and the ones you sent at the bottom (public/app.js renderFriends). + starts a chat; ⋯ has more.
-import Ionicons from '@expo/vector-icons/Ionicons';
+// Chat (public/app.js renderFriends): private chats with friends and group chats, newest first, with search and
+// All / Private / Groups; friend requests on top and the ones you sent at the bottom. + starts a chat; ⋯ has more
+// (and Account). Drawn as the old web app's .chat-page, size for size.
 import { router, useFocusEffect, useNavigation } from 'expo-router';
-import { useCallback, useLayoutEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View, type ViewInstance } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button } from '../../components/ui';
 import { t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
-import { Avatar, Row, addFriendSheet, chatAvatar, groupMembersSheet, menuSheet } from '../../features/chat/components';
+import { Avatar, Row, addFriendSheet, chatAvatar, groupMembersSheet } from '../../features/chat/components';
 import { chatTime, displayName, lastLine } from '../../features/chat/format';
 import { openChat } from '../../features/chat/nav';
+import { SheetTitle, openMoreMenu, openSheet } from '../../features/chat/overlay';
 import { refreshChats, refreshFriends, toast, useChatStore } from '../../features/chat/store';
 import { chatKeyOf, type ChatSummary } from '../../features/chat/types';
+import { FONT, FilledBtn, LH, RoundBtn, T, TextBtn, TonalBtn, Icon } from '../../features/chat/ui';
 import type { User } from '../../state/AppState';
 
 type Filter = 'all' | 'friend' | 'group';
+let lastFilter: Filter = 'all'; // (as the web app's state.chatFilter: kept while the app is open)
 
 export default function ChatTab() {
   useLang();
   const c = useColors();
+  const insets = useSafeAreaInsets();
   const { api } = useApp();
   const { chats, chatsError, friends } = useChatStore();
   const navigation = useNavigation();
   const [q, setQ] = useState('');
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilterState] = useState<Filter>(lastFilter);
+  const setFilter = (f: Filter) => setFilterState((lastFilter = f));
   const [refreshing, setRefreshing] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const moreBtn = useRef<ViewInstance>(null);
 
   const load = useCallback(() => Promise.all([refreshChats(api), refreshFriends(api)]), [api]);
   // Fresh when the tab is opened, and every few seconds while it's in view.
@@ -37,42 +44,39 @@ export default function ChatTab() {
       return () => clearInterval(timer);
     }, [load, api]),
   );
+  // (The page has its own title row, as the web app's; no bar above it.)
+  useLayoutEffect(() => {
+    navigation.setOptions({ headerShown: false });
+  }, [navigation]);
 
   const newGroup = () => groupMembersSheet({ api, friends, onDone: (g) => { load(); openChat({ kind: 'group', id: g.id, name: g.name }); } });
   const addFriend = () => addFriendSheet({ api, onDone: () => load() });
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      headerRight: () => (
-        <View style={{ flexDirection: 'row', gap: 6, paddingRight: 10 }}>
-          <Pressable
-            accessibilityLabel={t('New chat')}
-            hitSlop={8}
-            style={[styles.round, { backgroundColor: c.primary }]}
-            onPress={() =>
-              menuSheet(t('New chat'), [
-                { label: 'Add a friend', icon: 'person-add-outline', run: addFriend },
-                { label: 'New group chat', icon: 'people-outline', run: newGroup },
-              ])
-            }>
-            <Ionicons name="add" size={22} color={c.onPrimary} />
-          </Pressable>
-          <Pressable
-            accessibilityLabel={t('More options')}
-            hitSlop={8}
-            style={styles.round}
-            onPress={() =>
-              menuSheet(null, [
-                { label: 'New group chat', icon: 'people-outline', run: newGroup },
-                { label: 'Add a friend', icon: 'person-add-outline', run: addFriend },
-                { label: 'Account', icon: 'person-circle-outline', run: () => router.navigate('/account') },
-              ])
-            }>
-            <Ionicons name="ellipsis-horizontal" size={22} color={c.text} />
-          </Pressable>
-        </View>
+  const newChatMenu = () =>
+    openSheet(
+      (close) => (
+        <>
+          <SheetTitle>{t('New chat')}</SheetTitle>
+          <View style={styles.choices}>
+            <FilledBtn label={t('Add a friend')} icon="personAdd" onPress={() => { close(); addFriend(); }} />
+            <TonalBtn label={t('New group chat')} icon="friends" onPress={() => { close(); newGroup(); }} />
+          </View>
+        </>
       ),
+      { label: 'New chat' },
+    );
+  const moreMenu = () =>
+    moreBtn.current?.measureInWindow((x, y, width, height) => {
+      setMenuOpen(true);
+      openMoreMenu(
+        { x, y, width, height },
+        [
+          { id: 'side-new-group', label: 'New group chat', icon: 'friends', run: newGroup },
+          { id: 'side-add-friend', label: 'Add a friend', icon: 'personAdd', run: addFriend },
+          { id: 'side-account', label: 'Account', icon: 'account', run: () => router.navigate('/account') },
+        ],
+        { onClose: () => setMenuOpen(false) },
+      );
     });
-  });
 
   const act = async (method: string, path: string, okMsg?: string) => {
     try {
@@ -91,24 +95,23 @@ export default function ChatTab() {
   const chip = (id: Filter, label: string) => {
     const on = filter === id;
     return (
-      <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setFilter(id)} style={[styles.chip, { borderColor: on ? c.primary : c.border, backgroundColor: on ? c.primary : 'transparent' }]}>
-        <Text style={{ color: on ? c.onPrimary : c.text, fontWeight: '600' }}>{t(label)}</Text>
+      <Pressable key={id} testID={`chip-${id}`} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setFilter(id)} style={[styles.chip, { backgroundColor: on ? c.primary : c.surface }]}>
+        <T style={{ color: on ? c.onPrimary : c.text, textAlign: 'center' }}>{t(label)}</T>
       </Pressable>
     );
   };
   const request = (u: User) => (
     <Row
       key={`in-${u.id}`}
+      testID="request-row"
       left={<Avatar name={displayName(u)} />}
       title={displayName(u)}
       sub={t(`@${u.username} · wants to be friends`)}
       right={
-        <View style={{ flexDirection: 'row', gap: 4 }}>
-          <Button label={t('Decline')} variant="plain" onPress={() => act('DELETE', `/api/friends/${u.id}`)} />
-          <Button
-            label={t('Accept')}
-            onPress={() => act('POST', `/api/friends/${u.id}/accept`, `You and ${displayName(u)} are friends`)}
-          />
+        // (.row-actions: 12 above it)
+        <View style={{ flexDirection: 'row', gap: 4, marginTop: 12 }}>
+          <TextBtn label={t('Decline')} onPress={() => act('DELETE', `/api/friends/${u.id}`)} />
+          <FilledBtn small label={t('Accept')} onPress={() => act('POST', `/api/friends/${u.id}/accept`, `You and ${displayName(u)} are friends`)} />
         </View>
       }
     />
@@ -116,21 +119,23 @@ export default function ChatTab() {
   const chatRow = (x: ChatSummary) => (
     <Row
       key={chatKeyOf(x)}
+      testID="chat-row"
       onPress={() => openChat(x)}
       left={chatAvatar(x)}
       title={
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Text style={{ color: c.text, fontSize: 16, fontWeight: '600', flexShrink: 1 }} numberOfLines={1}>{x.name}</Text>
-          {x.kind === 'group' ? <Text style={[styles.tag, { color: c.muted, backgroundColor: c.surface }]}>{t('Group')} · {x.members}</Text> : null}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {/* (.person-name: the web app's name style gives it 14 below, so the line under it sits lower) */}
+          <T style={[styles.name, { color: c.text, marginBottom: 14 }]} numberOfLines={1}>{x.name}</T>
+          {x.kind === 'group' ? <T style={[styles.tag, { color: c.primary, backgroundColor: c.pill }]}>{`${t('Group')} · ${x.members}`}</T> : null}
         </View>
       }
       sub={lastLine(x) || (x.kind === 'group' ? t('No messages yet.') : `@${x.user.username}`)}
       right={
-        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          <Text style={{ color: c.muted, fontSize: 12 }}>{x.last ? chatTime(x.last.at) : ''}</Text>
+        <View style={{ alignItems: 'flex-end', gap: 6 }}>
+          <T style={{ color: c.muted, fontSize: 12 }}>{x.last ? chatTime(x.last.at) : ''}</T>
           {x.unread ? (
             <View style={[styles.unread, { backgroundColor: c.danger }]}>
-              <Text style={{ color: c.scheme === 'dark' ? '#000' : '#fff', fontSize: 12, fontWeight: '700' }}>{x.unread > 99 ? '99+' : x.unread}</Text>
+              <T style={{ color: c.scheme === 'dark' ? '#690005' : '#ffffff', fontSize: 12, lineHeight: 20, textAlign: 'center' }}>{String(x.unread)}</T>
             </View>
           ) : null}
         </View>
@@ -140,8 +145,9 @@ export default function ChatTab() {
 
   return (
     <ScrollView
+      testID="chat-page"
       style={{ backgroundColor: c.background }}
-      contentContainerStyle={styles.page}
+      contentContainerStyle={[styles.page, { paddingTop: 24 + insets.top }]}
       keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
@@ -154,39 +160,48 @@ export default function ChatTab() {
           }}
         />
       }>
+      <View style={styles.titleRow}>
+        <T style={[styles.h1, { color: c.text }]} accessibilityRole="header">{t('Chat')}</T>
+        <Pressable testID="round-add" accessibilityRole="button" accessibilityLabel={t('New chat')} onPress={newChatMenu} style={[styles.roundAdd, { backgroundColor: c.surface }]}>
+          <Icon name="plus" size={22} color={c.primary} />
+        </Pressable>
+        <RoundBtn ref={moreBtn} testID="list-more" icon="more" label="More options" on={menuOpen} onPress={moreMenu} style={{ marginRight: -8 }} />
+      </View>
       <View style={[styles.search, { backgroundColor: c.surface }]}>
-        <Ionicons name="search" size={18} color={c.muted} />
+        <Icon name="search" size={20} color={c.muted} />
         <TextInput
+          testID="chat-search"
           value={q}
           onChangeText={setQ}
           placeholder={t('Search friends or groups')}
           placeholderTextColor={c.muted}
           autoCapitalize="none"
           autoCorrect={false}
-          style={{ flex: 1, color: c.text, fontSize: 16, paddingVertical: 8 }}
+          inputMode="search"
+          style={[styles.searchInput, { color: c.text }, Platform.OS === 'web' && ({ outlineStyle: 'none' } as any)]}
         />
       </View>
       <View style={styles.chips}>{[chip('all', 'All'), chip('friend', 'Private'), chip('group', 'Groups')]}</View>
 
-      {chatsError ? <Text style={{ color: c.danger }}>{t(chats ? "Couldn't refresh. Showing your saved chats." : "Couldn't load chats. Check your connection.")}</Text> : null}
-      {!chats && !chatsError ? <Text style={{ color: c.muted }}>{t('Loading…')}</Text> : null}
+      {chatsError ? <T style={{ color: c.danger, marginBottom: 16 }}>{t(chats ? "Couldn't refresh. Showing your saved chats." : "Couldn't load chats. Check your connection.")}</T> : null}
+      {!chats ? <T style={{ color: c.muted, fontSize: 14, marginTop: 4 }}>{t('Loading…')}</T> : null}
       {chats?.incoming.map(request)}
       {rows.map(chatRow)}
       {chats && !chats.chats.length && !chats.incoming.length ? (
-        <Text style={[styles.empty, { color: c.muted }]}>{t('No chats yet. Tap + to add a friend or start a group chat.')}</Text>
+        <T style={[styles.empty, { color: c.muted }]}>{t('No chats yet. Tap + to add a friend or start a group chat.')}</T>
       ) : chats && !rows.length && query ? (
-        <Text style={{ color: c.muted }}>{t('Nothing found.')}</Text>
+        <T style={{ color: c.muted, fontSize: 14, marginTop: 4 }}>{t('Nothing found.')}</T>
       ) : null}
       {chats?.outgoing.length ? (
         <>
-          <Text style={[styles.section, { color: c.muted }]}>{t('Sent requests')}</Text>
+          <T style={[styles.section, { color: c.muted }]}>{t('Sent requests')}</T>
           {chats.outgoing.map((u) => (
             <Row
               key={`out-${u.id}`}
               left={<Avatar name={displayName(u)} />}
               title={displayName(u)}
               sub={`@${u.username}`}
-              right={<Button label={t('Cancel')} variant="plain" onPress={() => act('DELETE', `/api/friends/${u.id}`)} />}
+              right={<TextBtn label={t('Cancel')} onPress={() => act('DELETE', `/api/friends/${u.id}`)} />}
             />
           ))}
         </>
@@ -195,14 +210,21 @@ export default function ChatTab() {
   );
 }
 
+// (.screen: 680 wide at most, 16 at the sides; its 110 at the bottom less the bottom nav's own height, which here
+// isn't over the page but under it.)
 const styles = StyleSheet.create({
-  page: { padding: 12, gap: 4, paddingBottom: 40, maxWidth: 760, width: '100%', alignSelf: 'center' },
-  round: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 20, paddingHorizontal: 12, marginBottom: 6 },
-  chips: { flexDirection: 'row', gap: 8, marginBottom: 6 },
-  chip: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 6 },
-  tag: { fontSize: 11, fontWeight: '600', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6, overflow: 'hidden' },
-  unread: { minWidth: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
-  section: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', marginTop: 16, marginBottom: 4 },
-  empty: { textAlign: 'center', marginTop: 40, fontSize: 15 },
+  page: { paddingHorizontal: 16, paddingBottom: 28, maxWidth: 680, width: '100%', alignSelf: 'center' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  h1: { flex: 1, fontSize: 28, fontWeight: '500', marginTop: 18, marginBottom: 24 },
+  roundAdd: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', boxShadow: '0 1px 4px rgba(0,0,0,0.12)' },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 24, paddingHorizontal: 16, marginTop: 6, marginBottom: 12 },
+  searchInput: { flex: 1, minWidth: 0, fontSize: 16, lineHeight: 16 * LH, paddingVertical: 12, fontFamily: FONT },
+  chips: { flexDirection: 'row', gap: 8, marginBottom: 8 },
+  chip: { flex: 1, borderRadius: 20, paddingVertical: 9 },
+  name: { fontSize: 17, fontWeight: '600', flexShrink: 1 },
+  tag: { fontSize: 12, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 1, borderRadius: 10, overflow: 'hidden' },
+  unread: { minWidth: 20, borderRadius: 10, paddingHorizontal: 6 },
+  section: { fontWeight: '500', marginTop: 18, marginBottom: 12 },
+  empty: { textAlign: 'center', paddingVertical: 40, paddingHorizontal: 12 },
+  choices: { gap: 10, marginTop: 6, marginBottom: 4 },
 });
