@@ -8,7 +8,7 @@ import { getLang } from '../../lib/i18n';
 
 export const DICT_SOURCES = ['english', 'theology', 'easton', 'isbe', 'greek', 'topical', 'hebrew', 'wiki'] as const;
 export type SourceKey = (typeof DICT_SOURCES)[number];
-const DICT_AUTO: SourceKey[] = ['theology', 'easton', 'isbe'];
+const DICT_AUTO: SourceKey[] = ['english', 'theology', 'easton', 'isbe']; // (switched on to start with)
 export const DICT_AUTO_MAX = 4;
 const KEY = 'dictSources';
 

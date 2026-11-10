@@ -1,6 +1,6 @@
 // Offline support: app shell is network-first, Bible text is cache-first, API is never cached here
 // (the app keeps its own saved copy of notes).
-const CACHE = 'bible-study-v373';
+const CACHE = 'bible-study-v374';
 // Bible text saved for reading offline is kept across new versions of the app (its own cache, never cleared here).
 const TEXT_CACHE = 'bible-text';
 // (This is the old web app, kept at /web/; the app at / is the Expo app, with its own service worker.)
