@@ -100,7 +100,7 @@ export function MiniPlayer({
         onVisible?.(true, height.current);
       }}
       style={styles.bar}>
-      <Pressable accessibilityRole="button" accessibilityLabel={t(playing ? 'Pause' : 'Play')} hitSlop={8} onPress={() => (playing ? media.pause() : media.play())} style={styles.btn}>
+      <Pressable testID="mini-play" accessibilityRole="button" accessibilityLabel={t(playing ? 'Pause' : 'Play')} hitSlop={8} onPress={() => (playing ? media.pause() : media.play())} style={styles.btn}>
         <Filled name={playing ? 'pause' : 'play'} />
       </Pressable>
       <View style={{ flex: 1, gap: 2 }}>
@@ -169,7 +169,7 @@ function Filled({ name }: { name: 'play' | 'pause' }) {
 
 // (styles.css .mini-player: see-through dark, white controls, over the bottom of the messages)
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', left: 4, right: 4, bottom: 0 },
+  wrap: { position: 'absolute', left: 4, right: 4, bottom: 12 }, // (sticky at the bottom of the list, inside its 12 of padding)
   bar: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 4, borderRadius: 14, backgroundColor: 'rgba(20,20,22,0.38)' },
   btn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', paddingBottom: 6.6 }, // (.icon-btn: its icon 28 across)
   shadow: { filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.5))' } as any,

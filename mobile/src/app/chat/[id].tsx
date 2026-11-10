@@ -611,7 +611,7 @@ export default function Conversation() {
               testID="chat-down"
               accessibilityLabel={t('Down to the latest')}
               onPress={() => scroll.current?.scrollToEnd({ animated: true })}
-              style={[styles.down, { backgroundColor: c.primary, bottom: 12 + (miniH ? miniH : 0) }]}>
+              style={[styles.down, { backgroundColor: c.primary, bottom: 12 }]}>
               {({ pressed }) => (
                 <>
                   <Icon name="arrowDown" size={24} color={c.onPrimary} />
