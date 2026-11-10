@@ -6,6 +6,7 @@
 import { notifyTop, toast } from '../components/overlay';
 import { FIXED_SERVER } from './api';
 import { getLang, t } from './i18n';
+import { sayIfUpdated } from './updated';
 import type { BackgroundUpload, BackgroundUploadOptions } from './pwa';
 
 export type { BackgroundUpload, BackgroundUploadOptions } from './pwa';
@@ -43,17 +44,14 @@ export function startPwa({ canReload }: { canReload: () => boolean }) {
   const container = sw();
   if (started || !container || typeof window === 'undefined' || !window.isSecureContext) return;
   started = true;
+  sayIfUpdated();
 
   // The version running, from the service worker (shown in the ⋯ menus). One not seen before here: say so at the top,
   // however it came in (the page reloading itself for it, the app opened again, or the version line tapped).
   container.addEventListener('message', (e: MessageEvent) => {
     if (e.data?.type !== 'version') return;
     version = String(e.data.version);
-    const seen = store.get(VERSION_KEY);
-    if (seen !== version) {
-      store.set(VERSION_KEY, version);
-      if (seen) setTimeout(() => notifyTop({ title: t('App updated'), body: getLang() === 'zh' ? `新版本已就绪 · ${version}` : `The new version is ready · ${version}`, icon: 'refresh' }), 800);
-    }
+    store.set(VERSION_KEY, version); // ("App updated · v…" is said by lib/updated.ts, with the app's short number)
   });
   container.ready.then((reg) => (container.controller || reg.active)?.postMessage({ type: 'version' })).catch(() => {});
 
