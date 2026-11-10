@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState as RNAppState, Platform } from 'react-native';
 
-import { createApi, FIXED_SERVER, normalizeServer, type Api } from '../lib/api';
+import { createApi, DEFAULT_SERVER, FIXED_SERVER, normalizeServer, type Api } from '../lib/api';
 import { FALLBACK_VERSIONS, isChineseLang, type Note, type Place, type Verse, type Version } from '../lib/bible';
 import { hooks } from '../lib/hooks';
 import { getLang, hasSavedLang, onLangChange, setLang } from '../lib/i18n';
@@ -57,7 +57,7 @@ type Mine = { notes: Record<string, Note>; queue: { op: 'put' | 'del'; id: strin
 const SAVED_KEY = 'app.state';
 const SETTINGS_KEY = 'app.settings';
 const DEFAULT_SAVED: Saved = {
-  server: FIXED_SERVER || normalizeServer(process.env.EXPO_PUBLIC_API_URL || ''),
+  server: FIXED_SERVER || DEFAULT_SERVER,
   position: { book: 'john', chapter: 1 },
 };
 
@@ -383,6 +383,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (async () => {
       const s = await getJson(SAVED_KEY, DEFAULT_SAVED);
       if (FIXED_SERVER) s.server = FIXED_SERVER;
+      else if (!s.server) s.server = DEFAULT_SERVER; // (saved before the default was set: empty)
       // Settings (older versions of this app kept the version and text size with the place).
       const kept = await getJson<{ values: Settings; dirty: boolean } | null>(SETTINGS_KEY, null as any);
       settingsRef.current = kept?.values ? { values: kept.values, dirty: !!kept.dirty } : { values: { ...(s.position.version ? { version: s.position.version } : {}) }, dirty: false };

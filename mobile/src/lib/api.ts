@@ -20,6 +20,10 @@ export function normalizeServer(input: string) {
   return s;
 }
 
+/** The server the phone app uses unless the person picks another: the Railway deployment (EXPO_PUBLIC_API_URL, from
+ * mobile/.env, overrides it when set — Expo's cloud builds don't read .env, so the address is written here too). */
+export const DEFAULT_SERVER = normalizeServer(process.env.EXPO_PUBLIC_API_URL || 'https://bible-study-app-production.up.railway.app');
+
 /** In a browser the app is served by its own server (under /app), so that's the one it uses; EXPO_PUBLIC_WEB_API_URL
  * names another for `expo start --web`. Empty on phones, where the person picks the server. */
 export const FIXED_SERVER =
