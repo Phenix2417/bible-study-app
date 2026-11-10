@@ -1,12 +1,22 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRef, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewInstance, type ViewStyle } from 'react-native';
+// The app's buttons, fields and cards, drawn as the web app's (public/styles.css: .filled-btn, .tonal-btn, .text-btn,
+// .field, .card, .segmented, .swatch, .icon-btn, .more-btn, .title-bar).
+import { useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type TextStyle, type ViewInstance, type ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Color } from '../lib/bible';
 import { t } from '../lib/i18n';
 import { useColors } from '../theme';
+import { AnyIcon, Icon } from './Icon';
 import { openMenu, showTip, type IconName, type MenuItem, type Rect } from './overlay';
 
+export { FilledButton, SheetActions, SheetTitle, TextButton, TonalButton } from './overlay';
+
+/**
+ * A button with words. `primary`: .filled-btn (the app's colour); `outline` / `tonal`: .tonal-btn (the pill colour);
+ * `plain` / `text`: .text-btn (the app's colour, no background); `danger`: .text-btn.danger (the error colour);
+ * `dangerFilled`: .filled-btn.danger-btn.
+ */
 export function Button({
   label,
   onPress,
@@ -14,69 +24,80 @@ export function Button({
   disabled,
   busy,
   style,
+  textStyle,
 }: {
   label: string;
   onPress: () => void;
-  variant?: 'primary' | 'outline' | 'danger' | 'plain';
+  variant?: 'primary' | 'outline' | 'danger' | 'plain' | 'tonal' | 'text' | 'dangerFilled';
   disabled?: boolean;
   busy?: boolean;
   style?: ViewStyle;
+  textStyle?: TextStyle;
 }) {
   const c = useColors();
-  const bg = variant === 'primary' ? c.primary : 'transparent';
-  const fg = variant === 'primary' ? c.onPrimary : variant === 'danger' ? c.danger : c.primary;
+  const kind = variant === 'outline' ? 'tonal' : variant === 'plain' ? 'text' : variant;
+  const text = kind === 'text' || kind === 'danger';
+  const bg = kind === 'primary' ? c.primary : kind === 'dangerFilled' ? c.danger : kind === 'tonal' ? c.pill : 'transparent';
+  const fg = kind === 'primary' ? c.onPrimary : kind === 'dangerFilled' ? c.onError : kind === 'tonal' ? c.text : kind === 'danger' ? c.danger : c.primary;
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
       disabled={disabled || busy}
       style={({ pressed }) => [
-        styles.button,
-        { backgroundColor: bg, borderColor: variant === 'plain' ? 'transparent' : variant === 'danger' ? c.danger : c.primary },
-        (pressed || disabled) && { opacity: 0.6 },
+        text ? styles.textBtn : styles.button,
+        { backgroundColor: bg },
+        pressed && text && { backgroundColor: c.scheme === 'dark' ? 'rgba(143,220,196,0.14)' : 'rgba(0,107,88,0.14)' },
+        pressed && !text && { opacity: 0.9 },
+        disabled && { opacity: 0.5 },
         style,
       ]}>
-      {busy ? <ActivityIndicator color={fg} /> : <Text style={[styles.buttonText, { color: fg }]}>{t(label)}</Text>}
+      {busy ? <ActivityIndicator color={fg} /> : <Text style={[text ? styles.textBtnText : styles.buttonText, { color: fg }, textStyle]}>{t(label)}</Text>}
     </Pressable>
   );
 }
 
-export function Field(props: TextInputProps & { label: string }) {
+/** .field: its name (muted, 14px) over a box (the surface colour, a divider-coloured line, 12 round; 17px). */
+export function Field(props: TextInputProps & { label: string; right?: ReactNode }) {
   const c = useColors();
-  const { label, style, ...rest } = props;
+  const [focused, setFocused] = useState(false);
+  const { label, style, right, onFocus, onBlur, ...rest } = props;
+  const input = (
+    <TextInput
+      placeholderTextColor={c.muted}
+      autoCapitalize="none"
+      autoCorrect={false}
+      {...rest}
+      onFocus={(e) => (setFocused(true), onFocus?.(e))}
+      onBlur={(e) => (setFocused(false), onBlur?.(e))}
+      style={[styles.input, { color: c.text, borderColor: focused ? c.primary : c.border, backgroundColor: c.surface }, right ? { flex: 1, minWidth: 0 } : null, style]}
+    />
+  );
   return (
-    <View style={{ gap: 6 }}>
+    <View>
       <Text style={[styles.label, { color: c.muted }]}>{t(label)}</Text>
-      <TextInput
-        placeholderTextColor={c.muted}
-        autoCapitalize="none"
-        autoCorrect={false}
-        {...rest}
-        style={[styles.input, { color: c.text, borderColor: c.border, backgroundColor: c.card }, style]}
-      />
+      {right ? (
+        <View style={styles.inlineField}>
+          {input}
+          {right}
+        </View>
+      ) : (
+        input
+      )}
     </View>
   );
 }
 
+/** .card: the surface colour, 24 round, 18px inside. (`accent`: a coloured line down its left side.) */
 export function Card({ children, style, accent }: { children: ReactNode; style?: ViewStyle; accent?: string }) {
   const c = useColors();
-  return (
-    <View
-      style={[
-        styles.card,
-        { backgroundColor: c.card, borderColor: c.border },
-        accent ? { borderLeftColor: accent, borderLeftWidth: 4 } : null,
-        style,
-      ]}>
-      {children}
-    </View>
-  );
+  return <View style={[styles.card, { backgroundColor: c.surface }, accent ? { borderLeftColor: accent, borderLeftWidth: 4 } : null, style]}>{children}</View>;
 }
 
 export function ErrorText({ children }: { children: ReactNode }) {
   const c = useColors();
   if (!children) return null;
-  return <Text style={{ color: c.danger, fontSize: 14 }}>{children}</Text>;
+  return <Text style={{ color: c.danger, fontSize: 16, lineHeight: 23.2, marginBottom: 16 }}>{children}</Text>;
 }
 
 /**
@@ -95,38 +116,33 @@ export function useTip(label: string) {
   };
 }
 
-export function Swatch({ color, selected, onPress, size = 30 }: { color: Color; selected?: boolean; onPress: () => void; size?: number }) {
+/** .swatch: a round highlight colour, 34px (28 in the selection bubble); a ring in the text's colour when chosen. */
+export function Swatch({ color, selected, onPress, size = 34, label }: { color: Color; selected?: boolean; onPress: () => void; size?: number; label?: string }) {
   const c = useColors();
-  const tip = useTip(t(color));
+  const name = label || t(color);
+  const tip = useTip(name);
   return (
     <Pressable
       {...tip}
       accessibilityRole="button"
-      accessibilityLabel={t(color)}
+      accessibilityLabel={name}
       accessibilityState={selected != null ? { selected } : undefined}
       onPress={onPress}
-      hitSlop={6}
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size / 2,
-        backgroundColor: c.highlight[color],
-        borderWidth: selected ? 3 : 1,
-        borderColor: selected ? c.text : c.border,
-      }}
+      style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: c.highlight[color], borderWidth: 2, borderColor: selected ? c.text : 'transparent' }}
     />
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+/** .segmented: two (or more) halves in a muted outline, 22 round; the one chosen on the pill colour. */
+export function Segmented<T extends string>({ value, options, onChange, style }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; style?: ViewStyle }) {
   const c = useColors();
   return (
-    <View style={[styles.segmented, { backgroundColor: c.surface }]}>
+    <View accessibilityRole="tablist" style={[styles.segmented, { borderColor: c.muted }, style]}>
       {options.map((o) => {
         const on = o.value === value;
         return (
-          <Pressable key={o.value} onPress={() => onChange(o.value)} style={[styles.segment, on && { backgroundColor: c.primary }]}>
-            <Text style={{ color: on ? c.onPrimary : c.text, fontWeight: '600' }}>{t(o.label)}</Text>
+          <Pressable key={o.value} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(o.value)} style={[styles.segment, on && { backgroundColor: c.pill }]}>
+            <Text style={{ color: c.text, fontWeight: '500', fontSize: 16, lineHeight: 23.2 }}>{t(o.label)}</Text>
           </Pressable>
         );
       })}
@@ -134,14 +150,16 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
   );
 }
 
-/** An icon-only button; a long press shows what it does (its name) in a small bubble, without pressing it. */
+/** An icon-only button (.icon-btn, 40×40); a long press shows what it does (its name) in a small bubble, without pressing it. */
 export function IconButton({
   icon,
   label,
   onPress,
   color,
-  size = 22,
+  size = 24,
   pressed: on,
+  expanded,
+  filled,
   style,
   hitSlop = 6,
 }: {
@@ -152,6 +170,10 @@ export function IconButton({
   size?: number;
   /** A button that's on (aria-pressed): e.g. the bookmark of a bookmarked chapter. */
   pressed?: boolean;
+  /** Its menu is open (aria-expanded): on the pill colour. */
+  expanded?: boolean;
+  /** The icon filled in its colour (a bookmarked chapter's bookmark). */
+  filled?: boolean;
   style?: ViewStyle;
   hitSlop?: number;
 }) {
@@ -162,34 +184,101 @@ export function IconButton({
     if (ref.current) ref.current.measureInWindow((x, y, width, height) => fn({ x, y, width, height }));
     else fn({ x: 0, y: 0, width: 0, height: 0 });
   };
+  const ink = color || c.text;
   return (
     <Pressable
       ref={ref}
       accessibilityRole="button"
       accessibilityLabel={t(label)}
-      accessibilityState={on != null ? { selected: on } : undefined}
+      accessibilityState={on != null ? { selected: on } : expanded != null ? { expanded } : undefined}
       hitSlop={hitSlop}
       onPress={() => rect(onPress)}
       onLongPress={() => rect((r) => showTip(t(label), r))}
       delayLongPress={450}
-      style={({ pressed }) => [styles.iconBtn, pressed && { backgroundColor: c.surface }, style]}>
-      <Ionicons name={icon} size={size} color={color || c.text} />
+      style={[styles.iconBtn, expanded && { backgroundColor: c.pill }, style]}>
+      <AnyIcon name={icon} size={size} color={ink} fill={filled ? ink : undefined} />
     </Pressable>
   );
 }
 
-/** The ⋯ button: a menu of the page's options (items worked out when it opens, if a function). */
-export function MoreButton({ items, color }: { items: MenuItem[] | (() => (MenuItem | null | false | undefined)[]); color?: string }) {
-  return <IconButton icon="ellipsis-horizontal" label="More options" color={color} onPress={(r) => openMenu(typeof items === 'function' ? items() : items, r)} />;
+/** The ⋯ button (.more-btn): a menu of the page's options (items worked out when it opens, if a function). */
+export function MoreButton({ items, color, style, size = 24 }: { items: MenuItem[] | (() => (MenuItem | null | false | undefined)[]); color?: string; style?: ViewStyle; size?: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <IconButton
+      icon="more"
+      label="More options"
+      color={color}
+      size={size}
+      expanded={open}
+      style={style}
+      onPress={(r) => {
+        setOpen(true);
+        openMenu(typeof items === 'function' ? items() : items, r, { onClose: () => setOpen(false) });
+      }}
+    />
+  );
 }
+
+/**
+ * The title bar of every page you go into (.title-bar): back at the left, the title in the middle (a line under it),
+ * its ⋯ (or other buttons) at the right; the soft surface colour with a light shadow. Reaches under the status bar.
+ */
+export function TitleBar({ title, sub, onBack, backLabel = 'Back', menu, actions, titleStyle }: { title: ReactNode; sub?: ReactNode; onBack: () => void; backLabel?: string; menu?: ReactNode; actions?: ReactNode; titleStyle?: TextStyle }) {
+  const c = useColors();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.titleBar, { backgroundColor: c.card, paddingTop: 6 + insets.top }]}>
+      <IconButton icon="back" label={backLabel} onPress={onBack} size={26} style={styles.tbBtn} />
+      {actions ? <View style={{ width: 48 }} /> : null}
+      <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
+        {typeof title === 'string' ? (
+          <Text numberOfLines={1} style={[styles.tbTitle, { color: c.text }, titleStyle]}>
+            {title}
+          </Text>
+        ) : (
+          title
+        )}
+        {sub == null ? null : typeof sub === 'string' ? (
+          <Text numberOfLines={1} style={[styles.tbSub, { color: c.muted }]}>
+            {sub}
+          </Text>
+        ) : (
+          sub
+        )}
+      </View>
+      {actions}
+      {menu || <View style={{ width: 48 }} />}
+    </View>
+  );
+}
+/** A title bar's own ⋯ (48×48, a 26px icon). */
+export function TitleBarMore(props: Parameters<typeof MoreButton>[0]) {
+  return <MoreButton size={26} {...props} style={{ ...styles.tbBtn, ...props.style }} />;
+}
+
+/** .hint: a muted line (margin 6px 0 18px). */
+export function Hint({ children, style }: { children: ReactNode; style?: TextStyle }) {
+  const c = useColors();
+  return <Text style={[{ color: c.muted, fontSize: 16, lineHeight: 23.2, marginTop: 6, marginBottom: 18 }, style]}>{children}</Text>;
+}
+
+void Icon;
 
 const styles = StyleSheet.create({
   iconBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  button: { borderRadius: 22, borderWidth: 1.5, paddingVertical: 11, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { fontSize: 15, fontWeight: '600' },
-  label: { fontSize: 13, fontWeight: '600' },
-  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 },
-  card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, padding: 14, gap: 8 },
-  segmented: { flexDirection: 'row', borderRadius: 20, padding: 3 },
-  segment: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 17 },
+  button: { borderRadius: 22, paddingVertical: 11, paddingHorizontal: 22, alignItems: 'center', justifyContent: 'center' },
+  buttonText: { fontSize: 16, fontWeight: '500', lineHeight: 23.2 },
+  textBtn: { borderRadius: 20, paddingVertical: 10, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  textBtnText: { fontSize: 17, fontWeight: '500', lineHeight: 24.65 },
+  label: { fontSize: 14, lineHeight: 20.3, marginBottom: 6 },
+  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 17, lineHeight: 24.65 },
+  inlineField: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  card: { borderRadius: 24, padding: 18, gap: 8 },
+  segmented: { flexDirection: 'row', borderWidth: 1, borderRadius: 22, overflow: 'hidden' },
+  segment: { flex: 1, alignItems: 'center', padding: 10 },
+  titleBar: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingBottom: 6, zIndex: 2, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 5, shadowOffset: { width: 0, height: 0 }, elevation: 3 },
+  tbBtn: { width: 48, height: 48, borderRadius: 24 },
+  tbTitle: { fontSize: 16, fontWeight: '600', lineHeight: 23.2 },
+  tbSub: { fontSize: 12, lineHeight: 17.4 },
 });
