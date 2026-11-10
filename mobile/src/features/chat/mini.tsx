@@ -108,7 +108,7 @@ export function MiniPlayer({
         <T style={styles.time}>{`${clock(time)} / ${clock(dur)}`}</T>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={t('Show in chat')} hitSlop={8} onPress={() => onShow(media.anchor)} style={styles.btn}>
-        <View style={styles.shadow}><Icon name={media.kind === 'video' ? 'video' : 'mic'} color="#fff" /></View>
+        <View style={styles.shadow}><Icon name={media.kind === 'video' ? 'video' : 'mic'} size={28} color="#fff" /></View>
       </Pressable>
       <Pressable
         accessibilityRole="button"
@@ -119,7 +119,7 @@ export function MiniPlayer({
           unfollow(media);
         }}
         style={styles.btn}>
-        <View style={styles.shadow}><Icon name="close" color="#fff" /></View>
+        <View style={styles.shadow}><Icon name="close" size={28} color="#fff" /></View>
       </Pressable>
     </View>
     </View>
@@ -162,7 +162,7 @@ function Seek({ fraction, duration, onSeek }: { fraction: number; duration: numb
 function Filled({ name }: { name: 'play' | 'pause' }) {
   return (
     <View style={styles.shadow}>
-      <FilledIcon name={name} color="#fff" />
+      <FilledIcon name={name} size={28} color="#fff" />
     </View>
   );
 }
@@ -171,7 +171,7 @@ function Filled({ name }: { name: 'play' | 'pause' }) {
 const styles = StyleSheet.create({
   wrap: { position: 'absolute', left: 4, right: 4, bottom: 0 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 4, borderRadius: 14, backgroundColor: 'rgba(20,20,22,0.38)' },
-  btn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  btn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', paddingBottom: 6.6 }, // (.icon-btn: its icon 28 across)
   shadow: { filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.5))' } as any,
   time: { color: '#fff', fontSize: 11, opacity: 0.95, fontVariant: ['tabular-nums'], textShadowColor: 'rgba(0,0,0,0.5)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2 },
   seek: { height: 18, justifyContent: 'center' },

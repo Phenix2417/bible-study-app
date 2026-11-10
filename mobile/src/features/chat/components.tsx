@@ -1,7 +1,7 @@
 // Chat's building blocks, as the old web app draws them: the rows of chats and people (.chat-row), and the sheets for
 // choosing chats and friends (new group, add members, add a friend, forward / share to), and the actions sheet.
 import { useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import type { Api } from '../../lib/api';
 import { t, useLang } from '../../lib/i18n';
@@ -11,7 +11,7 @@ import { displayName } from './format';
 import { Muted, SectionLabel, SheetActions, SheetTitle, openSheet } from './overlay';
 import { setFriends, toast } from './store';
 import type { ChatSummary, Group } from './types';
-import { Avatar, FONT, Field, FilledBtn, LH, T, TextBtn, Icon, type IconName } from './ui';
+import { Avatar, FONT, Field, FilledBtn, LH, T, TextBtn, Icon, type IconName, PLACEHOLDER } from './ui';
 
 export { Avatar } from './ui';
 export const chatAvatar = (x: ChatSummary) => (x.kind === 'group' ? <Avatar name={x.name} group /> : <Avatar name={displayName(x.user)} />);
@@ -51,7 +51,8 @@ function ChooseChat({ title, chats, withNote, onPick }: { title: string; chats: 
     <>
       <SheetTitle>{title}</SheetTitle>
       {withNote ? (
-        <View style={{ marginBottom: 14 }}>
+        // (.field: 14 under it, and the line the box sits on — the box is inline on the web — adds 6)
+        <View style={{ marginBottom: 20.2 }}>
           <TextInput
             value={note}
             onChangeText={setNote}
@@ -59,8 +60,8 @@ function ChooseChat({ title, chats, withNote, onPick }: { title: string; chats: 
             numberOfLines={2}
             maxLength={4000}
             placeholder={t('Add a message (optional)')}
-            placeholderTextColor={c.muted}
-            style={[styles.note, { color: c.text, borderColor: c.border, backgroundColor: c.surface }]}
+            placeholderTextColor={PLACEHOLDER}
+            style={[styles.note, { color: c.text, borderColor: c.border, backgroundColor: c.surface }, Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'vertical' } as any)]}
           />
         </View>
       ) : null}
@@ -183,7 +184,7 @@ function OptionRows({ items, close }: { items: SheetItem[]; close: () => void })
   const c = useColors();
   useLang();
   return (
-    <View style={{ marginTop: 8, marginBottom: 4 }}>
+    <View style={{ marginBottom: 4 }}>
       {items.map((it, i) => (
         <Pressable
           key={i}
@@ -205,7 +206,7 @@ export const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 2, borderBottomWidth: 1 },
   name: { fontSize: 17, fontWeight: '600' },
   last: { fontSize: 14, marginTop: 3 },
-  note: { borderWidth: 1, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 14, fontSize: 17, lineHeight: 17 * LH, fontFamily: FONT, minHeight: 2 * 17 * LH + 26, textAlignVertical: 'top' },
+  note: { borderWidth: 1, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 14, fontSize: 17, lineHeight: 17 * LH, fontFamily: FONT, minHeight: 120, textAlignVertical: 'top' }, // (.field textarea: at least 120 high)
   check: { width: 22, height: 22, borderRadius: 3, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   option: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, paddingHorizontal: 4, borderRadius: 10 },
 });

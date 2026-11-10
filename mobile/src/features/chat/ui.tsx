@@ -16,6 +16,8 @@ import { avatarColor } from './format';
 /** body { font: 16px/1.45 Roboto, system-ui, … } — on phones, the system font (as the web app in their browser). */
 export const FONT = Platform.select({ web: 'Roboto, system-ui, -apple-system, "Segoe UI", sans-serif', default: undefined });
 export const LH = 1.45;
+/** The browser's own placeholder grey (the web app doesn't set one). */
+export const PLACEHOLDER = '#757575';
 
 export type { IconName };
 /** An icon as the web app draws it (svg.line-icon: a 1.75 line). */
@@ -90,7 +92,7 @@ export const Field = forwardRef<any, TextInputProps & { label?: string }>(functi
       {label ? <T style={[styles.fieldLabel, { color: c.muted }]}>{label}</T> : null}
       <TextInput
         ref={ref}
-        placeholderTextColor={c.muted}
+        placeholderTextColor={PLACEHOLDER}
         onFocus={(e) => (setFocused(true), onFocus?.(e))}
         onBlur={(e) => (setFocused(false), onBlur?.(e))}
         {...p}
@@ -117,9 +119,12 @@ export function Avatar({ name, group, size = 48 }: { name: string; group?: boole
   );
 }
 
-/** A round icon button: .more-btn (40, no background) or a title bar's (48). */
-export const RoundBtn = forwardRef<ViewInstance, { icon: IconName; label: string; onPress?: () => void; size?: number; iconSize?: number; on?: boolean; color?: string; style?: StyleProp<ViewStyle>; testID?: string } & Omit<PressableProps, 'style' | 'children'>>(
-  function RoundBtn({ icon, label, onPress, size = 40, iconSize = 24, on, color, style, testID, ...rest }, ref) {
+/**
+ * A round icon button: .more-btn (40, no background) or a title bar's (48). bare: an .icon-btn whose icon has no size
+ * of its own in the web app's CSS — it's drawn 28 across, a little above the middle.
+ */
+export const RoundBtn = forwardRef<ViewInstance, { icon: IconName; label: string; onPress?: () => void; size?: number; iconSize?: number; on?: boolean; color?: string; bare?: boolean; style?: StyleProp<ViewStyle>; testID?: string } & Omit<PressableProps, 'style' | 'children'>>(
+  function RoundBtn({ icon, label, onPress, size = 40, iconSize = 24, on, color, bare, style, testID, ...rest }, ref) {
     const c = useColors();
     return (
       <Pressable
@@ -129,8 +134,8 @@ export const RoundBtn = forwardRef<ViewInstance, { icon: IconName; label: string
         accessibilityLabel={t(label)}
         onPress={onPress}
         {...rest}
-        style={[{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', flexShrink: 0 }, on && { backgroundColor: c.pill }, style]}>
-        <Icon name={icon} size={iconSize} color={color || c.text} />
+        style={[{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', flexShrink: 0 }, bare && { paddingBottom: 6.6 }, on && { backgroundColor: c.pill }, style]}>
+        <Icon name={icon} size={bare ? 28 : iconSize} color={color || c.text} />
       </Pressable>
     );
   },

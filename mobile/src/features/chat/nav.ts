@@ -43,5 +43,5 @@ export async function shareVerseToChat(api: Api, verse: VerseRef, text?: string)
   }
   const chats = (await refreshChats(api))?.chats;
   if (!chats) return toast("You're offline. Try again when connected.");
-  chooseChat({ title: `${t('Share to chat')} · ${verseRef(verse)}`, chats, onPick: (x) => attach(x) });
+  chooseChat({ title: t(`Share ${verseRef(verse)}`), label: 'Share to chat', chats, onPick: (x) => attach(x) });
 }

@@ -5,6 +5,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
+import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -50,7 +51,7 @@ import {
 } from '../../features/chat/store';
 import { chatKeyOf, isBookRef, messagesPath, parseChatKey, type ChatTarget, type Group, type Message, type VerseRef } from '../../features/chat/types';
 import { uploadToChat, useUploads, type PickedFile } from '../../features/chat/upload';
-import { FONT, Field, FilledBtn, Icon, LH, RoundBtn, T, TextBtn, TitleBar, type IconName } from '../../features/chat/ui';
+import { FONT, Field, FilledBtn, Icon, LH, RoundBtn, T, TextBtn, TitleBar, type IconName, PLACEHOLDER } from '../../features/chat/ui';
 
 const sigOf = (m: Message) => `${m.id}:${m.editedAt || ''}:${m.deleted ? 1 : 0}`;
 const sigList = (l: Message[]) => l.map(sigOf).join(',');
@@ -83,9 +84,11 @@ export default function Conversation() {
   const [menuFor, setMenuFor] = useState<number | null>(null); // (the message whose menu is open)
   const [inputH, setInputH] = useState(0);
   const [panelW, setPanelW] = useState(0);
+  const [focused, setFocused] = useState(false);
   const insets = useSafeAreaInsets();
   const moreBtn = useRef<ViewInstance>(null);
   const listTop = useRef<number | null>(null);
+  const contentH = useRef(0);
   // The + turns into × (45°) while its panel is open.
   const turn = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -312,10 +315,12 @@ export default function Conversation() {
       openMessageMenu(at, rect, items, { areaTop: top, onClose: () => setMenuFor((x) => (x === m.id ? null : x)) });
     };
     if (listTop.current != null) return show(listTop.current);
-    scroll.current?.measureInWindow?.((_x: number, y: number) => {
+    const sv: any = scroll.current;
+    if (!sv?.measureInWindow) return show(8);
+    sv.measureInWindow((_x: number, y: number) => {
       listTop.current = y;
       show(y);
-    }) ?? show(8);
+    });
   };
 
   /* ----- sending files, verses and notes ----- */
@@ -524,6 +529,8 @@ export default function Conversation() {
           <ScrollView
             ref={scroll}
             testID="chat-msgs"
+            // (No scroll anchoring: the list getting shorter leaves it where it was, as the web app's does.)
+            style={Platform.OS === 'web' ? ({ overflowAnchor: 'none' } as any) : undefined}
             onLayout={(e) => {
               view.current = { ...view.current, h: e.nativeEvent.layout.height };
               listTop.current = null;
@@ -543,7 +550,11 @@ export default function Conversation() {
               closeMenus(); // (a menu belongs to where it was opened)
               setFarFromEnd(fromEnd >= Math.max(300, layoutMeasurement.height * 0.8));
             }}
-            onContentSizeChange={() => {
+            onContentSizeChange={(_w, h) => {
+              // (Only when what's in it grows or shrinks: the list itself getting shorter — a quote or the + panel
+              // opening under it — leaves it where it is, as in the web app.)
+              if (h === contentH.current) return;
+              contentH.current = h;
               if (atBottom.current || first.current) {
                 scroll.current?.scrollToEnd({ animated: false });
                 if (messages?.length) first.current = false;
@@ -630,7 +641,7 @@ export default function Conversation() {
                 <View style={{ width: `${Math.round(u.progress * 100)}%`, height: '100%', backgroundColor: c.primary }} />
               </View>
             </View>
-            <RoundBtn icon="close" label="Cancel" onPress={u.cancel} style={{ backgroundColor: c.surface }} />
+            <RoundBtn icon="close" label="Cancel" onPress={u.cancel} bare style={{ backgroundColor: c.surface }} />
           </View>
         ))}
 
@@ -645,17 +656,22 @@ export default function Conversation() {
             testID="chat-input"
             value={text}
             onChangeText={changeText}
-            onFocus={() => setPlus(false)}
+            onFocus={() => {
+              setPlus(false);
+              setFocused(true);
+            }}
+            onBlur={() => setFocused(false)}
             onKeyPress={onKeyPress}
             multiline
             maxLength={2000}
             placeholder={editing ? '' : t(attached ? 'Add a comment (optional)' : 'Say something…')}
-            placeholderTextColor={c.muted}
+            placeholderTextColor={PLACEHOLDER}
             onContentSizeChange={(e) => setInputH(e.nativeEvent.contentSize.height)}
             style={[
               styles.input,
-              { color: c.text, backgroundColor: c.card, borderColor: c.border, height: Math.max(INPUT_MIN, Math.min(140, text ? inputH + 2 : INPUT_MIN)) },
-              Platform.OS === 'web' && ({ outlineStyle: 'none', resize: 'none' } as any),
+              { color: c.text, backgroundColor: c.card, borderColor: c.border, height: text ? Math.min(140, Math.ceil(inputH) || INPUT_MIN) : INPUT_MIN },
+              // (the browser's own ring round the box while it's being typed in, as on the web app)
+              Platform.OS === 'web' && ({ outlineStyle: focused ? 'solid' : 'none', outlineWidth: 2, outlineColor: c.scheme === 'dark' ? '#ffffff' : '#101010', resize: 'none' } as any),
             ]}
           />
           <Pressable testID="chat-send" accessibilityLabel={t('Send')} disabled={sending} onPress={send} style={[styles.round, { backgroundColor: c.primary }]}>
@@ -664,9 +680,10 @@ export default function Conversation() {
         </View>
         {plus ? (
           <View testID="plus-panel" onLayout={(e) => setPanelW(e.nativeEvent.layout.width)} style={[styles.plusPanel, { borderTopColor: c.border, paddingBottom: 14 + insets.bottom }]}>
-            {plusItems.map(([label, icon, run]) => (
+            {plusItems.map(([label, icon, run], i) => (
               <Pressable
                 key={label}
+                testID={`plus-item-${i}`}
                 accessibilityRole="button"
                 onPress={() => {
                   setPlus(false);
@@ -710,7 +727,7 @@ function Waiting({ head, text, onClose, label = 'Cancel', bar }: { head?: string
         {head ? <T style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>{head}</T> : null}
         <T style={{ color: c.text, fontSize: 15, lineHeight: 22.5, fontFamily: SERIF_WEB }} numberOfLines={2}>{text}</T>
       </View>
-      <RoundBtn icon="close" label={label} onPress={onClose} style={{ backgroundColor: c.surface }} />
+      <RoundBtn icon="close" label={label} onPress={onClose} bare style={{ backgroundColor: c.surface }} />
     </View>
   );
 }
@@ -769,6 +786,7 @@ function MessageLine({
       testID="bubble"
       onLongPress={(e) => {
         setHeld(true);
+        if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); // (navigator.vibrate(10))
         menu(e.nativeEvent.pageX, e.nativeEvent.pageY);
       }}
       onPressOut={() => setHeld(false)}

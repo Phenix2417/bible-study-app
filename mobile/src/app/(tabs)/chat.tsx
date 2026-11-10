@@ -15,7 +15,7 @@ import { openChat } from '../../features/chat/nav';
 import { SheetTitle, openMoreMenu, openSheet } from '../../features/chat/overlay';
 import { refreshChats, refreshFriends, toast, useChatStore } from '../../features/chat/store';
 import { chatKeyOf, type ChatSummary } from '../../features/chat/types';
-import { FONT, FilledBtn, LH, RoundBtn, T, TextBtn, TonalBtn, Icon } from '../../features/chat/ui';
+import { FONT, FilledBtn, LH, RoundBtn, T, TextBtn, TonalBtn, Icon, PLACEHOLDER } from '../../features/chat/ui';
 import type { User } from '../../state/AppState';
 
 type Filter = 'all' | 'friend' | 'group';
@@ -174,7 +174,7 @@ export default function ChatTab() {
           value={q}
           onChangeText={setQ}
           placeholder={t('Search friends or groups')}
-          placeholderTextColor={c.muted}
+          placeholderTextColor={PLACEHOLDER}
           autoCapitalize="none"
           autoCorrect={false}
           inputMode="search"
@@ -226,5 +226,5 @@ const styles = StyleSheet.create({
   unread: { minWidth: 20, borderRadius: 10, paddingHorizontal: 6 },
   section: { fontWeight: '500', marginTop: 18, marginBottom: 12 },
   empty: { textAlign: 'center', paddingVertical: 40, paddingHorizontal: 12 },
-  choices: { gap: 10, marginTop: 6, marginBottom: 4 },
+  choices: { gap: 10, marginBottom: 4 }, // (its 6 above is inside the title's 16)
 });

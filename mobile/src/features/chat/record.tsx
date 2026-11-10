@@ -4,13 +4,13 @@
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
 import { createElement, useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { t, useLang } from '../../lib/i18n';
 import { useColors } from '../../theme';
 import { clock } from './format';
 import { SheetActions, SheetTitle, openSheet } from './overlay';
-import { FilledBtn, T, TextBtn, Icon, type IconName } from './ui';
+import { FilledBtn, RoundBtn, T, TextBtn, Icon } from './ui';
 import { useVoiceRecorder, type Take } from './platform/recorder';
 import { toast } from './store';
 import type { PickedFile } from './upload';
@@ -152,6 +152,7 @@ export async function recordVideo(onSend: (f: PickedFile) => void) {
 // and stop, up to a minute; then it plays back, to send or record again.
 function WebVideoRecorder({ onSend, close }: { onSend: (f: PickedFile) => void; close: () => void }) {
   useLang();
+  const { height: winH } = useWindowDimensions(); // (max-height: 52vh)
   const c = useColors();
   const live = useRef<HTMLVideoElement | null>(null);
   const stream = useRef<MediaStream | null>(null);
@@ -252,7 +253,7 @@ function WebVideoRecorder({ onSend, close }: { onSend: (f: PickedFile) => void; 
   return (
     <>
       <SheetTitle>{t('Record video')}</SheetTitle>
-      <View style={styles.videoStage}>
+      <View style={[styles.videoStage, { maxHeight: winH * 0.52 }]}>
         {phase === 'review' && take
           ? createElement('video', { key: 'review', src: take.url, controls: true, playsInline: true, style: { ...videoStyle, objectFit: 'contain' } })
           : createElement('video', { key: 'live', ref: live, autoPlay: true, muted: true, playsInline: true, style: { ...videoStyle, transform: facing === 'user' ? 'scaleX(-1)' : undefined } })}
@@ -261,9 +262,7 @@ function WebVideoRecorder({ onSend, close }: { onSend: (f: PickedFile) => void; 
       <View style={styles.controls}>
         <View style={styles.side}>
           {phase === 'live' ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={t('Switch camera')} onPress={flip} style={[styles.iconBtn, { backgroundColor: c.surface }]}>
-              <Icon name="flipCamera" size={24} color={c.text} />
-            </Pressable>
+            <RoundBtn icon="flipCamera" label="Switch camera" onPress={flip} bare style={{ backgroundColor: c.surface }} />
           ) : null}
         </View>
         <View style={styles.center}>
@@ -303,7 +302,7 @@ export function pickedFromAsset(a: ImagePicker.ImagePickerAsset, fallbackName: s
 // (styles.css .rec-*)
 const styles = StyleSheet.create({
   stage: { height: 120, borderRadius: 14, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  videoStage: { width: '100%', aspectRatio: 3 / 4, maxHeight: '52%', alignSelf: 'center', borderRadius: 14, overflow: 'hidden', backgroundColor: '#000' },
+  videoStage: { width: '100%', aspectRatio: 3 / 4, alignSelf: 'center', borderRadius: 14, overflow: 'hidden', backgroundColor: '#000' },
   playBack: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 18, borderRadius: 24 },
   hint: { textAlign: 'center', fontSize: 14, marginTop: 10 },
   controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },

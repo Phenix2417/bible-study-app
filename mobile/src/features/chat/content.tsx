@@ -15,6 +15,7 @@ import { useColors } from '../../theme';
 import { clock, fileExpiry, fileSize, interleave, isBookFile, isEpubFile, verseRef } from './format';
 import { openMoreMenu } from './overlay';
 import { FilledIcon, FilledBtn, Icon, RoundBtn, T, TextBtn, type IconName } from './ui';
+import { ChatBookView } from './bookView';
 import { goToReader } from './nav';
 import { fitOf } from './embedSize';
 import { changed, follow, unfollow, type Media } from './mini';
@@ -277,13 +278,13 @@ function LinkCard({ v, max }: { v: any; max: number }) {
   return (
     <CardShell href={v.url} max={max}>
       <View style={styles.cardHeadRow}>
-        <T style={{ color: c.text, fontWeight: '700', flex: 1, fontSize: 15, lineHeight: 21 }} numberOfLines={3}>{d?.title || site}</T>
-        {d?.title ? <T style={{ color: c.muted, fontSize: 12, fontWeight: '700' }}>{site}</T> : null}
+        <T style={{ color: c.text, fontWeight: '700', flexShrink: 1, fontSize: 15, lineHeight: d?.title ? 21 : 21.75 }}>{d?.title || site}</T>
+        {d?.title ? <T style={[styles.weiboBrand, { color: c.muted, fontSize: 12 }]}>{site}</T> : null}
       </View>
-      {!d && !failed ? <T style={{ color: c.muted }}>{t('Loading…')}</T> : null}
-      {d?.text && d.text !== d.title ? <T style={{ color: c.text, fontSize: 14, lineHeight: 20 }} numberOfLines={5}>{d.text}</T> : null}
-      {pic && picOk ? <Image source={{ uri: pic }} style={{ width: '100%', height: 170, borderRadius: 8 }} resizeMode="cover" onError={() => setPicOk(false)} /> : null}
-      <T style={{ color: c.primary, fontWeight: '600' }}>{openIn}</T>
+      {!d && !failed ? <T style={{ color: c.muted, fontSize: 14, marginTop: 4 }}>{t('Loading…')}</T> : null}
+      {d?.text && d.text !== d.title ? <T style={{ color: c.text, fontSize: 15, lineHeight: 22.5 }} numberOfLines={6}>{d.text}</T> : null}
+      {pic && picOk ? <Image source={{ uri: pic }} style={{ width: '100%', aspectRatio: 1.6, maxHeight: 360, borderRadius: 8 }} resizeMode="cover" onError={() => setPicOk(false)} /> : null}
+      {d || failed ? <T style={{ color: c.primary, fontWeight: '600', fontSize: 14 }}>{openIn}</T> : null}
     </CardShell>
   );
 }
@@ -472,6 +473,14 @@ export function FilePreview({ f, onClose }: { f: ChatFile; onClose: () => void }
   return (
     <Modal visible animationType="none" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: c.background }}>
+        <View style={[{ flex: 1 }, dark && { backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }]}>
+          {f.expired ? info('file', 'Expired (files are kept for 30 days)')
+            : f.kind === 'image' ? <Image source={{ uri: url }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
+              : f.kind === 'video' ? <ChatVideo uri={url} style={{ width: '100%', height: '100%', borderRadius: 0 }} />
+                : f.kind === 'audio' ? info('mic', undefined, true)
+                  : isEpubFile(f) || /\.(txt|md|text)$/i.test(f.name) ? <ChatBookView url={url} name={f.name} epub={isEpubFile(f)} />
+                    : info(isBookFile(f) ? 'books' : 'file', isBookFile(f) ? 'Add it to your shelf to read it.' : "This kind of file can't be shown here. Save it to open it with another app.")}
+        </View>
         <View style={[styles.fpTop, { backgroundColor: c.card, paddingTop: 6 + insets.top }]}>
           <RoundBtn icon="back" label="Close" size={48} iconSize={26} onPress={onClose} />
           <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
@@ -479,13 +488,6 @@ export function FilePreview({ f, onClose }: { f: ChatFile; onClose: () => void }
             {f.expiresAt && !f.expired ? <T style={{ color: c.muted, fontSize: 12 }}>{fileExpiry(f)}</T> : null}
           </View>
           {actions.length ? <RoundBtn ref={more} icon="more" label="More options" size={48} iconSize={26} on={menuOn} onPress={openMenu} /> : <View style={{ width: 48 }} />}
-        </View>
-        <View style={[{ flex: 1 }, dark && { backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }]}>
-          {f.expired ? info('file', 'Expired (files are kept for 30 days)')
-            : f.kind === 'image' ? <Image source={{ uri: url }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
-              : f.kind === 'video' ? <ChatVideo uri={url} style={{ width: '100%', height: '100%', borderRadius: 0 }} />
-                : f.kind === 'audio' ? info('mic', undefined, true)
-                  : info(isEpubFile(f) ? 'books' : 'file', isBookFile(f) ? 'Add it to your shelf to read it.' : "This kind of file can't be shown here. Save it to open it with another app.")}
         </View>
       </View>
       <NoticesHere />
@@ -610,6 +612,6 @@ const styles = StyleSheet.create({
   cover: { width: 60, height: 84, borderRadius: 4 },
   coverBlank: { backgroundColor: 'rgba(127,127,127,0.18)', alignItems: 'center', justifyContent: 'center' },
   voice: { alignItems: 'center', gap: 8, minWidth: 96, maxWidth: '100%', paddingVertical: 2 },
-  fpTop: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingBottom: 6, boxShadow: '0 0 10px rgba(0,0,0,0.12)', zIndex: 2 },
+  fpTop: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 5, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingBottom: 6, boxShadow: '0 0 10px rgba(0,0,0,0.12)' },
   fpInfo: { margin: 'auto', alignItems: 'center', gap: 10, padding: 24, maxWidth: 420 },
 });

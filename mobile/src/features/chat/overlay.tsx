@@ -74,6 +74,8 @@ const versionItem = (): MenuItem[] => {
 /** A message's menu: a dark bar of buttons just over the point touched (under it when there's no room). */
 export function openMessageMenu(at: { x: number; y: number } | null, bubble: Rect, items: { label: string; icon: IconName; run: () => void }[], { areaTop = 8, onClose }: { areaTop?: number; onClose?: () => void } = {}) {
   closeMenus();
+  // (On the web, what was pressed would get the focus back when the menu closes, and be scrolled into view.)
+  if (Platform.OS === 'web') (globalThis as any).document?.activeElement?.blur?.();
   const id = ++seq;
   const x = at ? at.x : bubble.x + bubble.width / 2,
     y = at ? at.y : bubble.y;
@@ -116,12 +118,13 @@ export function SheetTitle({ children }: { children: ReactNode }) {
 /** .empty-inline */
 export function Muted({ children, style }: { children: ReactNode; style?: any }) {
   const c = useColors();
-  return <T style={[{ color: c.muted, fontSize: 14, marginTop: 4 }, style]}>{children}</T>;
+  // (its 4 above is always inside the margin of what's before it, in a sheet)
+  return <T style={[{ color: c.muted, fontSize: 14 }, style]}>{children}</T>;
 }
-/** p.confirm-text (a paragraph: 16px, a line's margin under it) */
+/** p.confirm-text: under a sheet's title (6 into its 16), 18 under it. */
 export function ConfirmText({ children }: { children: ReactNode }) {
   const c = useColors();
-  return <T style={{ color: c.text, marginBottom: 16 }}>{children}</T>;
+  return <T style={{ color: c.muted, fontSize: 16, lineHeight: 24, marginTop: -6, marginBottom: 18 }}>{children}</T>;
 }
 /** .section-label */
 // (Its 18 above takes in the margin of what's before it, as margins do on the web: a title's 16, a field's 14.)
