@@ -1,15 +1,15 @@
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-import { Button, Card } from '../../components/ui';
+import { Icon } from '../../components/Icon';
 import { addOneBook, pickBooks, readPicked, type Picked } from '../../features/shelf/addBooks';
 import { parseBibleEpub, type BibleData } from '../../features/shelf/bibleEpub';
 import { KNOWN_CHINESE, KNOWN_VERSIONS, VERSION_YEARS, openBibleVersions, type MyVersion } from '../../features/shelf/bibleShelf';
 import { encodeUtf8, fingerprint } from '../../features/shelf/bytes';
 import { fetchBytes, getShelf, isEbook, loadLibrary, sendBytes, startShelf, useShelf, type ShelfBook } from '../../features/shelf/store';
-import { BookTile, useTileWidth } from '../../features/shelf/ShelfScreen';
-import { toast } from '../../features/shelf/ui';
+import { BookTile } from '../../features/shelf/ShelfScreen';
+import { Field, FilledBtn, font, SERIF, Sheet, SheetActions, Spacer, TextBtn, TonalBtn, toast } from '../../features/shelf/ui';
 import { BOOKS, bookName } from '../../lib/bible';
 import { useLang } from '../../lib/i18n';
 import { t } from '../../features/shelf/strings';
@@ -32,7 +32,9 @@ export default function AddBible() {
   const app = useApp();
   const ctx = { api: app.api, server: app.server };
   const shelf = useShelf();
-  const width = useTileWidth();
+  const { width: winW } = useWindowDimensions();
+  // (.pick-grid: columns of at least 96px across the sheet)
+  const inner = Math.min(winW, 680) - 40, cols = Math.max(1, Math.floor((inner + 14) / 110)), pickW = (inner - (cols - 1) * 14) / cols;
   const [source, setSource] = useState<null | { lib: ShelfBook } | { file: Picked } | { chat: { id: string; name: string; author: string } }>(null);
   const [status, setStatus] = useState('');
   const [parts, setParts] = useState<Part[] | null>(null);
@@ -168,79 +170,88 @@ export default function AddBible() {
 
   const sample = (p: Part, book: string, ch: number, v: number) => {
     const text = p.data[book]?.[ch - 1]?.[v - 1]?.[0];
-    return text ? <Text key={`${book}${ch}${v}`} style={{ color: c.text, lineHeight: 21 }}><Text style={{ fontWeight: '700' }}>{`${bookName(book, /^zh/.test(p.lang))} ${ch}:${v} `}</Text>{text}</Text> : null;
+    return text ? (
+      <Text key={`${book}${ch}${v}`} style={[{ fontFamily: SERIF, fontSize: 16, lineHeight: 24.8, color: c.text, marginVertical: 6, paddingLeft: 10, borderLeftWidth: 3, borderLeftColor: c.border }]}>
+        <Text style={[font(13, '600', 1), { color: c.primary }]}>{`${bookName(book, /^zh/.test(p.lang))} ${ch}:${v} `}</Text>{text}
+      </Text>
+    ) : null;
   };
   const epubs = (shelf.books || []).filter(isEbook);
+  const [step, setStep] = useState<'choose' | 'shelf'>('choose');
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/shelf'));
+  const field = (label: string, value: string, set: (v: string) => void, o: { max: number; numeric?: boolean; placeholder?: string }) => (
+    <Field label={label} value={value} onChangeText={set} maxLength={o.max} numeric={o.numeric} placeholder={o.placeholder} />
+  );
+  const heading = repair ? t(`Repair ${repair.short}`) : t('Add a Bible');
 
+  // (As the web app: sheets over the page it was opened from — choose where the EPUB is, then what was found in it.)
   return (
-    <View style={{ flex: 1, backgroundColor: c.background }}>
-      <Stack.Screen options={{ title: repair ? t(`Repair ${repair.short}`) : t('Add a Bible') }} />
-      <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-        {!source ? (
-          <>
-            <Text style={{ color: c.text, fontSize: 15, lineHeight: 22 }}>{repair
-              ? t(`Choose the EPUB ${repair.short} came from. Its books are saved again into ${repair.short}; your highlights and notes in it stay.`)
-              : t('Add a Bible from an EPUB you own. The app reads its books, chapters and verses and shows you what it found first.')}</Text>
-            {repair?.missing?.length ? <Text style={{ color: c.muted }}>{t(`${repair.short} is missing ${repair.missing.length} of 66 books.`)}</Text> : null}
-            <Button label={t('From your phone or cloud')} onPress={async () => { const [f] = await pickBooks().catch(() => []); if (f) setSource({ file: f }); }} />
-            <Text style={[styles.label, { color: c.muted }]}>{t('From your shelf')}</Text>
-            {!epubs.length ? <Text style={{ color: c.muted }}>{t('There are no EPUB books on your shelf yet. Add the Bible from your phone or cloud instead; it will also be put on your shelf.')}</Text> : null}
-            <View style={styles.grid}>{epubs.map((b) => <BookTile key={b.id} b={b} width={width} onPress={() => setSource({ lib: b })} onLongPress={() => {}} />)}</View>
-          </>
-        ) : null}
-        {status ? <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>{!/couldn't/.test(status) ? <ActivityIndicator color={c.primary} /> : null}<Text style={{ color: c.text }}>{status}</Text></View> : null}
-        {both ? <Text style={{ color: c.text }}>{t('This Bible has two translations side by side. Each can be added as its own version.')}</Text> : null}
+    <>
+      <Stack.Screen options={{ headerShown: false, presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
+      <Sheet visible={!source && step === 'choose'} onClose={close} title={heading} label="Add a Bible">
+        <Text style={[font(16, '400', 1.5), { color: c.muted, marginTop: -6, marginBottom: 18 }]}>{repair
+          ? t(`Choose the EPUB ${repair.short} came from. Its books are saved again into ${repair.short}; your highlights and notes in it stay.`)
+          : t('Choose the EPUB of a Bible you own. The app reads its books, chapters and verses and shows you what it found before adding it.')}</Text>
+        <View style={{ gap: 10, marginTop: 6, marginBottom: 4 }}>
+          <FilledBtn icon="addBook" label={t('From your phone or cloud')} onPress={async () => { const [f] = await pickBooks().catch(() => []); if (f) setSource({ file: f }); }} />
+          <TonalBtn icon="books" label={t('From your shelf')} onPress={() => setStep('shelf')} style={{ paddingVertical: 11, paddingHorizontal: 22 }} />
+        </View>
+      </Sheet>
+      <Sheet visible={!source && step === 'shelf'} onClose={close} title={t('Choose from your shelf')} label="Choose from shelf">
+        {!shelf.books ? <Text style={[font(14), { color: c.muted, marginTop: 4 }]}>{t('Loading your shelf…')}</Text> : null}
+        {shelf.books && !epubs.length ? <Text style={[font(14), { color: c.muted, marginTop: 4 }]}>{t('There are no EPUB books on your shelf yet. Add the Bible from your phone or cloud instead; it will also be put on your shelf.')}</Text> : null}
+        <View style={styles.grid}>{epubs.map((b) => <BookTile key={b.id} b={b} width={pickW} label={t(`Use ${b.title}`)} meta={b.author} onPress={() => setSource({ lib: b })} onLongPress={() => {}} />)}</View>
+      </Sheet>
+      <Sheet visible={!!source} onClose={close} title={heading === t('Add a Bible') ? heading : heading} label="Check Bible">
+        {status ? <Text style={[font(16, '400', 1.5), { color: c.muted, marginTop: -6, marginBottom: 18 }]}>{status}</Text> : null}
+        {both ? <Text style={[font(16, '400', 1.5), { color: c.muted, marginTop: -6, marginBottom: 18 }]}>{t('This Bible has two translations side by side. Each can be added as its own version.')}</Text> : null}
         {parts?.map((p, i) => {
           const good = p.verses > 0;
           return (
-            <Card key={i}>
-              {both && !repair ? (
-                <Pressable onPress={() => update(i, { pick: !p.pick })} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <Switch value={p.pick} onValueChange={(v) => update(i, { pick: v })} disabled={!good} />
-                  <Text style={{ color: c.text, fontWeight: '600' }}>{t(/^zh/.test(p.lang) ? 'Add the Chinese translation' : 'Add the English translation')}</Text>
+            <View key={i} style={both ? [styles.boxed, { borderColor: c.border }] : null}>
+              {both ? (
+                <Pressable onPress={() => good && update(i, { pick: !p.pick })} style={styles.pick}>
+                  <View style={[styles.check, { borderColor: p.pick ? c.primary : c.muted, backgroundColor: p.pick ? c.primary : 'transparent' }]}>
+                    {p.pick ? <Icon name="check" size={16} color={c.onPrimary} strokeWidth={3} /> : null}
+                  </View>
+                  <Text style={[font(16, '600'), { color: c.text }]}>{t(/^zh/.test(p.lang) ? 'Add the Chinese translation' : 'Add the English translation')}</Text>
                 </Pressable>
               ) : null}
-              <Text style={{ color: c.text, lineHeight: 21 }}>
+              <Text style={[font(16, '400', 1.5), { color: c.text, marginBottom: 8 }]}>
                 {good ? t(`Found ${66 - p.missing.length} of 66 books, ${p.chapters.toLocaleString()} chapters and ${p.verses.toLocaleString()} verses. ${p.pct}% of chapters match the usual verse numbering.`)
                   : t('No Bible verses were found in this EPUB.')}
               </Text>
-              {p.missing.length > 0 && p.missing.length < 66 ? <Text style={{ color: c.muted, fontSize: 13 }}>{t(`Missing: ${p.missing.slice(0, 12).join(', ')}${p.missing.length > 12 ? '…' : ''}`)}</Text> : null}
-              {good && p.pct < 90 ? <Text style={{ color: c.danger }}>{t("This ebook's layout wasn't fully understood, so some verses may be in the wrong place. Check the samples below.")}</Text> : null}
+              {p.missing.length > 0 && p.missing.length < 66 ? <Text style={[font(14), { color: c.muted, marginVertical: 14 }]}>{t(`Missing: ${p.missing.slice(0, 12).join(', ')}${p.missing.length > 12 ? '…' : ''}`)}</Text> : null}
+              {good && p.pct < 90 ? <Text style={[font(16), { color: c.danger, marginBottom: 16 }]}>{t("This ebook's layout wasn't fully understood, so some verses may be in the wrong place. Check the samples below.")}</Text> : null}
               {good ? [sample(p, 'genesis', 1, 1), sample(p, 'psalms', 23, 1), sample(p, 'john', 3, 16)] : null}
               {good && !repair ? (
-                <View style={{ gap: 8 }}>
-                  <View style={{ flexDirection: 'row', gap: 10 }}>
-                    <View style={{ flex: 3, gap: 4 }}>
-                      <Text style={[styles.label, { color: c.muted }]}>{t('Name')}</Text>
-                      <TextInput value={p.name} maxLength={80} onChangeText={(v) => update(i, { name: v })} style={[styles.input, { color: c.text, borderColor: c.border, backgroundColor: c.background }]} />
-                    </View>
-                    <View style={{ flex: 1, gap: 4 }}>
-                      <Text style={[styles.label, { color: c.muted }]}>{t('Year published')}</Text>
-                      <TextInput value={p.year} maxLength={4} keyboardType="number-pad" placeholder="2001" placeholderTextColor={c.muted} onChangeText={(v) => update(i, { year: v })} style={[styles.input, { color: c.text, borderColor: c.border, backgroundColor: c.background }]} />
-                    </View>
+                <>
+                  <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-end', marginTop: 16 }}>
+                    <View style={{ flex: 1, minWidth: 0 }}>{field(t('Name'), p.name, (v) => update(i, { name: v }), { max: 80 })}</View>
+                    <View style={{ width: 80 }}>{field(t('Year published'), p.year, (v) => update(i, { year: v }), { max: 4, numeric: true, placeholder: '2001' })}</View>
                   </View>
-                  <Text style={[styles.label, { color: c.muted }]}>{t('Short name')}</Text>
-                  <TextInput value={p.short} maxLength={12} onChangeText={(v) => update(i, { short: v })} style={[styles.input, { color: c.text, borderColor: c.border, backgroundColor: c.background }]} />
-                </View>
+                  {field(t('Short name'), p.short, (v) => update(i, { short: v }), { max: 12 })}
+                </>
               ) : null}
-            </Card>
+            </View>
           );
         })}
+        {saving ? <Text style={[font(14), { color: c.muted, marginVertical: 14 }]}>{t('You can close this: saving carries on, and shows on your shelf.')}</Text> : null}
         {parts ? (
-          <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end', alignItems: 'center' }}>
-            {saving ? <Text style={{ color: c.muted, flex: 1 }}>{saving}</Text> : null}
-            <Button label={t('Cancel')} variant="plain" onPress={() => router.back()} />
-            {parts.some((p) => p.verses > 0) ? <Button label={repair ? t(`Repair ${repair.short}`) : t(both ? 'Add' : 'Add version')} busy={!!saving} onPress={add} /> : null}
-          </View>
+          <SheetActions>
+            <Spacer />
+            <TextBtn label={t('Cancel')} onPress={close} />
+            {parts.some((p) => p.verses > 0) ? <FilledBtn label={saving || (repair ? t('Repair') : t(both ? 'Add' : 'Add version'))} disabled={!!saving} onPress={add} /> : null}
+          </SheetActions>
         ) : null}
-      </ScrollView>
-    </View>
+      </Sheet>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16, paddingBottom: 48, gap: 14, maxWidth: 720, width: '100%', alignSelf: 'center' },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, rowGap: 18 },
-  label: { fontSize: 13, fontWeight: '600' },
-  input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 22, paddingBottom: 8 },
+  boxed: { borderWidth: 1, borderRadius: 16, paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4, marginBottom: 12 },
+  pick: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+  check: { width: 20, height: 20, borderRadius: 4, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
 });
