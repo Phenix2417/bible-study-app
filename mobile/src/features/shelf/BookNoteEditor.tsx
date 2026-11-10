@@ -1,6 +1,6 @@
 // Writing a note on words in a book (or changing its colour), in a sheet: kept with the book, private like it (the web
 // app's noteEditor: where it is, the words in their colour, the colours, the note, Delete / Cancel / Save).
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Text, View } from 'react-native';
 
 import { COLORS, type Color } from '../../lib/bible';
@@ -52,4 +52,14 @@ export function BookNoteEditor({ note, where, onClose }: { note: BookNote | null
       </SheetActions>
     </Sheet>
   );
+}
+
+/* ----- The editor over any screen (a note's ⋯ → Edit note closes the page the note was on, as the web app's) ----- */
+let editingNow: { note: BookNote; where?: string } | null = null;
+const editListeners = new Set<() => void>();
+const setEditing = (x: typeof editingNow) => { editingNow = x; editListeners.forEach((f) => f()); };
+export const openBookNoteEditor = (note: BookNote, where?: string) => setEditing({ note, where });
+export function BookNoteEditorHost() {
+  const x = useSyncExternalStore((f) => (editListeners.add(f), () => editListeners.delete(f)), () => editingNow, () => editingNow);
+  return <BookNoteEditor note={x?.note || null} where={x?.where} onClose={() => setEditing(null)} />;
 }

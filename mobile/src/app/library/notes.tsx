@@ -3,11 +3,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BookNoteEditor } from '../../features/shelf/BookNoteEditor';
+import { openBookNoteEditor } from '../../features/shelf/BookNoteEditor';
 import { chapterLabel } from '../../features/shelf/BookReader';
 import type { Ebook } from '../../features/shelf/epub';
 import { shelfHooks } from '../../features/shelf/hooks';
 import { BookNoteCard, newestFirst, notesCount, Segmented } from '../../features/shelf/noteCards';
+import { placeIn, type PlaceName } from '../../features/shelf/places';
 import { openBook } from '../../features/shelf/ShelfScreen';
 import {
   bookById, deleteBookNote, getShelf, loadBookNotes, loadLibrary, openedBook, openShelfBook, startShelf, useShelf, type BookNote, type ShelfBook,
@@ -35,7 +36,6 @@ export default function ShelfNotes() {
   const [loading, setLoading] = useState(true);
   const [friends, setFriends] = useState<BookNote[] | null>(null);
   const [error, setError] = useState('');
-  const [editing, setEditing] = useState<BookNote | null>(null);
   const [opened, setOpened] = useState<Record<string, Ebook>>({});
   const only = lib ? bookById(lib) : null;
 
@@ -61,7 +61,19 @@ export default function ShelfNotes() {
 
   const mine = useMemo(() => Object.entries(shelf.notes).filter(([id]) => !lib || id === lib).flatMap(([, list]) => list).sort(newestFirst), [shelf.notes, lib]);
   const list = tab === 'mine' ? mine : [...(friends || [])].sort(newestFirst);
+  // (Each note's place by what's printed there: the chapter's heading, and the part under it.)
+  const [places, setPlaces] = useState<Record<string, PlaceName>>({});
+  useEffect(() => {
+    let live = true;
+    Promise.all(list.map(async (n) => {
+      const b = bookById(n.lib);
+      if (!b) return [n.id, null] as const;
+      return [n.id, await placeIn(b, opened[b.id] || openedBook(b.id), n.chapter, n.page || null, { block: n.start.verse, endBlock: n.end.verse }, false)] as const;
+    })).then((xs) => { if (live) setPlaces(Object.fromEntries(xs.filter(([, v]) => v)) as Record<string, PlaceName>); });
+    return () => { live = false; };
+  }, [list.map((n) => n.id).join(), opened]);
   const placeOf = (n: BookNote, b: ShelfBook | null) => {
+    if (places[n.id]) return places[n.id].main;
     if (!b) return n.page ? t(`Page ${n.page}`) : chapterLabel(n.chapter);
     if (b.format === 'pdf') return t(`Page ${n.page || n.chapter + 1}`);
     return (opened[b.id] || openedBook(b.id))?.chapterTitle(n.chapter) || chapterLabel(n.chapter);
@@ -72,9 +84,11 @@ export default function ShelfNotes() {
     if (lib && router.canGoBack()) router.back();
     setTimeout(() => openBook(b, at), lib ? 50 : 0);
   };
+  // (Editing or sharing a note closes the page: the note's sheet, or the chat, shows instead.)
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/shelf'));
   const actions = (n: BookNote, b: ShelfBook | null): MenuEntry[] => [
-    { id: `nm-edit-${n.id}`, label: 'Edit note', icon: 'pencil', action: () => setEditing(n) },
-    { id: `nm-share-${n.id}`, label: 'Share to chat', icon: 'message', action: () => b && shelfHooks.shareToChat?.({ lib: b.id, title: b.title, format: b.format, chapter: n.chapter, start: n.start, end: n.end, quote: n.quote, where: placeOf(n, b), note: n.body, noteId: n.id }) },
+    { id: `nm-edit-${n.id}`, label: 'Edit note', icon: 'pencil', action: () => { leave(); openBookNoteEditor(n); } },
+    { id: `nm-share-${n.id}`, label: 'Share to chat', icon: 'message', action: () => { leave(); if (b) shelfHooks.shareToChat?.({ lib: b.id, title: b.title, format: b.format, chapter: n.chapter, start: n.start, end: n.end, quote: n.quote, where: placeOf(n, b), note: n.body, noteId: n.id }); } },
     { id: `nm-delete-${n.id}`, label: 'Delete', icon: 'close', action: async () => {
       if (!(await confirmSheet({ title: n.body ? 'Delete this note?' : 'Delete this highlight?', message: n.quote }))) return;
       try { await deleteBookNote(ctx, n); toast(n.body ? 'Note deleted' : 'Highlight deleted'); } catch (e: any) { toast(e.message); }
@@ -90,7 +104,7 @@ export default function ShelfNotes() {
       <TitleBar onBack={() => (router.canGoBack() ? router.back() : router.replace('/shelf'))} backLabel="Back to the book" title={t('Notes')} sub={sub} />
       <ScrollView contentContainerStyle={[styles.list, { paddingBottom: 20 + insets.bottom, paddingLeft: Math.max(16, insets.left), paddingRight: Math.max(16, insets.right) }]}>
         <Segmented value={tab} onChange={setTab} options={[['mine', t('Mine')], ['friends', t("Friends'")]]} />
-        {error && tab === 'friends' ? <Text style={[font(16), { color: c.danger }]}>{error}</Text> : null}
+        {error && tab === 'friends' ? <Text style={[font(16), { color: c.danger }]}>{error}</Text> : <View />}
         {tab === 'friends' && !friends ? <Text style={[font(14), { color: c.muted, marginTop: 4 }]}>{t('Loading…')}</Text> : null}
         {!list.length && !busy ? (
           <Text style={[font(14), { color: c.muted, marginTop: 4 }]}>
@@ -102,11 +116,10 @@ export default function ShelfNotes() {
         {busy ? null : list.map((n) => {
           const b = bookById(n.lib);
           return tab === 'mine'
-            ? <BookNoteCard key={n.id} n={n} title={placeOf(n, b)} over={only ? null : b?.title} onPress={() => go(n, b)} menu={actions(n, b)} />
-            : <BookNoteCard key={n.id} n={n} friend title={placeOf(n, b)} over={only ? null : b?.title || n.libBook?.title} under={b ? null : t('Not on your shelf')} onPress={b ? () => go(n, b) : null} />;
+            ? <BookNoteCard key={n.id} n={n} title={placeOf(n, b)} over={only ? null : b?.title} under={places[n.id]?.sub} onPress={() => go(n, b)} menu={actions(n, b)} />
+            : <BookNoteCard key={n.id} n={n} friend title={placeOf(n, b)} over={only ? null : b?.title || n.libBook?.title} under={b ? places[n.id]?.sub : t('Not on your shelf')} onPress={b ? () => go(n, b) : null} />;
         })}
       </ScrollView>
-      <BookNoteEditor note={editing} onClose={() => setEditing(null)} />
     </View>
   );
 }

@@ -6,7 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '../../components/Icon';
 import { loadBookmarks, removeBookmark, useBookmarks, type Bookmark } from '../../features/shelf/bookmarks';
 import { openBook } from '../../features/shelf/ShelfScreen';
-import { bookById } from '../../features/shelf/store';
+import { placeIn, type PlaceName } from '../../features/shelf/places';
+import { bookById, openShelfBook } from '../../features/shelf/store';
 import { t } from '../../features/shelf/strings';
 import { font, TitleBar } from '../../features/shelf/ui';
 import { getLang, useLang } from '../../lib/i18n';
@@ -26,6 +27,18 @@ export default function ShelfBookmarks() {
   useEffect(() => { loadBookmarks(app.api); }, []);
   const only = lib ? bookById(lib) : null;
   const marks = (list || []).filter((x) => (x.kind === 'book' || x.kind === 'pdf') && (!lib || x.book === lib)).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
+  // (Each bookmark's place by what's printed there, in its book, opened.)
+  const [places, setPlaces] = useState<Record<string, PlaceName>>({});
+  useEffect(() => {
+    let live = true;
+    Promise.all(marks.map(async (x) => {
+      const b = bookById(x.book);
+      if (!b) return [x.id, { main: x.label, sub: null }] as const;
+      const book = b.format === 'pdf' ? null : await openShelfBook(app.server, b).catch(() => null);
+      return [x.id, x.kind === 'pdf' ? { main: x.label, sub: null } : await placeIn(b, book, x.chapter, null, { frac: x.frac ?? 0 })] as const;
+    })).then((xs) => { if (live) setPlaces(Object.fromEntries(xs)); });
+    return () => { live = false; };
+  }, [marks.map((x) => x.id).join()]);
   const go = (x: Bookmark) => {
     const b = bookById(x.book);
     if (!b) return;
@@ -39,7 +52,7 @@ export default function ShelfBookmarks() {
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom }}>
         {list && !marks.length ? <Text style={[font(14), { color: c.muted, marginTop: 4 }]}>{t('No bookmarks yet. Tap the bookmark at the top to keep your place.')}</Text> : null}
         {marks.map((x) => (
-          <Row key={x.id} x={x} over={lib ? null : bookById(x.book)?.title || x.title} open={open === x.id} setOpen={(o) => setOpen(o ? x.id : null)}
+          <Row key={x.id} x={x} place={places[x.id]} over={lib ? null : bookById(x.book)?.title || x.title} open={open === x.id} setOpen={(o) => setOpen(o ? x.id : null)}
             onGo={() => go(x)} onRemove={() => removeBookmark(app.api, x.id)} />
         ))}
       </ScrollView>
@@ -48,7 +61,7 @@ export default function ShelfBookmarks() {
 }
 
 const REVEAL = 80;
-function Row({ x, over, open, setOpen, onGo, onRemove }: { x: Bookmark; over?: string | null; open: boolean; setOpen: (o: boolean) => void; onGo: () => void; onRemove: () => void }) {
+function Row({ x, place, over, open, setOpen, onGo, onRemove }: { x: Bookmark; place?: PlaceName; over?: string | null; open: boolean; setOpen: (o: boolean) => void; onGo: () => void; onRemove: () => void }) {
   const c = useColors();
   const dx = useRef(new Animated.Value(0)).current;
   const [sliding, setSliding] = useState(false);
@@ -79,7 +92,8 @@ function Row({ x, over, open, setOpen, onGo, onRemove }: { x: Bookmark; over?: s
           <Icon name="bookmark" size={20} color={c.primary} strokeWidth={1.75} />
           <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
             {over ? <Text style={[font(13, '400', 1.35), { color: c.muted }]}>{over}</Text> : null}
-            <Text style={[font(16, '400', 1.35), { color: c.text }]}>{x.label}</Text>
+            <Text style={[font(16, '400', 1.35), { color: c.text }]}>{place?.main ?? ''}</Text>
+            {place?.sub ? <Text style={[font(14, '400', 1.35), { color: c.muted }]}>{place.sub}</Text> : null}
           </View>
           <Text style={[font(13), { color: c.muted }]}>{new Date(x.createdAt).toLocaleDateString(getLang() === 'zh' ? 'zh-CN' : undefined)}</Text>
         </Pressable>

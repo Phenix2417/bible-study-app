@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   Animated, Image, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View,
-  type StyleProp, type TextStyle, type ViewInstance, type ViewStyle,
+  type StyleProp, type TextInputInstance, type TextStyle, type ViewInstance, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SvgXml } from 'react-native-svg';
@@ -17,6 +17,7 @@ import { getLang } from '../../lib/i18n';
 import { t } from './strings';
 import { useColors, type Colors } from '../../theme';
 import type { ShelfBook } from './store';
+import { BookNoteEditorHost } from './BookNoteEditor';
 
 export type { IconName };
 
@@ -157,10 +158,18 @@ export function Field({ label, value, onChangeText, autoFocus, maxLength, numeri
 }) {
   const c = useColors();
   const [focus, setFocus] = useState(false);
+  const ref = useRef<TextInputInstance>(null);
+  // (Focused a moment after the sheet opens, as the web app's: its text selected, or the cursor at the end of a note.)
+  useEffect(() => {
+    if (!autoFocus) return;
+    const id = setTimeout(() => { ref.current?.focus(); if (!multiline) (ref.current as any)?.setSelection?.(0, value.length); }, 50);
+    return () => clearTimeout(id);
+  }, []);
   return (
-    <View style={{ marginBottom: 14 }}>
+    // (A box of several lines sits on its line's baseline in the browser: the space under it, ~6px, is kept.)
+    <View style={{ marginBottom: multiline ? 19.5 : 14 }}>
       {label ? <Text style={[font(14), { color: c.muted, marginBottom: 6 }]}>{label}</Text> : null}
-      <TextInput value={value} onChangeText={onChangeText} autoFocus={autoFocus} selectTextOnFocus={autoFocus && !multiline} maxLength={maxLength} multiline={multiline}
+      <TextInput ref={ref} value={value} onChangeText={onChangeText} selectTextOnFocus={autoFocus && !multiline} maxLength={maxLength} multiline={multiline}
         keyboardType={numeric ? 'number-pad' : 'default'} onSubmitEditing={onSubmit} placeholder={placeholder} placeholderTextColor={c.muted}
         onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
         style={[styles.input, font(17), { color: c.text, backgroundColor: c.surface, borderColor: focus ? c.primary : c.border }, Platform.OS === 'web' && ({ outlineStyle: 'none' } as any), style]} />
@@ -372,7 +381,7 @@ export function Cover({ book, uri, width }: { book: Pick<ShelfBook, 'title' | 'a
       )}
       <View style={styles.fmt}><Text style={styles.fmtText}>{book.format.toUpperCase()}</Text></View>
       {book.local ? (
-        <View style={styles.local} accessibilityLabel={t('On this device only')}><Icon name="phone" size={14} color="#fff" strokeWidth={1.75} /></View>
+        <View style={styles.local} accessibilityLabel={t('On this phone only')}><Icon name="phone" size={14} color="#fff" strokeWidth={1.75} /></View>
       ) : null}
     </View>
   );
@@ -411,6 +420,7 @@ export function ShelfOverlays() {
   return (
     <>
       <MenuHost />
+      <BookNoteEditorHost />
       <AskHost />
       <ToastHost />
     </>

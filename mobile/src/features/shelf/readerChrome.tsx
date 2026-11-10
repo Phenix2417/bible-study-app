@@ -191,7 +191,7 @@ export function InfoRowsTable({ rows }: { rows: [string, string][] }) {
   const [labelW, setLabelW] = useState(0);
   const widths = useRef(new Map<string, number>()).current;
   return (
-    <View style={{ marginTop: 4, marginBottom: 8, gap: 8 }}>
+    <View style={{ marginBottom: 8, gap: 8 /* (its 4px top margin is inside the heading's 16) */ }}>
       {rows.map(([k, v]) => (
         <View key={k} style={{ flexDirection: 'row', gap: 16 }}>
           <View style={{ width: labelW || undefined }}>

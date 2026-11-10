@@ -15,7 +15,7 @@ import { BOOK_SERIF, UI_FONT } from './ui';
 const INLINE = new Set(['em', 'i', 'strong', 'b', 'u', 's', 'sup', 'sub', 'small', 'big', 'span', 'code', 'cite', 'q', 'abbr', 'a', 'br', 'font', 'tt', 'var', 'mark', 'ins', 'del', 'strike', 'kbd', 'samp', 'dfn', 'ruby', 'rt', 'rp', 'bdi', 'bdo', 'time', 'wbr']);
 const isInline = (n: PNode) => n.t === 'text' || INLINE.has(n.tag);
 
-export type WordStyle = (blk: number, w: number) => TextStyle | undefined;
+export type WordStyle = (blk: number, w: number, fs: number) => TextStyle | undefined;
 export type GapStyle = (blk: number, w: number) => TextStyle | undefined;
 type Draw = {
   ix: Indexed;
@@ -28,7 +28,10 @@ type Draw = {
   /** Phones: a press on a word (the web finds the word under the finger itself). */
   onWordIn?: (blk: number, w: number) => void;
   onLink: (file: string, anchor: string) => void;
-  /** A tap on a link (a phone's; on the web the reader's own tap handling asks linkAt). */
+  /** Something drawn just after a word (a note's mark), in the line. */
+  afterWord?: (blk: number, w: number, fs: number) => ReactNode;
+  /** (the font size where it's drawn: a heading's is larger) */
+  fs?: number;
 };
 const web = Platform.OS === 'web';
 
@@ -95,12 +98,14 @@ function drawText(n: PText, d: Draw, inLink: boolean, key: string): ReactNode {
       return st || prev != null ? <Text key={`${key}g${i}`} nativeID={prev != null ? `g-${blk}-${prev}` : undefined} style={st}>{s}</Text> : s;
     }
     const ww = tok.w;
-    return (
-      <Text key={`${key}w${i}`} nativeID={`w-${blk}-${ww}`} style={d.wordStyle(blk, ww)}
+    const word = (
+      <Text key={`${key}w${i}`} nativeID={`w-${blk}-${ww}`} style={d.wordStyle(blk, ww, d.fs || d.fontSize)}
         {...(!web && !inLink && d.onWordIn ? { onPressIn: () => d.onWordIn!(blk, ww) } : {})}>
         {tok.s}
       </Text>
     );
+    const after = d.afterWord?.(blk, ww, d.fs || d.fontSize);
+    return after ? [word, <Text key={`${key}m${i}`}>{after}</Text>] : word;
   });
 }
 
@@ -121,8 +126,9 @@ type Drawn = { el: ReactNode; mt: number; mb: number };
 /** Draw a block: a Text when everything in it is inline, else a View of its parts (runs of inline content as Texts), the
  * parts' margins collapsing between them and through the block's own top and bottom. */
 function drawBlock(n: PEl, d: Draw, key: string, prefix: string | null = null, maxWidth = 680): Drawn | null {
-  const fs = d.fontSize;
   const look = blockLook(n.tag, d);
+  d = { ...d, fs: look.text.fontSize as number };
+  const fs = d.fontSize;
   if (n.tag === 'img') return n.img ? { el: <BookImage key={key} ebook={d.ebook} path={n.img} maxWidth={maxWidth} fs={fs} />, mt: 0, mb: 0 } : null;
   if (n.tag === 'hr') return { el: <View key={key} style={{ height: 1, backgroundColor: d.c.border }} />, mt: look.mt, mb: look.mb };
   const quote = n.tag === 'blockquote';
@@ -232,7 +238,8 @@ export function PageView({ root, ranges, sigOf, onPartLayout, ...d }: Draw & { r
         prevMb = p.mb;
         return <Part key={k} drawn={p} mt={mt} sig={sigs[k]} onLayout={(e) => onPartLayout(k, e.nativeEvent.layout.y)} />;
       })}
-      <View style={{ height: prevMb }} />
+      {/* (the last margin meets the chapter buttons' 28px above them: only what's more) */}
+      <View style={{ height: Math.max(0, prevMb - 28) }} />
     </View>
   );
 }

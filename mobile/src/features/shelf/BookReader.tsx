@@ -32,9 +32,11 @@ import {
   BottomBar, ContentsList, EASE, GesturesSheet, GoToSheet, Handle, ProgressLine, ReaderPage, RunningHead, SelectionBubble, SizePanel, TopBarSlide,
   pctText, useBarsAnim, type BubblePlace,
 } from './readerChrome';
-import { deleteBookNote, loadBookNotes, loadFriendBookNotes, openShelfBook, patchBook, saveBookNote, shelfOpenError, useShelf, yearOf, type BookNote, type ShelfBook } from './store';
+import { makeCover, uploadCover } from './addBooks';
+import { deleteBookNote, forgetCover, loadCover, loadBookNotes, loadFriendBookNotes, openShelfBook, patchBook, saveBookNote, shelfOpenError, useShelf, yearOf, type BookNote, type ShelfBook } from './store';
 import { t } from './strings';
-import { BarBtn, BarMoreBtn, confirmSheet, font, mix, MoreBtn, Sheet, TextBtn, TitleBar, toast, type MenuEntry } from './ui';
+import { BarBtn, BarMoreBtn, confirmSheet, font, mix, MoreBtn, Sheet, TextBtn, TitleBar, toast, UI_FONT, type MenuEntry } from './ui';
+import { Icon } from '../../components/Icon';
 
 const web = Platform.OS === 'web';
 const native = !web;
@@ -130,6 +132,15 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
       if (!live) return;
       setBook(bk);
       setChapter((ch) => Math.min(ch, bk.chapters.length - 1));
+      // (A book added without its cover gets it now.)
+      if (!b.hasCover && bk.coverPath) (async () => {
+        const cover = await makeCover((await bk.picture(bk.coverPath!).catch(() => null))?.bytes || null);
+        if (!cover) return;
+        await uploadCover(ctx, b.id, cover);
+        forgetCover(b.id);
+        patchBook(b.id, { hasCover: true });
+        loadCover(app.server, { ...b, hasCover: true });
+      })().catch(() => {});
       if (b.year == null && yearOf(bk.info?.date)) { const year = yearOf(bk.info.date); patchBook(b.id, { year }); api('PUT', `/api/library/${b.id}`, { year }).catch(() => {}); }
     }).catch((e) => live && setError(shelfOpenError(e)));
     loadBookNotes(ctx, b.id);
@@ -255,10 +266,13 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
   // (.book-body:lang(zh): the page's language is the interface's — 1.9 line height in Chinese)
   const zh = getLang() === 'zh';
   const lhPx = fontSize * (zh ? 1.9 : 1.75);
-  const pad = web ? Math.max(0, (lhPx - fontSize * 1.16) / 2) : 0;
+  // (--hl-pad: the colour reaching the top and bottom of its line; a heading's lines are 1.3, the text's lhPx)
+  const padFor = (fs: number) => (web ? Math.max(0, ((fs === fontSize ? lhPx : fs * 1.3) - fs * 1.16) / 2) : 0);
+  const pad = padFor(fontSize);
   const selOn = (col?: Color) => (col ? mix('#f2a63b', c.scheme === 'dark' ? 0.32 : 0.28, c.highlight[col]) : c.sel);
   const FRIEND: Record<Color, string> = { yellow: '#d9b44a', green: '#5fbf80', blue: '#6c9de0', pink: '#e27aa9', purple: '#a78be6' };
-  const lookOf = (k: string, selected: boolean): TextStyle | undefined => {
+  const lookOf = (k: string, selected: boolean, fs = fontSize): TextStyle | undefined => {
+    const pad = padFor(fs);
     const mc = marks.color.get(k), fc = marks.friend.get(k);
     if (!selected && !mc && !fc) return undefined;
     const bg = selected ? selOn(mc) : mc ? c.highlight[mc] : undefined;
@@ -268,7 +282,49 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
       ...(fc ? { textDecorationLine: 'underline', textDecorationColor: FRIEND[fc], ...(web ? { textDecorationThickness: 3, textUnderlineOffset: 6 } as object : null) } : null),
     } as TextStyle;
   };
-  const wordStyle = (blk: number, w: number) => lookOf(`${blk}:${w}`, !!sel && inRange({ verse: blk, word: w }, sel.start, sel.end));
+  // (A highlight's first and last words: the marker stroke's rough ends, as the web app's clip-path shapes.)
+  const ends = useMemo(() => {
+    const s = new Set<string>(), e = new Set<string>();
+    const top = (p: Place) => { let hit: BookNote | null = null; for (const x of mine) if (covers(x, p)) hit = x; return hit; };
+    for (const x of mine) { if (top(x.start) === x) s.add(`${x.start.verse}:${x.start.word}`); if (top(x.end) === x) e.add(`${x.end.verse}:${x.end.word}`); }
+    return { s, e };
+  }, [mine]);
+  const capStyle = (k: string, fs: number): object | null => {
+    if (!web || !marks.color.get(k)) return null;
+    const hs = ends.s.has(k), he = ends.e.has(k);
+    if (!hs && !he) return null;
+    const clip = hs && he ? 'polygon(.16em -1px, calc(100% - .08em) -1px, 100% 22%, calc(100% - .05em) 58%, calc(100% - .14em) calc(100% + 1px), .04em calc(100% + 1px), 0 72%, .1em 40%, .02em 14%)'
+      : hs ? 'polygon(.16em -1px, calc(100% + 2px) -1px, calc(100% + 2px) calc(100% + 1px), .04em calc(100% + 1px), 0 72%, .1em 40%, .02em 14%)'
+      : 'polygon(-2px -1px, calc(100% - .08em) -1px, 100% 22%, calc(100% - .05em) 58%, calc(100% - .14em) calc(100% + 1px), -2px calc(100% + 1px))';
+    return { clipPath: clip, ...(hs ? { paddingLeft: fs * 0.22, marginLeft: -fs * 0.22 } : null), ...(he ? { paddingRight: fs * 0.26, marginRight: -fs * 0.26 } : null) };
+  };
+  const wordStyle = (blk: number, w: number, fs: number) => {
+    const k = `${blk}:${w}`, selected = !!sel && inRange({ verse: blk, word: w }, sel.start, sel.end);
+    const look = lookOf(k, selected, fs);
+    const cap = selected ? null : capStyle(k, fs);
+    return cap ? ({ ...look, ...cap } as TextStyle) : look;
+  };
+  // A note's mark just after its last word: mine with words written, a pencil; a friend's, their initial in their colour.
+  const noteMarks = useMemo(() => {
+    const m = new Map<string, { mine: boolean; color: Color; letter: string; id: string }>();
+    for (const x of mine) if (x.body && !m.has(`${x.end.verse}:${x.end.word}`)) m.set(`${x.end.verse}:${x.end.word}`, { mine: true, color: x.color, letter: '', id: x.id });
+    for (const x of friends) { const k = `${x.end.verse}:${x.end.word}`; if (!m.has(k)) m.set(k, { mine: false, color: x.color, letter: [...(x.author?.displayName || x.author?.username || '?')][0].toUpperCase(), id: x.id }); }
+    return m;
+  }, [mine, friends]);
+  const MARK_BG: Record<Color, string> = { yellow: '#a8862a', green: '#37844f', blue: '#3f6aa6', pink: '#a3466f', purple: '#7356b0' };
+  const afterWord = (blk: number, w: number, fs: number) => {
+    const m = noteMarks.get(`${blk}:${w}`);
+    if (!m) return null;
+    const em = fs * 0.55, size = em * 1.05; // (.mark: .55em text, 1.05em round, .15em either side, raised .35em)
+    return (
+      <View {...({ dataSet: { note: `${blk}:${w}` } } as object)} accessibilityRole="button" accessibilityLabel={t(m.mine ? 'Your note' : 'Note from')}
+        style={{ width: size, height: size, borderRadius: size / 2, marginHorizontal: em * 0.15, alignItems: 'center', justifyContent: 'center',
+          backgroundColor: m.mine ? c.surface : MARK_BG[m.color], transform: [{ translateY: -em * 0.35 }] }}>
+        {m.mine ? <Icon name="pencil" size={em * 0.8} color={c.primary} strokeWidth={2.4} />
+          : <Text style={{ color: '#fff', fontFamily: UI_FONT, fontSize: em, fontWeight: '600', lineHeight: em }}>{m.letter}</Text>}
+      </View>
+    );
+  };
   const gapStyle = (blk: number, w: number): TextStyle | undefined => {
     const a = { verse: blk, word: w }, z = { verse: blk, word: w + 1 };
     const selected = !!sel && inRange(a, sel.start, sel.end) && inRange(z, sel.start, sel.end);
@@ -340,6 +396,8 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
       const { pageX: x, pageY: y } = e.nativeEvent;
       const word = web ? wordAtPoint(x, y, rootEl()) : null;
       const link = web ? (target?.closest?.('[data-link]') as HTMLElement | null)?.dataset.link || null : null;
+      const mark = web ? (target?.closest?.('[data-note]') as HTMLElement | null)?.dataset.note : null;
+      if (mark) { const [v, w] = mark.split(':').map(Number); press.current = null; setTimeout(() => setNotesAt({ verse: v, word: w }), 0); return false; }
       nativeWord.current = null;
       const p: Press = { x, y, t: Date.now(), word, link, sliding: false, moved: false, horiz: null, dx: 0, timer: null, lastX: x, lastY: y };
       press.current = p;
@@ -548,7 +606,7 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
           {page && ix && book ? (
             <Animated.View ref={content} style={{ paddingHorizontal: 2, opacity: fadeIn, transform: [{ translateX: slideX }] }}>
               <PageView root={page} ix={ix} ebook={book} c={c} fontSize={fontSize} zh={zh} wordStyle={wordStyle} gapStyle={gapStyle}
-                onWordIn={onWordIn} onLink={(file, anchor) => { const i = book.chapters.findIndex((ch) => ch.href === file); if (i >= 0) show(i, { anchor }); }}
+                onWordIn={onWordIn} afterWord={afterWord} onLink={(file, anchor) => { const i = book.chapters.findIndex((ch) => ch.href === file); if (i >= 0) show(i, { anchor }); }}
                 ranges={ranges} sigOf={sigOf} onPartLayout={onPartLayout} />
               <View style={[styles.nav, { borderTopColor: c.border }]}>
                 {chapter > 0 ? <TextBtn label={t('‹ Previous')} size={16} onPress={() => show(chapter - 1, { slide: -1 })} /> : <View />}

@@ -72,7 +72,7 @@ export function BookOptions({ book: b, onClose }: { book: ShelfBook | null; onCl
       {panel === 'main' ? (
         <>
           <Field label={t('Title')} value={title} onChangeText={setTitle} maxLength={200} />
-          <Text style={[font(14), { color: c.muted, marginBottom: 6 }]}>{`${b.format.toUpperCase()} · ${(b.size / 1048576).toFixed(b.size < 10485760 ? 1 : 0)} MB${b.local ? ` · ${t('On this device only (over 100 MB)')}` : ''}`}</Text>
+          <Text style={[font(14), { color: c.muted, marginBottom: 6 }]}>{`${b.format.toUpperCase()} · ${(b.size / 1048576).toFixed(b.size < 10485760 ? 1 : 0)} MB${b.local ? ` · ${t('On this phone only (over 100 MB)')}` : ''}`}</Text>
           <OptionRows>
             {bibleOnShelf(b, ebook) ? <OptionRow icon="read" label={t('Open as Bible')} onPress={openAsBible} /> : null}
             <OptionRow icon="folder" label={t('Move to folder…')} detail={folder ? shelf.folders.find((f) => f.id === folder)?.name : null} onPress={() => setPanel('move')} />
@@ -230,7 +230,7 @@ export function InfoRows({ b, ebook }: { b: ShelfBook; ebook: Ebook | null }) {
     <>
       {loading ? <ActivityIndicator color={c.primary} /> : null}
       {error ? <Text style={[font(16), { color: c.danger }]}>{error}</Text> : null}
-      <View style={{ marginTop: 4, marginBottom: 8, gap: 8 }}>
+      <View style={{ marginBottom: 8, gap: 8 /* (its 4px top margin is inside the heading's 16) */ }}>
         {shown.map(([k, v]) => (
           <View key={k} style={{ flexDirection: 'row', gap: 16 }}>
             <View style={{ width: labelW || undefined }}>
@@ -241,7 +241,7 @@ export function InfoRows({ b, ebook }: { b: ShelfBook; ebook: Ebook | null }) {
           </View>
         ))}
       </View>
-      {i.description ? <Text style={[font(15, '400', 1.5), { color: c.text, marginTop: 12, marginBottom: 4 }]}>{i.description}</Text> : null}
+      {i.description ? <Text style={[font(15, '400', 1.5), { color: c.text, marginTop: 4, marginBottom: 4 }]}>{i.description}</Text> : null}
     </>
   );
 }
