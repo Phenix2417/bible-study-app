@@ -124,10 +124,13 @@ export function createPdfEngine({ root, lib, doc, start = 1, post, opts = {} }) 
     const pad = 0.012, c = [Math.max(0, x0 / W - pad), Math.max(0, y0 / H - pad), Math.min(1, x1 / W + pad), Math.min(1, y1 / H + pad)];
     return c[2] - c[0] > 0.97 && c[3] - c[1] > 0.97 ? [0, 0, 1, 1] : c;
   };
+  // A page's zoom: the page being read has `zoom`; the pages either side of it are made ready enlarged too while
+  // reading enlarged (dataset.pre: see readyNeighbours), so turning to one shows it as it will be read, with no jump.
+  const zoomOf = (sheet) => (Number(sheet.dataset.n) === at ? zoom : Number(sheet.dataset.pre) || 1);
   const fit = (sheet) => {
     const pg = sheet.firstChild, ratio = ratioOf(sheet);
     const w = sheet.clientWidth - 16, hgt = sheet.clientHeight - 16;
-    const fw = Math.min(w, hgt * ratio), z = Number(sheet.dataset.n) === at ? zoom : 1;
+    const fw = Math.min(w, hgt * ratio), z = zoomOf(sheet);
     pg.style.width = `${Math.round(fw * z)}px`; pg.style.height = `${Math.round((fw / ratio) * z)}px`;
   };
   const fitAll = () => sheets.forEach(fit);
@@ -144,7 +147,7 @@ export function createPdfEngine({ root, lib, doc, start = 1, post, opts = {} }) 
     const p = await doc.getPage(n), vp1 = p.getViewport({ scale: 1 });
     if (Math.abs(vp1.width / vp1.height - Number(sheet.dataset.ratio)) > 0.01) { sheet.dataset.ratio = String(vp1.width / vp1.height); fit(sheet); }
     const [cl, , cr] = cropOf(sheet);
-    const want = Math.min(2400, Math.round((pg.clientWidth / (cr - cl) / (n === at ? zoom : 1)) * dpr));
+    const want = Math.min(2400, Math.round((pg.clientWidth / (cr - cl) / zoomOf(sheet)) * dpr));
     if (drawn.get(n) >= want * 0.9) return; drawn.set(n, want);
     const vp = p.getViewport({ scale: want / vp1.width });
     const canvas = h('canvas', { class: 'fp-base', width: Math.floor(vp.width), height: Math.floor(vp.height) });
@@ -158,23 +161,31 @@ export function createPdfEngine({ root, lib, doc, start = 1, post, opts = {} }) 
   };
   let io = null;
   // Zoomed in: the part of the page on screen, drawn again sharp at the zoom (a whole page that big would blur).
-  let task = null;
-  const sharpen = async () => {
-    task?.cancel?.(); task = null;
-    const sheet = sheets[at - 1], pg = sheet?.firstChild;
-    pages.querySelectorAll('.fp-detail').forEach((c) => c.remove());
-    if (!pg || zoom <= 1) return;
+  const tasks = new Map(); // sheet -> its drawing under way
+  const dropDetail = (sheet) => { tasks.get(sheet)?.cancel?.(); tasks.delete(sheet); sheet?.firstChild?.querySelectorAll('.fp-detail').forEach((c) => c.remove()); };
+  const sharpen = (sheet = sheets[at - 1]) => sharpenSheet(sheet);
+  const sharpenSheet = async (sheet) => {
+    const pg = sheet?.firstChild;
+    if (!pg) return;
+    tasks.get(sheet)?.cancel?.(); tasks.delete(sheet);
+    if (zoomOf(sheet) <= 1) { dropDetail(sheet); return; }
     const pr = pg.getBoundingClientRect(), vr = sheet.getBoundingClientRect();
     const x0 = Math.max(0, vr.left - pr.left), y0 = Math.max(0, vr.top - pr.top);
     const x1 = Math.min(pr.width, vr.right - pr.left), y1 = Math.min(pr.height, vr.bottom - pr.top);
     if (x1 <= x0 || y1 <= y0) return;
-    const p = await doc.getPage(at), vp1 = p.getViewport({ scale: 1 });
+    const p = await doc.getPage(Number(sheet.dataset.n)), vp1 = p.getViewport({ scale: 1 });
     const [cl, ct, cr, cb] = cropOf(sheet), fullW = pr.width / (cr - cl), fullH = pr.height / (cb - ct);
     const vp = p.getViewport({ scale: (fullW * dpr) / vp1.width, offsetX: -(x0 + cl * fullW) * dpr, offsetY: -(y0 + ct * fullH) * dpr });
     const c = h('canvas', { class: 'fp-detail', width: Math.ceil((x1 - x0) * dpr), height: Math.ceil((y1 - y0) * dpr), style: `left:${x0}px;top:${y0}px;width:${x1 - x0}px;height:${y1 - y0}px` });
-    task = p.render({ canvasContext: c.getContext('2d'), viewport: vp });
+    const task = p.render({ canvasContext: c.getContext('2d'), viewport: vp });
+    tasks.set(sheet, task);
     try { await task.promise; } catch { return; }
+    if (tasks.get(sheet) !== task) return;
+    tasks.delete(sheet);
+    // (The new sharp part goes on before the old one comes off: never a blurred moment in between.)
+    const old = [...pg.querySelectorAll('.fp-detail')];
     pg.append(c);
+    old.forEach((x) => x.remove());
   };
 
   // Enlarged: the page about twice the screen's width (a little less, so its parts overlap by a strip), read a part at
@@ -217,8 +228,8 @@ export function createPdfEngine({ root, lib, doc, start = 1, post, opts = {} }) 
     if (!sheet) return;
     const keep = Array.isArray(where) || (where === 'same' && sheet.classList.contains('zoomed'));
     let fx = (sheet.scrollLeft + sheet.clientWidth / 2) / sheet.scrollWidth, fy = (sheet.scrollTop + sheet.clientHeight / 2) / sheet.scrollHeight;
-    zoom = enlargeZoom(sheet); fit(sheet); sheet.classList.add('zoomed');
-    pages.querySelectorAll('.fp-detail').forEach((c) => c.remove());
+    zoom = enlargeZoom(sheet); delete sheet.dataset.pre; fit(sheet); sheet.classList.add('zoomed');
+    dropDetail(sheet);
     requestAnimationFrame(() => {
       const { parts } = partsOf(sheet);
       let p = where === 'end' ? parts[parts.length - 1] : parts[0];
@@ -233,9 +244,32 @@ export function createPdfEngine({ root, lib, doc, start = 1, post, opts = {} }) 
       }
       sheet.scrollLeft = p[0]; sheet.scrollTop = p[1];
       showSize(); sharpen(); draw(sheet).catch(() => {});
+      readyNeighbours();
     });
   };
-  const shrinkHere = () => { const sheet = sheets[at - 1]; zoom = 1; enlarged = false; sheet?.classList.remove('zoomed'); if (sheet) { fit(sheet); sheet.scrollLeft = sheet.scrollTop = 0; } pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); showSize(); };
+  // While reading enlarged: the next page made ready at its first part, the one before at its last, both enlarged and
+  // drawn sharp, so a turn slides in exactly what's read next. Any other page goes back to its normal size.
+  const unready = (sheet) => {
+    if (!sheet.dataset.pre) return;
+    delete sheet.dataset.pre; sheet.classList.remove('zoomed'); fit(sheet); sheet.scrollLeft = sheet.scrollTop = 0; dropDetail(sheet);
+  };
+  const readyNeighbours = () => {
+    sheets.forEach((sh, i) => { if (i !== at - 1 && (zoom <= 1 || Math.abs(i - (at - 1)) > 1)) unready(sh); });
+    if (zoom <= 1) return;
+    for (const d of [1, -1]) {
+      const sheet = sheets[at - 1 + d];
+      if (!sheet) continue;
+      const z = enlargeZoom(sheet);
+      if (Math.abs(Number(sheet.dataset.pre || 0) - z) > 0.001) { sheet.dataset.pre = String(z); sheet.classList.add('zoomed'); fit(sheet); }
+      requestAnimationFrame(() => {
+        if (!sheet.dataset.pre) return;
+        const { parts } = partsOf(sheet), p = d > 0 ? parts[0] : parts[parts.length - 1];
+        sheet.scrollLeft = p[0]; sheet.scrollTop = p[1];
+        draw(sheet).catch(() => {}).then(() => sharpenSheet(sheet));
+      });
+    }
+  };
+  const shrinkHere = () => { const sheet = sheets[at - 1]; zoom = 1; enlarged = false; sheet?.classList.remove('zoomed'); if (sheet) { fit(sheet); sheet.scrollLeft = sheet.scrollTop = 0; dropDetail(sheet); } readyNeighbours(); showSize(); };
   sizeBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     const next = sizeNext();
@@ -259,10 +293,15 @@ export function createPdfEngine({ root, lib, doc, start = 1, post, opts = {} }) 
   const show = () => {
     const n = pageAt();
     if (n === at) return;
-    if (zoom > 1) { const prev = sheets[at - 1]; zoom = 1; prev.classList.remove('zoomed'); fit(prev); prev.scrollLeft = prev.scrollTop = 0; pages.querySelectorAll('.fp-detail').forEach((c) => c.remove()); }
+    // (The page left stays enlarged, where it was left — ready to turn back to; the one arrived at may be ready already.)
+    if (zoom > 1) { const prev = sheets[at - 1]; if (prev) prev.dataset.pre = String(zoom); }
+    const next = sheets[n - 1], ready = enlarged && Number(next?.dataset.pre) > 1;
+    zoom = 1;
     at = n; tellPage(); findPrinted(n);
     viewBars(false);
-    if (enlarged) enlargeHere(arriveAt); else showSize();
+    if (ready) { zoom = Number(next.dataset.pre); delete next.dataset.pre; showSize(); sharpen(); readyNeighbours(); }
+    else if (enlarged) enlargeHere(arriveAt);
+    else { readyNeighbours(); showSize(); }
     arriveAt = 'start';
   };
   const partsOf = (sheet) => {
@@ -673,7 +712,7 @@ export function createPdfEngine({ root, lib, doc, start = 1, post, opts = {} }) 
     if (d) (zoom > 1 ? step(d) : turn(d)); else if (v && zoom > 1) { e.preventDefault(); nudgeY(v); }
   });
   pages.addEventListener('contextmenu', (e) => e.preventDefault());
-  const onResize = () => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; };
+  const onResize = () => { fitAll(); pages.scrollLeft = (at - 1) * pages.clientWidth; if (zoom > 1) { sheets.forEach((sh) => { if (sh.dataset.pre) sh.dataset.pre = '0'; }); readyNeighbours(); } };
   listen(window, 'resize', onResize);
 
   const ready = (async () => {
@@ -718,7 +757,7 @@ export function createPdfEngine({ root, lib, doc, start = 1, post, opts = {} }) 
     setTrim(on) {
       trim = !!on; post({ type: 'trim', on: trim });
       if (zoom > 1) shrinkHere();
-      pages.querySelectorAll('.fp-detail').forEach((c) => c.remove());
+      sheets.forEach(dropDetail);
       sheets.forEach((sh) => { fit(sh); placeCrop(sh); if (drawn.has(Number(sh.dataset.n))) paintMarks(sh).catch(() => {}); });
       requestAnimationFrame(() => { pages.scrollLeft = (at - 1) * pages.clientWidth; });
     },
