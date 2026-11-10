@@ -156,11 +156,11 @@ export default function PdfReader({ b, at }: { b: ShelfBook; at?: OpenAt | null 
       </View>
       {bars ? (
         <View style={[styles.bar, styles.over, { top: 0, backgroundColor: c.background, borderBottomColor: c.border }]}>
-          <IconButton icon="chevron-back" label={t('Back to shelf')} onPress={() => (router.canGoBack() ? router.back() : router.replace('/shelf'))} />
+          <IconButton icon="back" label={t('Back to shelf')} onPress={() => (router.canGoBack() ? router.back() : router.replace('/shelf'))} />
           <Text style={[styles.title, { color: c.text }]} numberOfLines={1}>{b.title}</Text>
-          <IconButton icon={marked ? 'bookmark' : 'bookmark-outline'} label={t(marked ? 'Remove bookmark' : 'Bookmark')} color={marked ? c.primary : undefined}
+          <IconButton icon="bookmark" label={t(marked ? 'Remove bookmark' : 'Bookmark')} color={marked ? c.primary : undefined}
             onPress={() => toggleBookmark(app.api, { kind: 'pdf', book: b.id, chapter: n - 1, title: b.title, label: pageLabel(labelNow) })} />
-          <IconButton icon="ellipsis-horizontal" label={t('More options')} onPress={() => setSheet('menu')} />
+          <IconButton icon="more" label={t('More options')} onPress={() => setSheet('menu')} />
         </View>
       ) : null}
       {sel ? (
@@ -171,18 +171,18 @@ export default function PdfReader({ b, at }: { b: ShelfBook; at?: OpenAt | null 
           <View style={styles.actionRow}>
             <Button label={t('Note')} onPress={() => { const d = mine.find(sameRange) || draft('yellow'); done(); setEditing(d); }} style={{ flex: 1 }} />
             <Button label={t('Copy')} variant="outline" onPress={copy} style={{ flex: 1 }} />
-            {shelfHooks.openDictionary ? <IconButton icon="book-outline" label={t('Dictionary')} onPress={dictionary} color={c.primary} /> : null}
-            {shelfHooks.shareToChat ? <IconButton icon="chatbubble-outline" label={t('Share to chat')} onPress={() => share()} color={c.primary} /> : null}
+            {shelfHooks.openDictionary ? <IconButton icon="dictionary" label={t('Dictionary')} onPress={dictionary} color={c.primary} /> : null}
+            {shelfHooks.shareToChat ? <IconButton icon="message" label={t('Share to chat')} onPress={() => share()} color={c.primary} /> : null}
             <IconButton icon="close" label={t('Cancel')} onPress={done} />
           </View>
         </View>
       ) : bars ? (
         <View style={[styles.bottom, styles.over, { bottom: 0, backgroundColor: c.background, borderTopColor: c.border }]}>
-          <IconButton icon="chevron-back" label={t('Previous')} onPress={() => cmd('turn', -1)} />
+          <IconButton icon="back" label={t('Previous')} onPress={() => cmd('turn', -1)} />
           <Text style={{ color: c.text, flex: 1, textAlign: 'center' }} onPress={goToPage} accessibilityRole="button">
             {pages ? (label?.now != null ? `${label.now} / ${label.last}` : `${n} / ${pages}`) : ''}
           </Text>
-          <IconButton icon="chevron-forward" label={t('Next')} onPress={() => cmd('turn', 1)} />
+          <IconButton icon="chevronRight" label={t('Next')} onPress={() => cmd('turn', 1)} />
         </View>
       ) : null}
       </View>
@@ -199,15 +199,15 @@ export default function PdfReader({ b, at }: { b: ShelfBook; at?: OpenAt | null 
         <Button label={t('Close')} onPress={() => setFriendNote(null)} />
       </Sheet>
       <Sheet visible={sheet === 'menu'} onClose={() => setSheet(null)} title={b.title}>
-        <OptionRow icon="arrow-forward-circle-outline" label={t('Go to page…')} onPress={goToPage} />
-        <OptionRow icon="bookmarks-outline" label={t('Bookmarks')} onPress={() => { setSheet(null); router.push({ pathname: '/library/bookmarks', params: { lib: b.id } }); }} />
-        <OptionRow icon="create-outline" label={t('Notes')} onPress={() => { setSheet(null); router.push({ pathname: '/library/notes', params: { lib: b.id } }); }} />
-        <OptionRow icon={showFriends ? 'people' : 'people-outline'} on={showFriends} label={t("Friends' notes")} detail={showFriends ? '✓' : null}
+        <OptionRow icon="read" label={t('Go to page…')} onPress={goToPage} />
+        <OptionRow icon="bookmarks" label={t('Bookmarks')} onPress={() => { setSheet(null); router.push({ pathname: '/library/bookmarks', params: { lib: b.id } }); }} />
+        <OptionRow icon="notes" label={t('Notes')} onPress={() => { setSheet(null); router.push({ pathname: '/library/notes', params: { lib: b.id } }); }} />
+        <OptionRow icon="friendsNotes" on={showFriends} label={t("Friends' notes")} detail={showFriends ? '✓' : null}
           onPress={() => { setShowFriends((v) => !v); if (!showFriends) loadFriendBookNotes(ctx, b.id); }} />
-        <OptionRow icon="crop-outline" on={trim} label={t('Trim edges')} detail={trim ? '✓' : null} onPress={() => { setSheet(null); cmd('setTrim', !trim); }} />
-        <OptionRow icon="text-outline" on={showText} label={t('Show where the text is')} detail={showText ? '✓' : null} onPress={() => { setSheet(null); cmd('setShowText', !showText); setShowText(!showText); }} />
-        <OptionRow icon="information-circle-outline" label={t('Book info')} onPress={() => setSheet('info')} />
-        <OptionRow icon="hand-left-outline" label={t('Gestures')} onPress={() => setSheet('gestures')} />
+        <OptionRow icon="crop" on={trim} label={t('Trim edges')} detail={trim ? '✓' : null} onPress={() => { setSheet(null); cmd('setTrim', !trim); }} />
+        <OptionRow icon="file" on={showText} label={t('Show where the text is')} detail={showText ? '✓' : null} onPress={() => { setSheet(null); cmd('setShowText', !showText); setShowText(!showText); }} />
+        <OptionRow icon="info" label={t('Book info')} onPress={() => setSheet('info')} />
+        <OptionRow icon="hand" label={t('Gestures')} onPress={() => setSheet('gestures')} />
       </Sheet>
       <Sheet visible={sheet === 'info'} onClose={() => setSheet(null)} title={t('Book info')}><InfoRows b={b} ebook={null} /></Sheet>
       <Sheet visible={sheet === 'gestures'} onClose={() => setSheet(null)} title={t('Gestures')}>

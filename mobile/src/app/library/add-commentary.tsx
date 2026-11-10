@@ -128,9 +128,9 @@ export default function AddCommentary() {
             {books === null ? <ActivityIndicator color={c.primary} /> : null}
             {books && !books.length ? <Text style={{ color: c.muted }}>{t('No books on your shelf mention 圣经 or Bible in their details.')}</Text> : null}
             {(books || []).map((b) => (
-              <OptionRow key={b.id} icon="library-outline" label={b.title} detail={b.format.toUpperCase()} onPress={() => readIt(() => shelfBookBytes(ctx, b), b.title, b, null)} />
+              <OptionRow key={b.id} icon="books" label={b.title} detail={b.format.toUpperCase()} onPress={() => readIt(() => shelfBookBytes(ctx, b), b.title, b, null)} />
             ))}
-            <OptionRow icon="add" label={t('Choose a file…')} onPress={async () => {
+            <OptionRow icon="plus" label={t('Choose a file…')} onPress={async () => {
               const [f] = await pickBooks().catch(() => []);
               if (f) readIt(() => readPicked(f), f.name.replace(/\.[^.]+$/, ''), null, f);
             }} />

@@ -1,14 +1,15 @@
-// Writing a note on words in a book (or changing its colour), in a sheet: kept with the book, private like it.
-import { useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+// Writing a note on words in a book (or changing its colour), in a sheet: kept with the book, private like it (the web
+// app's noteEditor: where it is, the words in their colour, the colours, the note, Delete / Cancel / Save).
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Text, View } from 'react-native';
 
-import { Button, ErrorText, Swatch } from '../../components/ui';
 import { COLORS, type Color } from '../../lib/bible';
-import { t } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
-import { deleteBookNote, getShelf, saveBookNote, type BookNote } from './store';
-import { Sheet, toast } from './ui';
+import { SwatchDot } from './noteCards';
+import { bookById, deleteBookNote, getShelf, openedBook, saveBookNote, type BookNote } from './store';
+import { t } from './strings';
+import { confirmSheet, Field, FilledBtn, font, Sheet, SheetActions, Spacer, TextBtn, toast } from './ui';
 
 export function BookNoteEditor({ note, where, onClose }: { note: BookNote | null; where?: string; onClose: () => void }) {
   const c = useColors();
@@ -16,43 +17,49 @@ export function BookNoteEditor({ note, where, onClose }: { note: BookNote | null
   const ctx = { api: app.api, server: app.server };
   const [color, setColor] = useState<Color>('yellow');
   const [body, setBody] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  useEffect(() => { setColor(note?.color || 'yellow'); setBody(note?.body || ''); setError(''); }, [note?.id]);
+  useEffect(() => { setColor(note?.color || 'yellow'); setBody(note?.body || ''); }, [note?.id]);
   if (!note) return null;
   const exists = (getShelf().notes[note.lib] || []).some((n) => n.id === note.id);
-  const run = async (fn: () => Promise<unknown>, done: string) => {
-    setBusy(true);
-    setError('');
-    try { await fn(); toast(done); onClose(); }
-    catch (e: any) { setError(t(`Couldn't save the note: ${e?.message || e}`)); }
-    finally { setBusy(false); }
+  const b = bookById(note.lib);
+  const title = b?.title || 'Book';
+  const ch = where ?? (b?.format === 'pdf' ? t(`Page ${note.page || note.chapter + 1}`) : openedBook(note.lib)?.chapterTitle(note.chapter));
+  const heading = ch && ch !== title ? `${title} · ${ch}` : title;
+  const save = () => {
+    onClose();
+    saveBookNote(ctx, { ...note, color, body: body.trim() }).catch((e: any) => toast(t(`Couldn't save the note: ${e?.message || e}`)));
+  };
+  const remove = async () => {
+    if (!(await confirmSheet({ title: 'Delete this note?', message: note.quote }))) return;
+    onClose();
+    deleteBookNote(ctx, note).then(() => toast('Note deleted')).catch(() => toast("Couldn't delete the note. Try again when you're connected."));
   };
   return (
-    <Sheet visible onClose={onClose} title={t(exists ? 'Edit note' : 'Note')}>
-      {where ? <Text style={{ color: c.muted, fontSize: 13, fontWeight: '600' }}>{where}</Text> : null}
-      <View style={[styles.quote, { borderLeftColor: c.highlight[color], backgroundColor: c.card }]}>
-        <Text style={{ color: c.text, fontSize: 15, lineHeight: 22, fontStyle: 'italic' }} numberOfLines={8}>{note.quote}</Text>
+    <Sheet visible onClose={onClose} title={heading} label="Edit note">
+      <View style={{ borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12, backgroundColor: c.highlight[color] }}>
+        <Text style={[font(17), { color: c.text }]}>{note.quote}</Text>
       </View>
-      <View style={styles.swatches}>
-        {COLORS.map((col) => <Swatch key={col} color={col} selected={col === color} onPress={() => setColor(col)} size={32} />)}
+      <View style={{ height: 14 }} />
+      <View accessibilityRole="radiogroup" accessibilityLabel={t('Highlight color')} style={{ flexDirection: 'row', gap: 12, marginTop: 4, marginBottom: 16 }}>
+        {COLORS.map((col) => <SwatchDot key={col} label={t(col)} color={c.highlight[col]} on={col === color} onPress={() => setColor(col)} />)}
       </View>
-      <TextInput value={body} onChangeText={setBody} placeholder={t('Write a note (optional)')} placeholderTextColor={c.muted} multiline autoFocus={!exists}
-        style={[styles.input, { color: c.text, borderColor: c.border, backgroundColor: c.card }]} />
-      <ErrorText>{error}</ErrorText>
-      <View style={styles.actions}>
-        {exists ? <Button label={t('Delete')} variant="danger" disabled={busy} onPress={() => run(() => deleteBookNote(ctx, note), note.body ? 'Note deleted' : 'Highlight deleted')} /> : null}
-        <View style={{ flex: 1 }} />
-        <Button label={t('Cancel')} variant="plain" onPress={onClose} />
-        <Button label={t('Save')} busy={busy} onPress={() => run(() => saveBookNote(ctx, { ...note, color, body }), body ? 'Saved' : 'Highlighted')} />
-      </View>
+      <Field label={t('Note')} value={body} onChangeText={setBody} placeholder={t('Write a note (optional)')} multiline autoFocus maxLength={10000}
+        style={{ minHeight: 120, textAlignVertical: 'top' }} />
+      <SheetActions>
+        {exists ? <TextBtn label={t('Delete')} danger onPress={remove} /> : null}
+        <Spacer />
+        <TextBtn label={t('Cancel')} onPress={onClose} />
+        <FilledBtn label={t('Save')} onPress={save} />
+      </SheetActions>
     </Sheet>
   );
 }
 
-const styles = StyleSheet.create({
-  quote: { borderLeftWidth: 4, borderRadius: 8, padding: 12 },
-  swatches: { flexDirection: 'row', gap: 14 },
-  input: { borderWidth: 1, borderRadius: 12, padding: 12, fontSize: 16, minHeight: 120, textAlignVertical: 'top' },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-});
+/* ----- The editor over any screen (a note's ⋯ → Edit note closes the page the note was on, as the web app's) ----- */
+let editingNow: { note: BookNote; where?: string } | null = null;
+const editListeners = new Set<() => void>();
+const setEditing = (x: typeof editingNow) => { editingNow = x; editListeners.forEach((f) => f()); };
+export const openBookNoteEditor = (note: BookNote, where?: string) => setEditing({ note, where });
+export function BookNoteEditorHost() {
+  const x = useSyncExternalStore((f) => (editListeners.add(f), () => editListeners.delete(f)), () => editingNow, () => editingNow);
+  return <BookNoteEditor note={x?.note || null} where={x?.where} onClose={() => setEditing(null)} />;
+}

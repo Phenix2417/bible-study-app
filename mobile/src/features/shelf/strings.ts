@@ -3,6 +3,7 @@
 import { getLang, t as base } from '../../lib/i18n';
 
 const ZH: Record<string, string> = {
+  'Back to the book': '返回书中',
   'Swipe, or tap near a side': '左右滑动，或点按左右边缘',
   'Next or previous page': '下一页或上一页',
   'Double-tap': '双击',
@@ -16,11 +17,6 @@ const ZH: Record<string, string> = {
   'Select text, or select up to it': '选择文字，或选到这里',
   'Swipe sideways, or tap near a side': '左右滑动，或点按左右边缘',
   '‹ Previous / Next ›': '‹ 上一章 / 下一章 ›',
-  'Tap in the middle': '点按中间',
-  'Show or hide the bars': '显示或隐藏工具栏',
-  'Hold a word': '长按一个词',
-  'Tap a highlight': '点按标记',
-  'Its note': '查看笔记',
   'On this device only (over 100 MB)': '只在这台设备上（超过 100 MB）',
   'over 100 MB, so it stays on this device only': '超过 100 MB，只保存在这台设备上',
   "couldn't be kept on this device": '无法保存在这台设备上',
@@ -30,10 +26,6 @@ const ZH: Record<string, string> = {
   'Add a Bible from an EPUB you own. The app reads its books, chapters and verses and shows you what it found first.':
     '从你拥有的 EPUB 添加圣经。应用会读出其中的书卷、章和节，先给你看找到的内容。',
   'Note from': '笔记来自',
-  'Reading the commentary…': '正在读取注释…',
-  'Add a commentary': '添加注释',
-  'Choose a file…': '选择文件…',
-  'Full title': '完整书名',
 };
 
 export function t(s: string) {
