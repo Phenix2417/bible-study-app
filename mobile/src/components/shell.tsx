@@ -16,11 +16,11 @@ import { anyOpen } from './overlay';
 
 const SCREEN_KEY = 'app.screen';
 /** The tabs, left to right (as their paths), and where each screen inside one goes back up to. */
-export const TAB_PATHS = ['/', '/notes', '/shelf', '/chat', '/account'];
+export const TAB_PATHS = ['/', '/shelf', '/chat'];
 const parentOf = (path: string) =>
-  TAB_PATHS.includes(path) ? path : path.startsWith('/chat/') ? '/chat' : path.startsWith('/library/') ? '/shelf' : path === '/commentary' || path === '/bookmarks' ? '/' : null;
+  TAB_PATHS.includes(path) ? path : path === '/notes' ? '/' : path === '/account' ? '/chat' : path.startsWith('/chat/') ? '/chat' : path.startsWith('/library/') ? '/shelf' : path === '/commentary' || path === '/bookmarks' ? '/' : null;
 // Screens worth coming back to (not the sheets over them: choosing a book, editing a note, a dictionary entry…).
-const KEPT = /^\/(notes|shelf|chat|account|bookmarks|commentary)?$|^\/chat\/[^/]+$|^\/library\/(?!add-bible$)[^/]+(\/[^/]+)?$/;
+const KEPT = /^\/(notes|shelf|chat|bookmarks|commentary)?$|^\/chat\/[^/]+$|^\/library\/(?!add-bible$)[^/]+(\/[^/]+)?$/;
 // Screens that may hold something not saved yet (a reload for a new version waits until they're closed).
 const UNSAVED = /^\/(note|picker|versions|library\/add-bible)$/;
 

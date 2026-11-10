@@ -9,7 +9,6 @@
 // - highlights drawn as marker strokes (felt-tip streak, rough ends) and dictionary counts over words, as on the web;
 // - a bookmark per chapter, and the ⋯ menu (versions, notes, bookmarks, friends' notes, dictionary counts, text size,
 //   gestures, language…).
-import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { router, useFocusEffect, useNavigation } from 'expo-router';
@@ -17,6 +16,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import {
   ActivityIndicator,
   Animated,
+  Easing,
   Platform,
   Pressable,
   ScrollView,
@@ -32,18 +32,19 @@ import {
   type TextStyle,
 } from 'react-native';
 import { GestureDetector, ScrollView as GHScrollView, usePanGesture } from 'react-native-gesture-handler';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Polygon } from 'react-native-svg';
 
-import { NoteCard, noteActions, openFriendNote, openNoteEditor, openNoteViewer } from '../../components/notes';
-import { closeAll, openSheet, toast, type IconName, type MenuItem } from '../../components/overlay';
+import { AnyIcon, Icon } from '../../components/Icon';
+import { AltArrow, NoteCard, noteActions, openFriendNote, openNoteEditor, openNoteViewer } from '../../components/notes';
+import { closeAll, openSheet, SheetTitle, toast, type IconName, type MenuItem } from '../../components/overlay';
 import { menuEnd, TextSize } from '../../components/settings';
-import { Button, IconButton, MoreButton, Swatch, useTip } from '../../components/ui';
+import { Button, IconButton, InfoRows, MoreButton, Swatch, useTip } from '../../components/ui';
 import { useWordMarks } from '../../features/words';
 import { BADGE, BOOKS, COLORS, UNDERLINE, bookName, cmpPlace, inRange, newId, versionYear, verseTokens, type Color, type Note, type Place, type Verse } from '../../lib/bible';
 import { dn, firstChar, partOfWhole, ref, uiBookName } from '../../lib/format';
 import { hooks, type SharedVerse } from '../../lib/hooks';
-import { t, useLang } from '../../lib/i18n';
+import { getLang, t, useLang } from '../../lib/i18n';
 import { hasFullSentence, isAltPlace, readerWords, selectedParts, selectedQuote, type ReaderWord } from '../../lib/selection';
 import { useApp } from '../../state/AppState';
 import { SERIF, useColors } from '../../theme';
@@ -93,6 +94,16 @@ export type SelectionContext = {
   chinese: boolean;
   /** Clear the selection (most actions do, first). */
   clear: () => void;
+  /**
+   * Where the selection is now, on the screen (window coordinates), for a bubble put by it as the selection bubble is
+   * (the dictionary's): `anchor` — the selection's middle (x), its first word's top and last word's bottom; `area` —
+   * the part of the screen showing the text, between the bars.
+   */
+  place: () => { anchor: { x: number; top: number; bottom: number }; area: { top: number; bottom: number } } | null;
+  /** The selection bubble's own row (colours | Note, Copy, the actions), for a bubble shown in its place. */
+  row: () => ReactNode;
+  /** Another bubble shows in the selection bubble's place (the dictionary's, which has its row): hide this one meanwhile. */
+  replaceBubble: (open: boolean) => void;
 };
 export type SelectionAction = { id: string; label: string; icon: IconName; onPress: (ctx: SelectionContext) => void; show?: (ctx: SelectionContext) => boolean };
 export const SELECTION_ACTIONS: SelectionAction[] = [
@@ -239,15 +250,19 @@ const Word = memo(function Word({
 /** A note marker after the last word: a pencil on my notes with text, a friend's initial on theirs. */
 function Mark({ kind, color, letter, font, onPress, label }: { kind: 'mine' | 'friend'; color: Color; letter: string; font: TextStyle; onPress: () => void; label: string }) {
   const c = useColors();
-  const size = Math.round((font.fontSize as number) * 0.62);
+  // .mark { 1.05em round (of .55em); margin 0 .15em; 600 .55em; raised .35em }: placed on the line as the web's is.
+  const fs = font.fontSize as number;
+  const lh = font.lineHeight as number;
+  const em = fs * 0.55;
+  const d = em * 1.05;
   const tip = useTip(label);
   return (
-    <Pressable {...tip} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={8} style={[styles.markCell, { height: font.lineHeight as number }]}>
-      <View style={[styles.mark, { width: size + 6, height: size + 6, borderRadius: (size + 6) / 2, backgroundColor: kind === 'mine' ? c.surface : BADGE[color], marginBottom: size * 0.7 }]}>
+    <Pressable {...tip} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={8} style={[styles.markCell, { height: lh, marginHorizontal: em * 0.15 }]}>
+      <View style={[styles.mark, { width: d, height: d, borderRadius: d / 2, backgroundColor: kind === 'mine' ? c.surface : BADGE[color], transform: [{ translateY: -fs * 0.064 }] }]}>
         {kind === 'mine' ? (
-          <Ionicons name="pencil" size={size * 0.8} color={c.primary} />
+          <Icon name="pencil" size={em * 0.8} color={c.primary} strokeWidth={2.4} />
         ) : (
-          <Text style={{ color: '#fff', fontSize: size * 0.8, fontWeight: '700', lineHeight: size + 2 }}>{letter}</Text>
+          <Text style={{ color: '#fff', fontSize: em, fontWeight: '600', lineHeight: d }}>{letter}</Text>
         )}
       </View>
     </Pressable>
@@ -273,6 +288,15 @@ export default function Reader() {
   const [bars, setBarsState] = useState(true);
   const [flash, setFlash] = useState<{ from: number; to: number; id: number } | null>(null);
   const [progress, setProgress] = useState(0);
+  const insets = useSafeAreaInsets();
+  const [headH, setHeadH] = useState(63);
+  const [rootH, setRootH] = useState(664);
+  const [bubbleSize, setBubbleSize] = useState({ w: 0, h: 0 });
+  // The dictionary's bubble in the selection bubble's place (it has the same row): this one hidden meanwhile.
+  const [bubbleReplaced, setBubbleReplaced] = useState(false);
+  const dictAfterSelect = useRef(false);
+  const placeRef = useRef<() => ReturnType<SelectionContext['place']>>(() => null);
+  const rowRef = useRef<ReactNode>(null);
   const flashAnim = useRef(new Animated.Value(0)).current;
   const slideX = useRef(new Animated.Value(0)).current;
   const fade = useRef(new Animated.Value(1)).current;
@@ -287,8 +311,9 @@ export default function Reader() {
 
   const altVersion = parallel && parallel !== version ? parallel : null;
   const fontSize = prefs.fontSize;
-  const lh = Math.round(fontSize * 1.9);
-  const gutter = Math.round(fontSize * 1.5);
+  // (.reader-body: var(--verse-size)/1.9; .verse { padding-left: 1.5em })
+  const lh = fontSize * 1.9;
+  const gutter = fontSize * 1.5;
 
   // ---- the chapter (and the second version's) ----
   const slideFrom = useRef(0);
@@ -307,11 +332,11 @@ export default function Reader() {
         setAlt(second);
         setVerses(v);
         if (slideFrom.current) {
-          slideX.setValue(slideFrom.current * Math.min(120, screenW * 0.3));
-          fade.setValue(0);
+          slideX.setValue(slideFrom.current * 40);
+          fade.setValue(0.3);
           Animated.parallel([
-            Animated.timing(slideX, { toValue: 0, duration: 220, useNativeDriver: Platform.OS !== 'web' }),
-            Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: Platform.OS !== 'web' }),
+            Animated.timing(slideX, { toValue: 0, duration: 220, easing: Easing.out(Easing.ease), useNativeDriver: Platform.OS !== 'web' }),
+            Animated.timing(fade, { toValue: 1, duration: 220, easing: Easing.out(Easing.ease), useNativeDriver: Platform.OS !== 'web' }),
           ]).start();
           slideFrom.current = 0;
         }
@@ -555,8 +580,8 @@ export default function Reader() {
   // ---- the bars ----
   const setBars = (show: boolean) => setBarsState(show);
   useEffect(() => {
-    Animated.timing(barsY, { toValue: bars ? 0 : -80, duration: 180, useNativeDriver: Platform.OS !== 'web' }).start();
-    (nav as any).setOptions({ tabBarStyle: bars ? { backgroundColor: c.background, borderTopColor: c.border } : { display: 'none' } });
+    Animated.timing(barsY, { toValue: bars ? 0 : 1, duration: 220, easing: Easing.ease, useNativeDriver: Platform.OS !== 'web' }).start();
+    (nav as any).setOptions({ tabBarStyle: { position: 'absolute' }, barsHidden: !bars });
   }, [bars, c]);
   useEffect(() => {
     const unsub = (nav as any).addListener?.('blur', () => setBars(true));
@@ -692,7 +717,7 @@ export default function Reader() {
       return;
     }
     if (p.horiz) {
-      Animated.timing(slideX, { toValue: 0, duration: 160, useNativeDriver: Platform.OS !== 'web' }).start();
+      Animated.timing(slideX, { toValue: 0, duration: 180, easing: Easing.ease, useNativeDriver: Platform.OS !== 'web' }).start();
       if (!cancelled && Math.abs(p.dx) > 75) goChapter(p.dx < 0 ? 1 : -1);
       return;
     }
@@ -736,7 +761,12 @@ export default function Reader() {
       lastTap.current = null;
       setBars(false);
       const w = words.find((x) => !cmpPlace(x, p.word!));
-      if (w) hooks.openDictionary(w.t, { book, chapter, version: w.alt ? altVersion! : version, verse: Math.floor(w.verse), word: w.word });
+      if (!w) return;
+      tick();
+      if (SELECTION_ACTIONS.some((a) => a.id === 'dictionary')) {
+        setSel({ start: p.word, end: p.word });
+        dictAfterSelect.current = true;
+      } else hooks.openDictionary?.(w.t, { book, chapter, version: w.alt ? altVersion! : version, verse: Math.floor(w.verse), word: w.word });
       return;
     }
     if (lastTap.current) clearTimeout(lastTap.current.timer);
@@ -838,11 +868,11 @@ export default function Reader() {
     disableReanimated: true,
     onUpdate: (e) => slideX.setValue(e.translationX * 0.5),
     onDeactivate: (e) => {
-      Animated.timing(slideX, { toValue: 0, duration: 160, useNativeDriver: true }).start();
+      Animated.timing(slideX, { toValue: 0, duration: 180, easing: Easing.ease, useNativeDriver: true }).start();
       if (!e.canceled && Math.abs(e.translationX) > 75) turnRef.current(e.translationX < 0 ? 1 : -1);
     },
     onFinalize: (e) => {
-      if (e.canceled) Animated.timing(slideX, { toValue: 0, duration: 160, useNativeDriver: true }).start();
+      if (e.canceled) Animated.timing(slideX, { toValue: 0, duration: 180, easing: Easing.ease, useNativeDriver: true }).start();
     },
   });
 
@@ -923,6 +953,12 @@ export default function Reader() {
   const startHandle = useMemo(() => handleGesture('start'), [words, verses]);
   const endHandle = useMemo(() => handleGesture('end'), [words, verses]);
 
+  useEffect(() => {
+    if (sel || !bubbleReplaced) return;
+    setBubbleReplaced(false);
+    hooks.closeDictionary?.();
+  }, [sel, bubbleReplaced]);
+
   // ---- what the selection makes ----
   const ctx = useMemo((): SelectionContext | null => {
     if (!sel) return null;
@@ -941,6 +977,7 @@ export default function Reader() {
     return {
       start, end, book, chapter, textVersion, version, parallel: altVersion, quote: selectedQuote(words, sel), mainQuote: main, altQuote: second,
       sharedVerse, words: words.filter((w) => inRange(w, start, end)), chinese: isChinese(textVersion), clear: () => setSel(null),
+      place: () => placeRef.current(), row: () => rowRef.current, replaceBubble: (open) => setBubbleReplaced(open),
     };
   }, [sel, words, version, altVersion, book, chapter]);
 
@@ -1000,19 +1037,19 @@ export default function Reader() {
   };
   const marked = !!app.bookmarkAt('bible', book, chapter);
   const menu = (): MenuItem[] => [
-    { id: 'bible-version', label: 'Bible versions', icon: 'language-outline', action: () => router.push('/versions') },
+    { id: 'bible-version', label: 'Bible versions', icon: 'versions', action: () => router.push('/versions') },
     {
-      id: 'open-commentary', label: 'Commentary', icon: 'chatbox-ellipses-outline',
+      id: 'open-commentary', label: 'Commentary', icon: 'commentaryBooks',
       // Set by the commentary part of the app.
       action: () => (hooks.openCommentary ? hooks.openCommentary(topVisibleVerse()) : toast("Commentaries aren't in this app yet.")),
     },
-    { id: 'bible-notes', label: 'Notes', icon: 'document-text-outline', action: () => router.navigate('/notes') },
-    { id: 'bookmarks', label: 'Bookmarks', icon: 'bookmarks-outline', action: () => router.push('/bookmarks') },
-    { id: 'show-friends', label: "Friends' notes", icon: 'people-outline', toggle: { get: () => app.showFriends, set: (on) => app.setSetting('showFriends', on) } },
-    { id: 'word-marks', label: 'Dictionary counts', icon: 'library-outline', toggle: { get: () => app.settings.markWords !== false, set: (on) => app.setSetting('markWords', on) } },
-    { id: 'text-size', label: 'Text size', icon: 'text-outline', popover: () => <TextSize /> },
-    { id: 'bible-info', label: 'Bible info', icon: 'information-circle-outline', action: () => openSheet(() => <BibleInfo id={version} second={altVersion} />, { label: 'Bible info' }) },
-    { id: 'gestures-bible', label: 'Gestures', icon: 'hand-left-outline', action: () => openSheet(() => <Gestures kind="bible" />, { label: 'Gestures' }) },
+    { id: 'bible-notes', label: 'Notes', icon: 'notes', action: () => router.navigate('/notes') },
+    { id: 'bookmarks', label: 'Bookmarks', icon: 'bookmarks', action: () => router.push('/bookmarks') },
+    { id: 'show-friends', label: "Friends' notes", icon: 'friendsNotes', toggle: { get: () => app.showFriends, set: (on) => app.setSetting('showFriends', on) } },
+    { id: 'word-marks', label: 'Dictionary counts', icon: 'dictionary', toggle: { get: () => app.settings.markWords !== false, set: (on) => app.setSetting('markWords', on) } },
+    { id: 'text-size', label: 'Text size', icon: 'serifAa', popover: () => <TextSize /> },
+    { id: 'bible-info', label: 'Bible info', icon: 'info', action: () => openSheet(() => <BibleInfo id={version} second={altVersion} />, { label: 'Bible info' }) },
+    { id: 'gestures-bible', label: 'Gestures', icon: 'hand', action: () => openSheet(() => <Gestures kind="bible" />, { label: 'Gestures' }) },
     ...menuEnd(),
   ];
 
@@ -1035,8 +1072,42 @@ export default function Reader() {
   const he = sel ? wordBox(sel.end) : null;
   void layoutTick;
 
+  // ---- where things are on the screen (the reader fills it; the bars lie over the text) ----
+  const padTop = 60 + insets.top; // .r-scroll { padding-top: 60px } (+ the phone's status bar)
+  const navH = 84.3 + insets.bottom; // .bottom-nav: 12 + its buttons (58.3) + 14
+  const area = { top: bars ? headH : 0, bottom: bars ? rootH - navH : rootH };
+  // The chapter's box, on the screen: .r-scroll's padding (18px at the sides) and .reader-body's (6px at the top).
+  const chapterX = 18 + insets.left;
+  const chapterY = padTop + chapterTop.current - scrollY.current; // (chapterTop: already under .reader-body's 6px)
+  // The selection bubble (placeBubble / placePopup): 36px above the first selected word (below the last when there's no
+  // room), centred on the selection when it's on one line (else near its start), kept on the screen; its pointer at it.
+  let bubble: { left: number; top: number; below: boolean; arrow: number; hidden: boolean } | null = null;
+  if (sel && hs && he) {
+    const a = { top: chapterY + hs.y, left: chapterX + hs.x, width: hs.tw };
+    const z = { top: chapterY + he.y, bottom: chapterY + he.y + he.h, right: chapterX + he.x + he.tw };
+    const hidden = z.bottom < area.top || a.top > area.bottom;
+    const x = Math.abs(a.top - z.top) < 4 ? (a.left + z.right) / 2 : a.left + Math.min(60, a.width / 2);
+    const w = bubbleSize.w;
+    const h = bubbleSize.h;
+    let y = a.top - 36 - h;
+    let below = false;
+    if (y < area.top + 4) {
+      y = z.bottom + 36;
+      below = true;
+    }
+    y = Math.max(area.top + 4, Math.min(y, area.bottom - h - 4));
+    const left = Math.max(8, Math.min(x - w / 2, screenW - w - 8));
+    bubble = { left, top: y, below, arrow: Math.max(16, Math.min(x - left, w - 16)), hidden };
+  }
+  // The selection bubble's buttons after Note and Copy (as the web app's: Share to chat, Commentary, Dictionary).
+  const ACTION_ORDER = ['share', 'commentary', 'dictionary'];
+  const ACTION_ICON: Record<string, IconName> = { share: 'message', commentary: 'commentaryBooks', dictionary: 'dictionary' };
+  const actions = ctx
+    ? SELECTION_ACTIONS.filter((a) => !a.show || a.show(ctx)).sort((x, y) => (ACTION_ORDER.indexOf(x.id) + 1 || 99) - (ACTION_ORDER.indexOf(y.id) + 1 || 99))
+    : [];
+
   const row = (v: number, toks: ReturnType<typeof verseTokens>, f: TextStyle, children?: ReactNode) => (
-    <View style={styles.row} onLayout={(e: LayoutChangeEvent) => boxes.current.row.set(v, e.nativeEvent.layout)}>
+    <View style={[styles.row, { marginRight: f === font ? (chinese ? 0 : -fontSize * 0.26) : altChinese ? 0 : -fontSize * 0.26 }]} onLayout={(e: LayoutChangeEvent) => boxes.current.row.set(v, e.nativeEvent.layout)}>
       {children}
       {toks.map((tok, w) => {
         const id = `${v}:${w}`;
@@ -1048,33 +1119,57 @@ export default function Reader() {
     </View>
   );
 
-  return (
-    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: c.background }}>
-      <View style={{ flex: 1, overflow: 'hidden' }}>
-      {/* What's being read, above the text (the title bar slides over it). */}
-      <Text numberOfLines={1} style={[styles.running, { color: c.muted }]}>
-        {bookName(book, chinese)} {chapter} · {versionsLabel}
-      </Text>
+  const bubbleRow = ctx ? (
+    <View style={styles.bubbleRow}>
+      {COLORS.map((col) => (
+        <Swatch key={col} size={28} color={col} label={t(`Highlight ${t(col)}`)} onPress={() => highlight(col)} />
+      ))}
+      <View style={[styles.selDivider, { backgroundColor: c.border }]} />
+      <BubbleButton icon="notes" label="Note" onPress={() => { const n = existing || draft('yellow'); setSel(null); openNoteEditor(app, n); }} />
+      <BubbleButton icon="copy" label="Copy" onPress={copy} />
+      {actions.map((a) => (
+        <BubbleButton key={a.id} icon={ACTION_ICON[a.id] || a.icon} label={a.label} onPress={() => a.onPress(ctx)} />
+      ))}
+    </View>
+  ) : null;
+  rowRef.current = bubbleRow;
+  placeRef.current = () => {
+    if (!sel || !hs || !he) return null;
+    const oneLine = Math.abs(hs.y - he.y) < 4;
+    const x = oneLine ? chapterX + (hs.x + he.x + he.tw) / 2 : chapterX + hs.x + Math.min(60, hs.tw / 2);
+    return { anchor: { x, top: chapterY + hs.y, bottom: chapterY + he.y + he.h }, area };
+  };
+  useEffect(() => {
+    if (!dictAfterSelect.current || !ctx || !hs) return;
+    dictAfterSelect.current = false;
+    SELECTION_ACTIONS.find((a) => a.id === 'dictionary')?.onPress(ctx);
+  });
 
-      <View ref={scrollerRef} style={{ flex: 1 }} onLayout={(e) => ((viewport.current.h = e.nativeEvent.layout.height), measureScroller())}>
+  const running = `${bookName(book, chinese)} ${chapter} · ${versionsLabel}`;
+  return (
+    <View style={{ flex: 1, backgroundColor: c.background, overflow: 'hidden' }} onLayout={(e) => setRootH(e.nativeEvent.layout.height)}>
+      {/* The text, the whole screen: the bars lie over it (.r-scroll { padding: 60px 18px 110px }). */}
+      <View ref={scrollerRef} style={StyleSheet.absoluteFill} onLayout={(e) => ((viewport.current.h = e.nativeEvent.layout.height), measureScroller())}>
         <Scroller
           key={`${version}/${altVersion}/${book}/${chapter}`}
           ref={scroll}
           scrollEnabled={scrollOk}
           scrollEventThrottle={16}
+          showsVerticalScrollIndicator={false}
           onScroll={(e) => onScroll(e.nativeEvent.contentOffset.y)}
           onContentSizeChange={(_w, h) => (contentH.current = h)}
-          contentContainerStyle={styles.page}>
+          contentContainerStyle={[styles.page, { paddingTop: padTop, paddingBottom: 110 + insets.bottom, paddingLeft: 18 + insets.left, paddingRight: 18 + insets.right }]}>
           <SwipeArea gesture={swipe}>
-          <Animated.View style={{ transform: [{ translateX: slideX }], opacity: fade }}>
-            <View style={{ height: 54 }} />
+          <Animated.View style={{ paddingTop: 5.6 /* (.reader-body's 6px, less the .4px a line of inline text sits higher than a block's) */, transform: [{ translateX: slideX }], opacity: fade }}>
             {error ? (
-              <View style={{ gap: 12, alignItems: 'flex-start' }}>
-                <Text style={{ color: c.danger, fontSize: 15, lineHeight: 21 }}>{error.text}</Text>
-                <Button label="Try again" variant="outline" onPress={() => setAttempt((n) => n + 1)} />
+              <View>
+                {/* .error { colour: error; margin: 0 0 16px } then .row-actions with Try again (.tonal-btn) */}
+                <Text style={{ color: c.danger, fontSize: 22, lineHeight: lh, marginBottom: 16, fontFamily: SERIF }}>{error.text}</Text>
+                <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
+                  <Button label="Try again" variant="tonal" onPress={() => setAttempt((n) => n + 1)} />
+                </View>
               </View>
             ) : null}
-            {!verses && !error ? <ActivityIndicator color={c.primary} style={{ marginTop: 60 }} /> : null}
 
             <View
               ref={chapterRef}
@@ -1089,16 +1184,18 @@ export default function Reader() {
                   <Animated.View
                     key={v}
                     onLayout={(e) => boxes.current.verse.set(v, e.nativeEvent.layout)}
-                    style={[{ paddingLeft: gutter }, lit ? { backgroundColor: flashBg, borderRadius: 4 } : null]}>
-                    <Text style={[styles.vnum, { color: c.muted, fontSize: Math.round(fontSize * 0.62), lineHeight: lh, width: gutter - 2 }]}>{v}</Text>
+                    style={[{ paddingLeft: gutter }, lit ? { backgroundColor: flashBg } : null]}>
+                    {/* .vnum { width 1.4em; .62em; muted; the line's height } */}
+                    <Text style={[styles.vnum, { color: c.muted, fontSize: fontSize * 0.62, lineHeight: lh, width: fontSize * 1.4, fontFamily: SERIF }]}>{v}</Text>
                     {row(v, tokens[vi], font)}
                     {altToks?.length
                       ? row(
                           v + 0.5,
                           altToks,
                           altFont,
-                          <View pointerEvents="none" style={[styles.altMark, { left: -gutter, width: gutter, height: lh }]}>
-                            <Ionicons name="return-down-forward" size={Math.round(fontSize * 0.7)} color={c.muted} />
+                          // (.alt-mark::before: a grey dotted arrow, down then right, .75em, in the number's column)
+                          <View pointerEvents="none" style={[styles.altMark, { left: -fontSize * 1.2, top: fontSize * 0.475 }]}>
+                            <AltArrow size={fontSize * 0.75} color={c.muted} />
                           </View>,
                         )
                       : null}
@@ -1121,70 +1218,97 @@ export default function Reader() {
               ) : null}
             </View>
 
+            {/* .version-credit { muted; 12px/1.4; margin-top 20px } */}
             {verses && version !== 'web' ? <Text style={[styles.credit, { color: c.muted }]}>{versionInfo(version).credit || versionInfo(version).name}</Text> : null}
-            {verses ? (
-              <View style={styles.footerNav}>
-                <Button label="‹ Previous" variant="outline" onPress={() => goChapter(-1)} style={{ flex: 1 }} />
-                <Button label="Next ›" variant="outline" onPress={() => goChapter(1)} style={{ flex: 1 }} />
-              </View>
-            ) : null}
           </Animated.View>
           </SwipeArea>
         </Scroller>
       </View>
 
-      {/* Where in the Bible, below the text. */}
-      <View style={[styles.progress]}>
-        <Text style={{ color: c.muted, fontSize: 12 }}>{partOfWhole(chapter, meta.chapters)}</Text>
-        <Text style={{ color: c.muted, fontSize: 12 }}>{`${Math.min(100, Math.max(0, pct)).toFixed(1).replace(/\.0$/, '')}%`}</Text>
+      {/* What's being read, above the text, and where in the Bible, below it (.b-running, .b-progress): the bars slide over them. */}
+      <Text numberOfLines={1} pointerEvents="none" style={[styles.running, { color: c.muted, backgroundColor: c.background, paddingTop: 14 + insets.top }]}>
+        {running}
+      </Text>
+      <View pointerEvents="none" style={[styles.progress, { backgroundColor: c.background, paddingBottom: 12 + insets.bottom }]}>
+        <Text style={[styles.progressText, { color: c.muted }]}>{partOfWhole(chapter, meta.chapters)}</Text>
+        <Text style={[styles.progressText, { color: c.muted }]}>{`${Math.min(100, Math.max(0, pct)).toFixed(1).replace(/\.0$/, '')}%`}</Text>
       </View>
 
-      {/* The selection bar: colours, Note, Copy, the other parts' actions (SELECTION_ACTIONS), done. */}
-      {sel && ctx && !dragging ? (
-        <View accessibilityLabel={t('Selection actions')} style={[styles.actions, { backgroundColor: c.card, borderTopColor: c.border }]}>
-          <View style={styles.swatches} accessibilityLabel={t('Highlight color')}>
-            {COLORS.map((col) => (
-              <Swatch key={col} color={col} onPress={() => highlight(col)} selected={existing?.color === col} />
-            ))}
-          </View>
-          <View style={styles.actionRow}>
-            <Button label="Note" onPress={() => { const n = existing || draft('yellow'); setSel(null); openNoteEditor(app, n); }} style={{ flex: 1 }} />
-            <Button label="Copy" variant="outline" onPress={copy} style={{ flex: 1 }} />
-            {SELECTION_ACTIONS.filter((a) => !a.show || a.show(ctx)).map((a) => (
-              <IconButton key={a.id} icon={a.icon} label={a.label} color={c.primary} onPress={() => a.onPress(ctx)} />
-            ))}
-            <IconButton icon="close" label="Done" onPress={() => setSel(null)} />
-          </View>
-        </View>
-      ) : null}
-
-        {/* The title bar: the book (choose a book), the chapter (choose a chapter), the versions; the bookmark; ⋯. */}
-        <Animated.View style={[styles.bar, { backgroundColor: c.background, borderBottomColor: c.border, transform: [{ translateY: barsY }] }]} pointerEvents={bars ? 'auto' : 'none'}>
-          <Pressable accessibilityLabel={t(`${bookName(book, chinese)}. Choose a book`)} onPress={() => router.push('/picker')} style={styles.titleBtn}>
-            <Text style={[styles.titleText, { color: c.text }]} numberOfLines={1}>
+      {/* The title bar (.r-head): the book (choose a book) and the chapter (choose a chapter) in the app's colour, the
+          version(s) in a small outline; the bookmark; ⋯. A line under it. */}
+      <Animated.View
+        onLayout={(e) => setHeadH(e.nativeEvent.layout.height)}
+        style={[
+          styles.bar,
+          { backgroundColor: c.background, borderBottomColor: c.border, paddingTop: 14 + insets.top, paddingLeft: 16 + insets.left, paddingRight: 16 + insets.right },
+          { transform: [{ translateY: barsY.interpolate({ inputRange: [0, 1], outputRange: [0, -headH] }) }] },
+        ]}
+        pointerEvents={bars ? 'auto' : 'none'}>
+        <View style={styles.rTitle}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t(`${bookName(book, chinese)}. Choose a book`)} onPress={() => router.push('/picker')} style={styles.titleBtn}>
+            <Text style={[styles.titleText, { color: c.primary }]} numberOfLines={1}>
               {bookName(book, chinese)}
             </Text>
           </Pressable>
-          <Pressable accessibilityLabel={t(`Chapter ${chapter}. Choose a chapter`)} onPress={() => router.push({ pathname: '/picker', params: { chapters: '1' } })} style={styles.titleBtn}>
-            <Text style={[styles.titleText, { color: c.text }]}>{chapter}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t(`Chapter ${chapter}. Choose a chapter`)}
+            onPress={() => router.push({ pathname: '/picker', params: { chapters: '1' } })}
+            style={[styles.titleBtn, styles.chapterBtn]}>
+            <Text style={[styles.titleText, { color: c.primary }]}>{chapter}</Text>
           </Pressable>
-          <Pressable accessibilityLabel={t(`${versionInfo(version).name}. Choose a Bible version`)} onPress={() => router.push('/versions')} style={[styles.versionBtn, { backgroundColor: c.pill }]}>
-            <Text style={[styles.versionText, { color: c.text }]} numberOfLines={1}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t(`${versionInfo(version).name}. Choose a Bible version`)} onPress={() => router.push('/versions')} style={[styles.versionBtn, { borderColor: c.border }]}>
+            <Text style={[styles.versionText, { color: c.muted }]} numberOfLines={1}>
               {versionsLabel}
             </Text>
           </Pressable>
-          <View style={{ flex: 1 }} />
-          <IconButton
-            icon={marked ? 'bookmark' : 'bookmark-outline'}
-            label={marked ? 'Remove bookmark' : 'Bookmark'}
-            pressed={marked}
-            color={marked ? c.primary : c.text}
-            onPress={() => toast(app.toggleBookmark(bookmarkPlace()) ? 'Bookmarked' : 'Bookmark removed')}
-          />
-          <MoreButton items={menu} />
-        </Animated.View>
-      </View>
-    </SafeAreaView>
+        </View>
+        {/* .bm-btn: the bookmark's outline (28px: the button's room), filled in the app's colour when this chapter is bookmarked */}
+        <IconButton
+          icon="bookmark"
+          size={28}
+          style={{ paddingBottom: 6.6 }}
+          label={marked ? 'Remove bookmark' : 'Bookmark'}
+          pressed={marked}
+          filled={marked}
+          color={marked ? c.primary : c.text}
+          onPress={() => toast(app.toggleBookmark(bookmarkPlace()) ? 'Bookmarked' : 'Bookmark removed')}
+        />
+        <MoreButton items={menu} style={{ marginRight: -8 }} />
+      </Animated.View>
+
+      {/* The selection bubble (.sel-toolbar), by the selected words: colours | Note, Copy, the other parts' actions. */}
+      {sel && ctx && bubble && !bubbleReplaced ? (
+        <View
+          accessibilityRole="toolbar"
+          accessibilityLabel={t('Selection actions')}
+          onLayout={(e) => {
+            const { width, height } = e.nativeEvent.layout;
+            if (Math.abs(width - bubbleSize.w) > 0.5 || Math.abs(height - bubbleSize.h) > 0.5) setBubbleSize({ w: width, h: height });
+          }}
+          style={[styles.bubble, { backgroundColor: c.surface, left: bubble.left, top: bubble.top, maxWidth: screenW - 16, opacity: bubble.hidden || !bubbleSize.w ? 0 : 1 }]}
+          pointerEvents={bubble.hidden ? 'none' : 'auto'}>
+          <View style={[styles.bubbleArrow, { backgroundColor: c.surface, left: bubble.arrow - 7 }, bubble.below ? { top: -7 } : { bottom: -7 }]} />
+          {bubbleRow}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** A round icon button in the selection bubble (.bubble-btn: 36px, a 22px icon in the app's colour). */
+function BubbleButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  const c = useColors();
+  const tip = useTip(t(label));
+  return (
+    <Pressable
+      {...tip}
+      accessibilityRole="button"
+      accessibilityLabel={t(label)}
+      onPress={onPress}
+      style={({ pressed }) => [styles.bubbleBtn, pressed && { backgroundColor: c.scheme === 'dark' ? 'rgba(143,220,196,0.14)' : 'rgba(0,107,88,0.14)' }]}>
+      <AnyIcon name={icon} size={22} color={c.primary} />
+    </Pressable>
   );
 }
 
@@ -1222,46 +1346,52 @@ function WordAndMarks({
 /** The notes on the passage tapped: mine (with their ⋯) and friends'. */
 function NotesHere({ at, notesAt, close }: { at: Place; notesAt: (p: Place) => { mine: Note[]; friends: Note[] }; close: () => void }) {
   const app = useApp();
-  const c = useColors();
   const here = notesAt(at);
   useEffect(() => {
     if (!here.mine.length && !here.friends.length) close();
   }, [here.mine.length, here.friends.length]);
+  // (As the web app's: "Notes here", then my notes (with their ⋯) and friends', each a card 14px apart.)
   return (
-    <View style={{ gap: 12 }}>
-      <Text style={{ color: c.text, fontSize: 20, fontWeight: '600' }}>{t('Notes here')}</Text>
+    <View>
+      <SheetTitle>{t('Notes here')}</SheetTitle>
       {here.mine.map((n) => (
-        <NoteCard key={n.id} note={n} menu={noteActions(app, n, { close })} onPress={() => openNoteViewer(n)} />
+        <NoteCard key={n.id} note={n} menu={noteActions(app, n, { close })} style={{ marginBottom: 14 }} />
       ))}
       {here.friends.map((n) => (
-        <NoteCard key={n.id} note={n} friend onPress={n.versionLabel || n.alt?.label ? () => openFriendNote(app, n) : undefined} />
+        <NoteCard key={n.id} note={n} friend style={{ marginBottom: 14 }} onPress={n.versionLabel || n.alt?.label ? () => openFriendNote(app, n) : undefined} />
       ))}
     </View>
   );
 }
 
-function BibleInfo({ id, second }: { id: string; second: string | null }) {
+/** The language's name in the interface language (Intl, where there is one). */
+const langName = (code?: string) => {
+  if (!code) return '';
+  try {
+    return new (Intl as any).DisplayNames([getLang() === 'zh' ? 'zh-CN' : 'en'], { type: 'language' }).of(code) || code;
+  } catch {
+    return code;
+  }
+};
+// Bible info (the web app's bibleInfo → bookInfoSheet): its name, short name, year, language, books, where it's from, rights.
+function BibleInfo({ id }: { id: string; second?: string | null }) {
   const app = useApp();
-  const c = useColors();
-  const one = (vid: string) => {
-    const v = app.versionInfo(vid);
-    const year = versionYear(v);
-    return (
-      <View key={vid} style={{ gap: 4 }}>
-        <Text style={{ color: c.text, fontSize: 18, fontWeight: '600' }}>
-          {v.short} · {v.name}
-          {year ? (/^zh/.test(v.lang || '') ? `（${year}）` : ` (${year})`) : ''}
-        </Text>
-        {v.credit ? <Text style={{ color: c.muted, fontSize: 14 }}>{v.credit}</Text> : null}
-        {v.mine ? <Text style={{ color: c.muted, fontSize: 14 }}>{t("A Bible you add is kept privately in your account; friends can't read it.")}</Text> : null}
-      </View>
-    );
-  };
+  const v = app.versionInfo(id) as typeof app.versions[number] & { missing?: string[] };
+  const have = 66 - (v.missing?.length || 0);
   return (
-    <View style={{ gap: 14 }}>
-      <Text style={{ color: c.text, fontSize: 20, fontWeight: '600' }}>{t('Bible info')}</Text>
-      {one(id)}
-      {second ? one(second) : null}
+    <View>
+      <SheetTitle>{t('Bible info')}</SheetTitle>
+      <InfoRows
+        rows={[
+          [t('Title'), v.name],
+          [t('Short name'), v.short],
+          [t('Date'), v.year ? String(v.year) : ''],
+          [t('Language'), langName(v.lang)],
+          [t('Books'), v.mine ? `${have} / 66` : '66'],
+          [t('Source'), t(v.mine ? 'Added from your own copy' : 'Built in')],
+          [t('Rights'), v.mine ? '' : v.credit || ''],
+        ]}
+      />
     </View>
   );
 }
@@ -1279,48 +1409,49 @@ export const GESTURES: Record<'bible', [string, string][]> = {
   ],
 };
 function Gestures({ kind }: { kind: keyof typeof GESTURES }) {
-  const c = useColors();
   return (
-    <View style={{ gap: 4 }}>
-      <Text style={{ color: c.text, fontSize: 20, fontWeight: '600', marginBottom: 8 }}>{t('Gestures')}</Text>
-      {GESTURES[kind].map(([g, does]) => (
-        <View key={g} style={[styles.infoRow, { borderBottomColor: c.border }]}>
-          <Text style={{ color: c.muted, fontSize: 14, flex: 1 }}>{t(g)}</Text>
-          <Text style={{ color: c.text, fontSize: 15, flex: 1.3 }}>{t(does)}</Text>
-        </View>
-      ))}
+    <View>
+      <SheetTitle>{t('Gestures')}</SheetTitle>
+      <InfoRows rows={GESTURES[kind].map(([g, does]) => [t(g), t(does)])} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   infoRow: { flexDirection: 'row', gap: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
-  running: { textAlign: 'center', fontSize: 13, paddingTop: 6, paddingBottom: 6, paddingHorizontal: 60 },
-  bar: {
-    position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 8, paddingTop: 6, paddingBottom: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth, minHeight: 60,
-  },
-  titleBtn: { paddingHorizontal: 6, paddingVertical: 8, flexShrink: 1 },
-  titleText: { fontSize: 22, fontWeight: '500' },
-  versionBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, marginLeft: 4, flexShrink: 1 },
-  versionText: { fontSize: 14, fontWeight: '600' },
-  page: { paddingHorizontal: 20, paddingBottom: 48, maxWidth: 720, width: '100%', alignSelf: 'center' },
+  // .b-running { 13px; muted; centred; padding: 14px 20px 8px } .b-progress { padding: 8px 20px 12px }
+  running: { position: 'absolute', top: 0, left: 0, right: 0, textAlign: 'center', fontSize: 13, lineHeight: 18.85, paddingBottom: 8, paddingHorizontal: 20 },
+  progress: { position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingTop: 8, paddingHorizontal: 20 },
+  progressText: { fontSize: 13, lineHeight: 18.85 },
+  // .r-head { padding: 14px 16px 8px; a line under it; flex, centred, gap 8px }
+  bar: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 8, borderBottomWidth: 1 },
+  // .r-title { flex: 1; gap: 1.1em (of 17px) }
+  rTitle: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 18.7 },
+  // .r-title button { padding: 6px .4em; margin: 0 -.4em } (+ button: margin-left 0; min-width 2.4em)
+  titleBtn: { paddingVertical: 6, paddingHorizontal: 6.8, marginHorizontal: -6.8, flexShrink: 1 },
+  chapterBtn: { marginLeft: 0, minWidth: 40.8, flexShrink: 0 },
+  titleText: { fontSize: 17, fontWeight: '500', lineHeight: 24.65 },
+  // .r-version { 500 13px; muted; 1px divider outline; 12 round; padding 2px 8px; margin-left 4px }
+  versionBtn: { borderWidth: 1, borderRadius: 12, paddingVertical: 2, paddingHorizontal: 8, marginLeft: 4, flexShrink: 1, minWidth: 0 },
+  versionText: { fontSize: 13, fontWeight: '500', lineHeight: 18.85 },
+  page: { maxWidth: 680, width: '100%', alignSelf: 'center' },
   row: { flexDirection: 'row', flexWrap: 'wrap', position: 'relative' },
   cell: { flexDirection: 'row' },
   underline: { position: 'absolute', left: 0, right: 0, height: 3 },
   cap: { position: 'absolute', top: 0 },
   count: { position: 'absolute', fontWeight: '600' },
   vnum: { position: 'absolute', left: 0, top: 0, textAlign: 'left' },
-  altMark: { position: 'absolute', top: 0, alignItems: 'center', justifyContent: 'center' },
-  markCell: { justifyContent: 'center', marginHorizontal: 2 },
+  altMark: { position: 'absolute' },
+  markCell: { justifyContent: 'center' },
   mark: { alignItems: 'center', justifyContent: 'center' },
-  handle: { position: 'absolute', width: 44 },
+  handle: { position: 'absolute', width: 44, zIndex: 5 },
   hbar: { position: 'absolute', left: 21, width: 2.5, borderRadius: 1 },
-  knob: { position: 'absolute', left: 11, width: KNOB, height: KNOB, borderRadius: KNOB / 2 },
-  credit: { fontSize: 12, marginTop: 20 },
-  footerNav: { flexDirection: 'row', gap: 12, marginTop: 20 },
-  progress: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 4 },
-  actions: { borderTopWidth: StyleSheet.hairlineWidth, padding: 12, gap: 10 },
-  swatches: { flexDirection: 'row', justifyContent: 'space-around' },
-  actionRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  knob: { position: 'absolute', left: 11, width: KNOB, height: KNOB, borderRadius: KNOB / 2, shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 3, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
+  credit: { fontSize: 12, lineHeight: 16.8, marginTop: 20 },
+  // .sel-toolbar { column; gap 4; padding 10px 12px 6px; 28 round; surface; shadow 0 6px 20px rgba(0,0,0,.4) }
+  bubble: { position: 'absolute', zIndex: 20, paddingTop: 10, paddingHorizontal: 12, paddingBottom: 6, borderRadius: 28, shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 10, shadowOffset: { width: 0, height: 6 }, elevation: 12 },
+  bubbleArrow: { position: 'absolute', width: 14, height: 14, borderRadius: 2, transform: [{ rotate: '45deg' }] },
+  bubbleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  selDivider: { width: 1, height: 24, marginHorizontal: 2 },
+  bubbleBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
 });

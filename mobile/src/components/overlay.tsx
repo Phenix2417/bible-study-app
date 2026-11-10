@@ -1,13 +1,14 @@
-// What shows over any screen, as the web app's shared UI (public/app.js "shared UI"): notices sliding down from the
-// top, the loading circle, sheets (closed with a slide down), yes/no questions in the app's own sheet, ⋯ menus with
-// switches and controls, and info bubbles on a long press. One host (<OverlayHost/>, in the root layout) draws them;
-// call the functions from anywhere.
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
+// What shows over any screen, as the web app's shared UI (public/app.js "shared UI", public/styles.css): the toast
+// (a dark pill near the bottom), notices sliding down from the top (.top-note), the loading circle (.page-loading),
+// sheets (.scrim/.sheet: rising in, closed by a tap outside or a slide down), yes/no questions in the app's own sheet,
+// ⋯ menus (.more-menu) with switches and controls, and info bubbles on a long press (.tip). One host (<OverlayHost/>,
+// in the root layout) draws them; call the functions from anywhere.
+import { router } from 'expo-router';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   Dimensions,
+  Easing,
   Modal,
   PanResponder,
   Platform,
@@ -17,26 +18,34 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type ScrollViewInstance,
+  type TextStyle,
+  type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getLang, t } from '../lib/i18n';
 import { useColors } from '../theme';
+import { AnyIcon, Icon, type AnyIconName } from './Icon';
 
-export type IconName = ComponentProps<typeof Ionicons>['name'];
+/** An icon's name: the web app's (src/components/icons.ts) or, from older code, an Ionicons name (drawn as the web app's). */
+export type IconName = AnyIconName;
 export type Rect = { x: number; y: number; width: number; height: number };
+const native = Platform.OS !== 'web';
 
 // ---------------- a tiny store ----------------
 type Layer =
   | { kind: 'sheet'; id: number; label: string; render: (close: () => void) => ReactNode; onClose?: () => void; closing?: boolean }
-  | { kind: 'menu'; id: number; items: MenuItem[]; anchor: Rect; closing?: boolean };
+  | { kind: 'menu'; id: number; items: MenuItem[]; anchor: Rect; closing?: boolean; onClose?: () => void };
 type Notice = { id: number; title: string; body?: string; icon?: IconName; onTap?: () => void };
 type Tip = { id: number; text: string; anchor: Rect };
+type Toast = { id: number; text: string };
 
 let seq = 0;
 let layers: Layer[] = [];
 let notices: Notice[] = [];
 let tip: Tip | null = null;
+let toastNow: Toast | null = null;
 let waiting = 0;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((f) => f());
@@ -49,25 +58,34 @@ const subscribe = (f: () => void) => {
 // Other screens' own Modals (a chat sheet, a picture full screen) that notices show inside, so they aren't hidden under
 // them on phones: the last one opened shows them (see <NoticesHere/>).
 let hosts: number[] = [];
-const snapshot: { layers: Layer[]; notices: Notice[]; tip: Tip | null; waiting: number; hosts: number[] } = { layers, notices, tip, waiting, hosts };
-let snap = snapshot;
+type Snap = { layers: Layer[]; notices: Notice[]; tip: Tip | null; toast: Toast | null; waiting: number; hosts: number[] };
+let snap: Snap = { layers, notices, tip, toast: toastNow, waiting, hosts };
 const getSnap = () => snap;
 const update = () => {
-  snap = { layers, notices, tip, waiting, hosts };
+  snap = { layers, notices, tip, toast: toastNow, waiting, hosts };
   emit();
 };
 
-// ---------------- notices ----------------
-/** A short notice sliding down from the top (as the web app's toast): it goes after a few seconds, or swiped up. */
+// ---------------- toast ----------------
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+/** A short message in a dark pill near the bottom of the screen (the web app's .toast): one at a time, for 2.8 seconds. */
 export function toast(message: string) {
-  notifyTop({ title: message });
+  toastNow = { id: ++seq, text: t(message) };
+  update();
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastNow = null;
+    update();
+  }, 2800);
 }
-/** A notice with a title (and a line under it); a tap does `onTap`. Several stack (at most three). */
+
+// ---------------- notices ----------------
+/** A notice with a title (and a line under it) sliding down from the top; a tap does `onTap`. Several stack (at most three). */
 export function notifyTop({ title, body, icon, onTap }: { title: string; body?: string; icon?: IconName; onTap?: () => void }) {
   const n: Notice = { id: ++seq, title: t(title), body: body ? t(body) : undefined, icon, onTap };
   notices = [n, ...notices].slice(0, 3);
   update();
-  setTimeout(() => dismissNotice(n.id), 3500);
+  setTimeout(() => dismissNotice(n.id), 5000);
 }
 function dismissNotice(id: number) {
   if (!notices.some((n) => n.id === id)) return;
@@ -120,12 +138,9 @@ export function openSheet(render: (close: () => void) => ReactNode, { label = 'D
   update();
   return close;
 }
+// (As the web app: a sheet or menu goes at once; only a slide down animates it away, see SheetLayer.)
 function closeLayer(id: number) {
-  const l = layers.find((x) => x.id === id);
-  if (!l || l.closing) return;
-  layers = layers.map((x) => (x.id === id ? { ...x, closing: true } : x));
-  update();
-  setTimeout(() => removeLayer(id), 200); // (after it has slid away)
+  removeLayer(id);
 }
 function removeLayer(id: number) {
   const l = layers.find((x) => x.id === id);
@@ -134,7 +149,7 @@ function removeLayer(id: number) {
   if (l.kind === 'sheet') {
     if (openSheets.get(l.label) && !layers.some((x) => x.kind === 'sheet' && x.label === l.label)) openSheets.delete(l.label);
     l.onClose?.();
-  }
+  } else l.onClose?.();
   update();
 }
 /** Close everything open on top (sheets and menus), e.g. before going to another screen. */
@@ -167,22 +182,72 @@ export function confirmSheet({ title, message = '', action = 'Delete', danger = 
 function Confirm({ title, message, action, danger, onAnswer }: { title: string; message: string; action: string; danger: boolean; onAnswer: (yes: boolean) => void }) {
   const c = useColors();
   return (
-    <View style={{ gap: 12 }}>
-      <Text style={[styles.h2, { color: c.text }]}>{t(title)}</Text>
-      {message ? <Text style={{ color: c.muted, fontSize: 15, lineHeight: 21 }}>{message}</Text> : null}
-      <View style={styles.actions}>
+    <View>
+      <SheetTitle>{t(title)}</SheetTitle>
+      {/* .confirm-text { margin: -6px 0 18px; muted; 16px/1.5; at most four lines } */}
+      {message ? (
+        <Text numberOfLines={4} style={{ color: c.muted, fontSize: 16, lineHeight: 24, marginTop: -6, marginBottom: 18 }}>
+          {message}
+        </Text>
+      ) : null}
+      <SheetActions>
         <View style={{ flex: 1 }} />
-        <Pressable onPress={() => onAnswer(false)} style={styles.textBtn} accessibilityRole="button">
-          <Text style={[styles.textBtnLabel, { color: c.primary }]}>{t('Cancel')}</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => onAnswer(true)}
-          style={[styles.filledBtn, { backgroundColor: danger ? c.danger : c.primary }]}
-          accessibilityRole="button">
-          <Text style={{ color: danger ? (c.scheme === 'dark' ? '#690005' : '#fff') : c.onPrimary, fontWeight: '600', fontSize: 15 }}>{t(action)}</Text>
-        </Pressable>
-      </View>
+        <TextButton label="Cancel" onPress={() => onAnswer(false)} />
+        <FilledButton label={action} danger={danger} onPress={() => onAnswer(true)} />
+      </SheetActions>
     </View>
+  );
+}
+
+// ---------------- the pieces sheets are made of (public/styles.css) ----------------
+/** A sheet's heading (.sheet h2: 22px, 500, margin 4px 0 16px). */
+export function SheetTitle({ children, style }: { children: ReactNode; style?: TextStyle }) {
+  const c = useColors();
+  return <Text style={[styles.h2, { color: c.text }, style]}>{children}</Text>;
+}
+/** A row of buttons at the bottom of a sheet, at the right (.sheet-actions; put <View style={{flex: 1}}/> for the spacer). */
+export function SheetActions({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+  return <View style={[styles.actions, style]}>{children}</View>;
+}
+/** .text-btn: the app's colour, no background (a soft one while pressed); 17px, 500. `danger`: in the error colour. */
+export function TextButton({ label, onPress, danger, disabled, small, style, raw }: { label: string; onPress: () => void; danger?: boolean; disabled?: boolean; small?: boolean; style?: ViewStyle; raw?: boolean }) {
+  const c = useColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [styles.textBtn, small && styles.textBtnSmall, pressed && { backgroundColor: c.scheme === 'dark' ? 'rgba(143,220,196,0.14)' : 'rgba(0,107,88,0.14)' }, disabled && { opacity: 0.5 }, style]}>
+      <Text style={[styles.textBtnLabel, small && { fontSize: 15 }, { color: danger ? c.danger : c.primary }]}>{raw ? label : t(label)}</Text>
+    </Pressable>
+  );
+}
+/** .filled-btn: the app's colour filled, 22 round, 11px 22px (danger: the error colour, .danger-btn). */
+export function FilledButton({ label, onPress, danger, disabled, style, textStyle, raw, children }: { label: string; onPress: () => void; danger?: boolean; disabled?: boolean; style?: ViewStyle; textStyle?: TextStyle; raw?: boolean; children?: ReactNode }) {
+  const c = useColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [styles.filledBtn, { backgroundColor: danger ? c.danger : c.primary }, (pressed || disabled) && { opacity: disabled ? 0.5 : 0.9 }, style]}>
+      {children}
+      <Text style={[styles.btnLabel, { color: danger ? c.onError : c.onPrimary }, textStyle]}>{raw ? label : t(label)}</Text>
+    </Pressable>
+  );
+}
+/** .tonal-btn: the pill colour, the text's colour; 22 round, 10px 18px. */
+export function TonalButton({ label, onPress, disabled, style, textStyle, raw, children }: { label: string; onPress: () => void; disabled?: boolean; style?: ViewStyle; textStyle?: TextStyle; raw?: boolean; children?: ReactNode }) {
+  const c = useColors();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [styles.tonalBtn, { backgroundColor: c.pill }, (pressed || disabled) && { opacity: disabled ? 0.5 : 0.9 }, style]}>
+      {children}
+      <Text style={[styles.btnLabel, { color: c.text }, textStyle]}>{raw ? label : t(label)}</Text>
+    </Pressable>
   );
 }
 
@@ -202,9 +267,11 @@ export type MenuItem = {
   /** The label is in its own language (the interface-language switch): not translated. */
   raw?: boolean;
 };
-export function openMenu(items: (MenuItem | null | false | undefined)[], anchor: Rect) {
+/** Open a ⋯ menu below the button at `anchor` (above it when there's no room), its right edge at the button's. */
+export function openMenu(items: (MenuItem | null | false | undefined)[], anchor: Rect, { onClose }: { onClose?: () => void } = {}) {
   const id = ++seq;
-  layers = [...layers.filter((l) => l.kind !== 'menu'), { kind: 'menu', id, items: items.filter(Boolean) as MenuItem[], anchor }];
+  for (const l of layers) if (l.kind === 'menu') removeLayer(l.id);
+  layers = [...layers, { kind: 'menu', id, items: items.filter(Boolean) as MenuItem[], anchor, onClose }];
   update();
   return () => closeLayer(id);
 }
@@ -230,6 +297,7 @@ export function NoticesHere() {
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
       <Notices list={s.notices} top={insets.top} />
+      {s.toast ? <ToastPill key={s.toast.id} text={s.toast.text} bottom={insets.bottom} /> : null}
     </View>
   );
 }
@@ -241,7 +309,14 @@ export function OverlayHost() {
   const modal = s.layers.length > 0;
   const above = (
     <>
-      {modal ? <NoticesHere /> : !s.hosts.length ? <Notices list={s.notices} top={insets.top} /> : null}
+      {modal ? (
+        <NoticesHere />
+      ) : !s.hosts.length ? (
+        <>
+          <Notices list={s.notices} top={insets.top} />
+          {s.toast ? <ToastPill key={s.toast.id} text={s.toast.text} bottom={insets.bottom} /> : null}
+        </>
+      ) : null}
       {s.tip ? <TipBubble tip={s.tip} /> : null}
       {s.waiting > 0 ? <Spinner /> : null}
     </>
@@ -272,24 +347,60 @@ export function OverlayHost() {
   );
 }
 
+/** Fades in (opacity 0 → 1) over `ms`, as the web app's `animation: fade`. */
+function useFadeIn(ms: number, from = 0) {
+  const v = useRef(new Animated.Value(from)).current;
+  useEffect(() => {
+    Animated.timing(v, { toValue: 1, duration: ms, easing: Easing.ease, useNativeDriver: native }).start();
+  }, []);
+  return v;
+}
+
+// .page-loading .spinner: a 44px ring, 4px, the app's colour (its top darker), turning; fading in after a moment.
 function Spinner() {
   const c = useColors();
-  // (Only after a moment, so a quick load shows nothing.)
   const [shown, setShown] = useState(false);
+  const turn = useRef(new Animated.Value(0)).current;
+  const fade = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    const id = setTimeout(() => setShown(true), 300);
-    return () => clearTimeout(id);
+    const id = setTimeout(() => {
+      setShown(true);
+      Animated.timing(fade, { toValue: 1, duration: 200, useNativeDriver: native }).start();
+    }, 350);
+    const loop = Animated.loop(Animated.timing(turn, { toValue: 1, duration: 800, easing: Easing.linear, useNativeDriver: native }));
+    loop.start();
+    return () => {
+      clearTimeout(id);
+      loop.stop();
+    };
   }, []);
   if (!shown) return null;
+  const ring = c.scheme === 'dark' ? 'rgba(143,220,196,0.22)' : 'rgba(0,107,88,0.22)';
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-      <View accessibilityRole="progressbar" accessibilityLabel={t('Loading…')} style={[styles.spinner, { backgroundColor: c.card }]}>
-        <ActivityIndicator color={c.primary} size="large" />
-      </View>
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', opacity: fade }]}>
+      <Animated.View
+        accessibilityRole="progressbar"
+        accessibilityLabel={t('Loading…')}
+        style={[styles.spinner, { borderColor: ring, borderTopColor: c.primary, transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }]}
+      />
+    </Animated.View>
+  );
+}
+
+// .toast { bottom: calc(170px + safe area); background: on-bg; colour: bg; 12px 18px; radius 10; 15px; fade .2s }
+function ToastPill({ text, bottom }: { text: string; bottom: number }) {
+  const c = useColors();
+  const opacity = useFadeIn(200);
+  return (
+    <View pointerEvents="none" style={[styles.toastRow, { bottom: 170 + bottom }]}>
+      <Animated.View accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.toast, { backgroundColor: c.text, opacity }]}>
+        <Text style={[styles.toastText, { color: c.background }]}>{text}</Text>
+      </Animated.View>
     </View>
   );
 }
 
+// .top-notes / .top-note: from the top, 8px under the safe area; the newest first.
 function Notices({ list, top }: { list: Notice[]; top: number }) {
   if (!list.length) return null;
   return (
@@ -305,9 +416,10 @@ function NoticeRow({ n }: { n: Notice }) {
   const y = useRef(new Animated.Value(-80)).current;
   const opacity = useRef(new Animated.Value(0)).current;
   useEffect(() => {
+    // (@keyframes note-in: from above, .25s ease-out)
     Animated.parallel([
-      Animated.spring(y, { toValue: 0, useNativeDriver: Platform.OS !== 'web', speed: 18, bounciness: 4 }),
-      Animated.timing(opacity, { toValue: 1, duration: 160, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(y, { toValue: 0, duration: 250, easing: Easing.out(Easing.ease), useNativeDriver: native }),
+      Animated.timing(opacity, { toValue: 1, duration: 250, easing: Easing.out(Easing.ease), useNativeDriver: native }),
     ]).start();
   }, []);
   // Swiped up: gone.
@@ -317,22 +429,26 @@ function NoticeRow({ n }: { n: Notice }) {
       onPanResponderMove: (_e, g) => y.setValue(Math.min(0, g.dy)),
       onPanResponderRelease: (_e, g) => {
         if (g.dy < -30) dismissNotice(n.id);
-        else Animated.spring(y, { toValue: 0, useNativeDriver: Platform.OS !== 'web' }).start();
+        else Animated.timing(y, { toValue: 0, duration: 200, useNativeDriver: native }).start();
       },
     }),
   ).current;
   return (
-    <Animated.View {...pan.panHandlers} style={{ transform: [{ translateY: y }], opacity }}>
+    <Animated.View {...pan.panHandlers} style={{ transform: [{ translateY: y }], opacity, width: '100%', maxWidth: 560 }}>
       <Pressable
         accessibilityRole="alert"
         onPress={() => {
           dismissNotice(n.id);
           n.onTap?.();
         }}
-        style={[styles.notice, { backgroundColor: c.scheme === 'dark' ? '#2f3836' : '#ffffff', borderColor: c.border }]}>
-        <Ionicons name={n.icon || 'checkmark-circle-outline'} size={20} color={c.primary} />
-        <View style={{ flexShrink: 1 }}>
-          <Text style={{ color: c.text, fontSize: 15, fontWeight: '500' }}>{n.title}</Text>
+        style={[styles.notice, { backgroundColor: c.card }]}>
+        <View style={[styles.noticeIcon, { backgroundColor: c.primary }]}>
+          <AnyIcon name={n.icon || 'check'} size={20} color={c.onPrimary} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text numberOfLines={1} style={{ color: c.text, fontSize: 15, fontWeight: '600' }}>
+            {n.title}
+          </Text>
           {n.body ? <Text style={{ color: c.muted, fontSize: 13 }}>{n.body}</Text> : null}
         </View>
       </Pressable>
@@ -340,44 +456,66 @@ function NoticeRow({ n }: { n: Notice }) {
   );
 }
 
+// .tip: on-bg, 8px 12px, radius 10, 14px/1.4; above the item (below when there's no room), its pointer at the item.
 function TipBubble({ tip: tp }: { tip: Tip }) {
   const c = useColors();
   const { width } = useWindowDimensions();
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const above = tp.anchor.y - size.h - 8 > 8;
-  const left = Math.max(8, Math.min(tp.anchor.x + tp.anchor.width / 2 - size.w / 2, width - size.w - 8));
-  const top = above ? tp.anchor.y - size.h - 8 : tp.anchor.y + tp.anchor.height + 8;
+  const opacity = useFadeIn(150);
+  const x = tp.anchor.x + tp.anchor.width / 2;
+  const above = tp.anchor.y - 8 - size.h >= 8;
+  const left = Math.max(8, Math.min(x - size.w / 2, width - size.w - 8));
+  const top = above ? tp.anchor.y - 8 - size.h : tp.anchor.y + tp.anchor.height + 8;
+  const arrowX = Math.max(16, Math.min(x - left, size.w - 16));
   return (
-    <Pressable onPress={hideTip} style={[styles.tip, { left, top, backgroundColor: c.text, opacity: size.w ? 1 : 0 }]} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
-      <Text style={{ color: c.background, fontSize: 13 }}>{tp.text}</Text>
-    </Pressable>
+    <Animated.View
+      pointerEvents="box-none"
+      style={[styles.tip, { left, top, backgroundColor: c.text, opacity: size.w ? opacity : 0 }]}
+      onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+      <View style={[styles.tipArrow, { backgroundColor: c.text, left: arrowX - 5 }, above ? { bottom: -5 } : { top: -5 }]} />
+      <Pressable onPress={hideTip}>
+        <Text style={{ color: c.background, fontSize: 14, lineHeight: 19.6 }}>{tp.text}</Text>
+      </Pressable>
+    </Animated.View>
   );
 }
 
 function SheetLayer({ layer }: { layer: Extract<Layer, { kind: 'sheet' }> }) {
+  const close = () => closeLayer(layer.id);
+  return (
+    <SheetFrame label={layer.label} onClose={close}>
+      <View style={{ gap: 12 }}>{layer.render(close)}</View>
+    </SheetFrame>
+  );
+}
+
+/**
+ * A sheet's look and feel (.scrim + .sheet): the dimmed screen behind (a tap there closes it), the sheet rising in from
+ * the bottom (surface-2, 28 round at the top, the grab bar, 20px at the sides, at most 88% of the screen, scrolling),
+ * closed by a slide down — from its top bar at any time, or from anywhere once it's scrolled to the top. `footer`
+ * stays at its bottom (.sticky-actions). Used by openSheet, and by screens shown as a sheet (<RouteSheet/>).
+ */
+export function SheetFrame({ label, onClose, children, footer, scrollRef, contentStyle }: { label: string; onClose: () => void; children: ReactNode; footer?: ReactNode; scrollRef?: RefObject<ScrollViewInstance | null>; contentStyle?: ViewStyle }) {
   const c = useColors();
   const insets = useSafeAreaInsets();
-  const H = Dimensions.get('window').height;
-  const y = useRef(new Animated.Value(H)).current;
+  const { height: H } = useWindowDimensions();
+  // (@keyframes up: from 40px lower, half see-through, .2s ease-out; the scrim fades in over .15s.)
+  const y = useRef(new Animated.Value(40)).current;
+  const rise = useRef(new Animated.Value(0.5)).current;
   const fade = useRef(new Animated.Value(0)).current;
   const scrollY = useRef(0);
   const height = useRef(400);
-  const native = Platform.OS !== 'web';
-  const close = () => closeLayer(layer.id);
+  const [footerH, setFooterH] = useState(0);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const close = () => closeRef.current();
   useEffect(() => {
     Animated.parallel([
-      Animated.timing(y, { toValue: 0, duration: 220, useNativeDriver: native }),
-      Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: native }),
+      Animated.timing(y, { toValue: 0, duration: 200, easing: Easing.out(Easing.ease), useNativeDriver: native }),
+      Animated.timing(rise, { toValue: 1, duration: 200, easing: Easing.out(Easing.ease), useNativeDriver: native }),
+      Animated.timing(fade, { toValue: 1, duration: 150, easing: Easing.ease, useNativeDriver: native }),
     ]).start();
   }, []);
-  useEffect(() => {
-    if (!layer.closing) return;
-    Animated.parallel([
-      Animated.timing(y, { toValue: height.current + 40, duration: 180, useNativeDriver: native }),
-      Animated.timing(fade, { toValue: 0, duration: 180, useNativeDriver: native }),
-    ]).start();
-  }, [layer.closing]);
-  // Slide down to close: from its top bar at any time, or from anywhere once it's scrolled to the top.
   const startedOnBar = useRef(false);
   const pan = useRef(
     PanResponder.create({
@@ -395,11 +533,13 @@ function SheetLayer({ layer }: { layer: Extract<Layer, { kind: 'sheet' }> }) {
       onPanResponderRelease: (_e, g) => {
         const fast = g.vy > 0.6;
         const far = g.dy > Math.min(140, height.current * 0.3);
-        if (fast || far) close();
-        else {
+        if (fast || far) {
+          Animated.timing(y, { toValue: height.current, duration: 200, easing: Easing.ease, useNativeDriver: native }).start();
+          setTimeout(() => closeRef.current(), 180);
+        } else {
           Animated.parallel([
-            Animated.timing(y, { toValue: 0, duration: 160, useNativeDriver: native }),
-            Animated.timing(fade, { toValue: 1, duration: 160, useNativeDriver: native }),
+            Animated.timing(y, { toValue: 0, duration: 200, easing: Easing.ease, useNativeDriver: native }),
+            Animated.timing(fade, { toValue: 1, duration: 200, useNativeDriver: native }),
           ]).start();
         }
       },
@@ -410,28 +550,49 @@ function SheetLayer({ layer }: { layer: Extract<Layer, { kind: 'sheet' }> }) {
     }),
   ).current;
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents={layer.closing ? 'none' : 'auto'}>
+    <View style={StyleSheet.absoluteFill}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim, opacity: fade }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel={t('Close')} />
+        <Outside onPress={close} />
       </Animated.View>
       <Animated.View
         {...pan.panHandlers}
         accessibilityViewIsModal
-        accessibilityLabel={t(layer.label)}
+        accessibilityLabel={t(label)}
         onLayout={(e) => (height.current = e.nativeEvent.layout.height)}
-        style={[styles.sheet, { backgroundColor: c.background, paddingBottom: Math.max(16, insets.bottom + 8), transform: [{ translateY: y }] }]}>
-        <View style={styles.grabberRow}>
-          <View style={[styles.grabber, { backgroundColor: c.border }]} />
-        </View>
+        style={[styles.sheet, { backgroundColor: c.card, maxHeight: H * 0.88, opacity: rise, transform: [{ translateY: y }] }]}>
         <ScrollView
-          contentContainerStyle={{ gap: 12, paddingBottom: 8 }}
+          ref={scrollRef as any}
+          style={{ flexShrink: 1 }}
+          contentContainerStyle={[{ paddingTop: 10, paddingHorizontal: 20, paddingBottom: (footer ? footerH : 0) + 24 + insets.bottom }, contentStyle]}
           keyboardShouldPersistTaps="handled"
           scrollEventThrottle={16}
+          showsVerticalScrollIndicator={false}
           onScroll={(e) => (scrollY.current = e.nativeEvent.contentOffset.y)}>
-          {layer.render(close)}
+          {/* .sheet::before: the grab bar */}
+          <View style={[styles.grabber, { backgroundColor: c.muted }]} />
+          {children}
         </ScrollView>
+        {/* (.sticky-actions: at the bottom of the sheet, over the content that runs on under it) */}
+        {footer ? (
+          <View onLayout={(e) => setFooterH(e.nativeEvent.layout.height)} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: c.card, paddingTop: 10, paddingHorizontal: 20, paddingBottom: 8 + insets.bottom }}>
+            {footer}
+          </View>
+        ) : null}
       </Animated.View>
     </View>
+  );
+}
+
+/**
+ * A screen shown as a sheet over the one it was opened from (its route presented as a transparent modal, with no
+ * header): the old app's sheets that are screens here (choosing a book, the versions, a note being written). Closing it
+ * goes back.
+ */
+export function RouteSheet({ label, children, footer, scrollRef, onClose }: { label: string; children: ReactNode; footer?: ReactNode; scrollRef?: RefObject<ScrollViewInstance | null>; onClose?: () => void }) {
+  return (
+    <SheetFrame label={label} footer={footer} scrollRef={scrollRef} onClose={onClose || (() => (router.canGoBack() ? router.back() : router.navigate('/')))}>
+      {children}
+    </SheetFrame>
   );
 }
 
@@ -441,22 +602,22 @@ function MenuLayer({ layer }: { layer: Extract<Layer, { kind: 'menu' }> }) {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [openPop, setOpenPop] = useState<string | null>(null);
   const [, redraw] = useState(0);
+  const opacity = useFadeIn(120);
   const close = () => closeLayer(layer.id);
   const a = layer.anchor;
   const h = size?.h || 0;
   const below = a.y + a.height + 6 + h <= height - 8;
   const top = below ? a.y + a.height + 6 : Math.max(8, a.y - 6 - h);
   const right = Math.max(8, width - (a.x + a.width));
-  const left = size ? Math.max(8, width - right - size.w) : undefined;
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents={layer.closing ? 'none' : 'auto'}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel={t('Close')} />
-      <View
+    <View style={StyleSheet.absoluteFill}>
+      <Outside onPress={close} />
+      <Animated.View
         accessibilityRole="menu"
         accessibilityLabel={t('More options')}
         onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
-        style={[styles.menu, { top, left, backgroundColor: c.card, borderColor: c.border, opacity: size && !layer.closing ? 1 : 0, maxHeight: height - 16 }]}>
-        <ScrollView bounces={false}>
+        style={[styles.menu, { top, right, maxWidth: width - 16, backgroundColor: c.surface, opacity: size ? opacity : 0, maxHeight: height - 16 }]}>
+        <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
           {layer.items.map((it, i) => {
             const key = it.id || `${i}`;
             const on = it.toggle?.get();
@@ -464,7 +625,7 @@ function MenuLayer({ layer }: { layer: Extract<Layer, { kind: 'menu' }> }) {
               <View key={key}>
                 <Pressable
                   accessibilityRole={it.toggle ? 'checkbox' : 'menuitem'}
-                  accessibilityState={it.toggle ? { checked: !!on } : undefined}
+                  accessibilityState={it.toggle ? { checked: !!on } : it.popover ? { expanded: openPop === key } : undefined}
                   onPress={() => {
                     if (it.toggle) {
                       const next = !it.toggle.get();
@@ -479,40 +640,65 @@ function MenuLayer({ layer }: { layer: Extract<Layer, { kind: 'menu' }> }) {
                     }
                     redraw((n) => n + 1);
                   }}
-                  style={({ pressed }) => [styles.menuItem, pressed && { backgroundColor: c.surface }]}>
-                  {it.icon ? <Ionicons name={it.icon} size={20} color={it.danger ? c.danger : c.text} /> : <View style={{ width: 20 }} />}
-                  <Text style={[styles.menuLabel, { color: it.danger ? c.danger : c.text }]}>{it.raw ? it.label : t(it.label)}</Text>
-                  {it.toggle ? <Ionicons name="checkmark" size={20} color={on ? c.primary : 'transparent'} /> : null}
-                  {it.popover ? <Ionicons name={openPop === key ? 'chevron-up' : 'chevron-down'} size={18} color={c.muted} /> : null}
+                  style={({ pressed }) => [styles.menuItem, pressed && { backgroundColor: c.pill }]}>
+                  {it.icon ? <AnyIcon name={it.icon} size={22} color={c.primary} /> : <View style={{ width: 22 }} />}
+                  <Text style={[styles.menuLabel, { color: c.text }]}>{it.raw ? it.label : t(it.label)}</Text>
+                  {it.toggle ? (
+                    <View style={{ opacity: on ? 1 : 0 }}>
+                      <Icon name="check" size={22} color={c.primary} />
+                    </View>
+                  ) : null}
                 </Pressable>
                 {it.popover && openPop === key ? <View style={styles.menuControl}>{it.popover()}</View> : null}
               </View>
             );
           })}
         </ScrollView>
-      </View>
+      </Animated.View>
     </View>
   );
 }
 
+/**
+ * The dimmed screen around a sheet or menu: a tap there closes it. (Not a focusable button, as the web app's scrim
+ * isn't: so opening a sheet doesn't put the focus ring on the whole screen.)
+ */
+function Outside({ onPress }: { onPress: () => void }) {
+  return (
+    <View
+      style={StyleSheet.absoluteFill}
+      accessibilityLabel={t('Close')}
+      onStartShouldSetResponder={() => true}
+      onResponderRelease={onPress}
+    />
+  );
+}
+
+const shadow = (y: number, r: number, o: number, elevation: number): ViewStyle => ({ shadowColor: '#000', shadowOffset: { width: 0, height: y }, shadowRadius: r / 2, shadowOpacity: o, elevation });
+
 const styles = StyleSheet.create({
-  h2: { fontSize: 20, fontWeight: '600' },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
-  textBtn: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20 },
-  textBtnLabel: { fontSize: 16, fontWeight: '600' },
-  filledBtn: { paddingHorizontal: 20, paddingVertical: 11, borderRadius: 22 },
-  spinner: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
-  notices: { position: 'absolute', left: 12, right: 12, gap: 8, alignItems: 'center' },
-  notice: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth,
-    maxWidth: 520, elevation: 6, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 3 },
-  },
-  tip: { position: 'absolute', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, maxWidth: 260 },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '85%', paddingHorizontal: 18, borderTopLeftRadius: 22, borderTopRightRadius: 22, maxWidth: 720, alignSelf: 'center', width: '100%' },
-  grabberRow: { height: 22, alignItems: 'center', justifyContent: 'center' },
-  grabber: { width: 36, height: 4, borderRadius: 2 },
-  menu: { position: 'absolute', minWidth: 220, maxWidth: 320, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingVertical: 6, elevation: 8, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 12, shadowOffset: { width: 0, height: 4 } },
-  menuItem: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 12 },
-  menuLabel: { flex: 1, fontSize: 16 },
-  menuControl: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: 10 },
+  // (.sheet h2 { margin: 4px 0 16px }: its top margin falls inside the grab bar's 14px, as CSS margins collapse)
+  h2: { fontSize: 22, fontWeight: '500', marginBottom: 16, lineHeight: 31.9 },
+  actions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
+  textBtn: { paddingHorizontal: 12, paddingVertical: 10, borderRadius: 20 },
+  textBtnSmall: { paddingHorizontal: 10, paddingVertical: 8 },
+  textBtnLabel: { fontSize: 17, fontWeight: '500', lineHeight: 24.65 },
+  filledBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 22, paddingVertical: 11, borderRadius: 22 },
+  tonalBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 22, paddingVertical: 11, borderRadius: 22 },
+  btnLabel: { fontSize: 16, fontWeight: '500', lineHeight: 23.2 },
+  spinner: { width: 44, height: 44, borderRadius: 22, borderWidth: 4 },
+  toastRow: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },
+  toast: { paddingHorizontal: 18, paddingVertical: 12, borderRadius: 10 },
+  toastText: { fontSize: 15, lineHeight: 21.75 },
+  notices: { position: 'absolute', left: 8, right: 8, gap: 6, alignItems: 'center' },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, ...shadow(6, 24, 0.22, 8) },
+  noticeIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  tip: { position: 'absolute', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, maxWidth: 280, ...shadow(4, 14, 0.3, 6) },
+  tipArrow: { position: 'absolute', width: 10, height: 10, transform: [{ rotate: '45deg' }] },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, maxWidth: 680, alignSelf: 'center', width: '100%', overflow: 'hidden' },
+  grabber: { width: 36, height: 5, borderRadius: 3, opacity: 0.5, alignSelf: 'center', marginTop: 2, marginBottom: 14 },
+  menu: { position: 'absolute', minWidth: 220, padding: 6, borderRadius: 16, ...shadow(8, 28, 0.28, 10) },
+  menuItem: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 10 },
+  menuLabel: { flex: 1, fontSize: 16, lineHeight: 23.2 },
+  menuControl: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingTop: 6, paddingHorizontal: 8, paddingBottom: 10 },
 });

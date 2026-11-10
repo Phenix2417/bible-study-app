@@ -18,6 +18,7 @@ const light = {
   primary: '#006b58',
   onPrimary: '#ffffff',
   danger: '#ba1a1a', // --error
+  onError: '#ffffff', // --on-error
   handle: '#e08a10', // selection handles
   sel: '#f5e2c3', // --sel: #f2a63b 28% over the background
   selOver: 'rgba(242, 166, 59, 0.28)', // the selection over a highlight
@@ -38,6 +39,7 @@ const dark: typeof light = {
   primary: '#8fdcc4',
   onPrimary: '#00382d',
   danger: '#ffb4ab',
+  onError: '#690005',
   handle: '#f2a63b',
   sel: '#574320', // #f2a63b 32% over the background
   selOver: 'rgba(242, 166, 59, 0.32)',

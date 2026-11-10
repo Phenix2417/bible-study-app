@@ -5,8 +5,8 @@ import { useChatBadge } from '../../features/chat/badge';
 import { t, useLang } from '../../lib/i18n';
 import { useColors } from '../../theme';
 
-// As the old web app: three tabs (Bible, Shelf, Chat) in its bottom nav (components/BottomNav.tsx). Notes and Account
-// are pages reached from the menus (Read ⋯ → Notes; Chat ⋯ → Account), not tabs.
+// As the old web app: three tabs (Bible, Shelf, Chat) in its bottom nav (components/BottomNav.tsx). Notes (a page)
+// and Account (a sheet, app/account.tsx) are reached from the menus (Read ⋯ → Notes; Chat ⋯ → Account), not tabs.
 export default function TabsLayout() {
   const c = useColors();
   useLang(); // redraw the labels when the language changes
@@ -22,8 +22,8 @@ export default function TabsLayout() {
       <Tabs.Screen name="index" options={{ title: t('Bible'), headerShown: false }} />
       <Tabs.Screen name="shelf" options={{ title: t('Shelf') }} />
       <Tabs.Screen name="chat" options={{ title: t('Chat'), tabBarBadge: chatBadge ? (chatBadge > 99 ? '99+' : chatBadge) : undefined }} />
-      <Tabs.Screen name="notes" options={{ title: t('Notes') }} />
-      <Tabs.Screen name="account" options={{ title: t('Account') }} />
+      {/* Notes: a full page over the reader, with its own title bar (as the web app's). */}
+      <Tabs.Screen name="notes" options={{ title: t('Notes'), headerShown: false, tabBarStyle: { display: 'none' } }} />
       <Tabs.Screen name="friends" options={{ title: t('Friends') }} />
     </Tabs>
   );
