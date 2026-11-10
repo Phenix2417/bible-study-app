@@ -47,6 +47,15 @@
     "scheme": "biblestudy",
     "runtimeVersion": {
       "policy": "appVersion"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "cb392254-f6c6-476d-a5fe-3631a5549b64"
+      }
+    },
+    "owner": "phenix2417",
+    "updates": {
+      "url": "https://u.expo.dev/cb392254-f6c6-476d-a5fe-3631a5549b64"
     }
   }
 }
