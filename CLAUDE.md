@@ -1,5 +1,10 @@
 # Working on this repo
 
+Read `docs/decisions.md` first: what's been decided with the owner, how deploys and updates work, gotchas, and
+what's still open. Keep it up to date when any of that changes.
+
+@docs/decisions.md
+
 - **Notify the owner once, when everything they asked for is done.** Send a push notification (the PushNotification
   tool) only when all the work of their request is complete — every background agent finished, merged, tested and
   pushed — with a one-line summary of what's ready. No notifications for individual agents or intermediate steps.

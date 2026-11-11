@@ -1,0 +1,77 @@
+# Project notes: decisions, setup and what's open
+
+What earlier Claude sessions decided with the owner, and why, so a new session can carry on without the old
+conversations. Keep it current: when something here changes, change it here too.
+
+## The two apps
+
+- **The app** is the Expo / React Native app in `mobile/`: the phone app (Android APK, later iOS) **and** the web app,
+  from the same code. The web build (`mobile/dist`, `cd mobile && npm run export:web`) is served at **`/`**.
+- **The old web app** (plain JS, `public/`) is kept at **`/web/`**. It's the visual reference: the owner wants the new
+  app to look and behave **exactly** like it, pixel for pixel (title bars, bubbles, buttons, icons, spacing, reading
+  experience, gestures, animations). Delete it only when the owner says so.
+- `/app` (where the new app lived while it was built) is gone on purpose: the server answers 404.
+- Both apps use the same server (`server/`), accounts and data. The data in `public/` (`bible/`, `dict/`, `wikt/`,
+  `wordnet/`, `vendor/`, `theology.json`, `origins.json`) is served at `/` for both.
+- Test accounts: **phenix** and **james** (password in README), friends with each other.
+
+## Branch, deploys and updates
+
+- **One branch only: `ccr-dcfde4de-5rfig7`** (GitHub's default). Push all work there. Railway deploys it; the
+  owner asked to keep a single branch.
+- **Web**: Railway (`https://bible-study-app-production.up.railway.app`) builds it on every push (`railway.json`
+  buildCommand: `cd mobile && npm ci && npx expo export … && node scripts/web-offline.mjs dist`). The service worker
+  (`mobile/dist/sw.js`, from `mobile/scripts/sw.template.js`) makes it installable and offline, checks for a new
+  version every minute and reloads when nothing would be lost.
+- **Phone**: the APK was built on Expo (EAS, profile `preview`, project `@phenix2417/bible-study`). JS changes reach it
+  **over the air**: `.github/workflows/app-update.yml` runs `eas update --branch preview --environment preview` on
+  every push that touches `mobile/` (needs the repo secret `EXPO_TOKEN`, which is set). The app looks for updates on
+  start, on returning to the foreground and every 5 minutes, and switches over when idle (`mobile/src/lib/pwa.ts`).
+  Native changes (new native packages, permissions, Expo upgrades) need a **new APK** — tell the owner.
+- **Version number**: `APP_VERSION` in `mobile/src/version.ts` (+1 on every push that changes the app). Shown as a
+  small floating label in the top-right corner of every screen, in every ⋯ menu ("App version v383 · tap to reload"),
+  in the "App updated · Now on v…" notice, and at the start of each EAS update's message ("v383 · …").
+- **Notify** the owner once when everything they asked for is done (see `CLAUDE.md`).
+
+## Environment (this repo's cloud environment)
+
+- Allowed hosts include the Bible/dictionary sources and Expo (`expo.dev`, `u.expo.dev`, `storage.googleapis.com`);
+  the Expo token is saved as a network secret for `api.expo.dev`. Run EAS commands with `EXPO_TOKEN=proxy-injected`
+  (the proxy puts the real token in). `eas update` needs `--environment preview` in non-interactive mode.
+- Railway's own hosts (`*.up.railway.app`) are blocked from here: deploys can't be checked from a session — ask the
+  owner to look at Railway's Deployments tab.
+- Expo's cloud builds don't read `mobile/.env`; the phone app's default server is written in code
+  (`DEFAULT_SERVER`, `mobile/src/lib/api.ts`).
+
+## How the look is matched
+
+- Icons: `mobile/src/components/Icon.tsx` + `icons.ts` — the old app's exact Lucide set (generated from
+  `public/app.js` ICONS). Don't use Ionicons.
+- Bottom nav: `mobile/src/components/BottomNav.tsx` — three tabs (Bible, Shelf, Chat). Notes and Account are pages
+  reached from menus, not tabs. This tab navigator gives its bar `emitter` / `navigateToTab`, not `navigation`.
+- Colours: `mobile/src/theme.ts` (the old CSS variables). On phones the status bar is the dark theme colour
+  `#0f1514` (`components/StatusStrip.tsx`) so title bars show at the old app's 63px.
+- Method that works: screenshot old (`/web/`) and new (`/`) in the same state with Playwright (`devices['iPhone 13']`),
+  pixel-diff with PIL, and compare `getBoundingClientRect` numbers until equal. The selection bubble and the dictionary
+  bubble inside it were matched this way (within half a pixel). **Not yet checked that closely:** the other screens
+  (shelf, chat, commentary, account, notes, sheets…) — they carry the restyle agents' work but no pixel comparison.
+
+## Gotchas learned
+
+- Agent worktrees whose `mobile/node_modules` is a symlink to the main repo's bundle the **main** repo's source
+  (Metro follows the real path): in a worktree, `rm node_modules && cp -al <main>/mobile/node_modules node_modules`.
+- On Android a `Pressable` around a native view (e.g. a video player) takes its taps; chat video bubbles use a native
+  long-press gesture instead (`mobile/src/app/chat/[id].tsx`).
+- Media playback failures on phones are silent; voice messages now say "Couldn't play this voice message" after 6 s.
+- Background agents stop when the session's machine restarts and can't be resumed — commit often.
+- Pushing to delete GitHub branches is refused from sessions (403); the owner deletes branches on GitHub.
+
+## Open items
+
+- Pixel-exact check of every remaining screen against `/web/` (done so far: bottom nav, title bar on the web,
+  selection bubble, dictionary bubble).
+- Chat video and voice playback on phones: fixed in v382 but not yet confirmed by the owner on a device; if a voice
+  message says it can't play, find where it was recorded (format) and make it play everywhere.
+- Phone title bar height (v383, dark status bar): waiting for the owner's confirmation.
+- iPhone app: needs an Apple Developer account.
+- Optional: the old web app at `/web/` can be removed once the owner no longer needs it.
