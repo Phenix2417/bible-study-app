@@ -5,6 +5,7 @@
 //   openMessageMenu(point, bubble, items)       the dark bar of buttons over a message, its pointer at the finger
 // <ChatOverlay/> (in the root layout) draws them. (React Native's Alert has no buttons on the web, so confirmations are
 // sheets too.) Short notices are the app's own (components/overlay's toast): an open sheet shows them over itself.
+import { KeyboardSafe } from '../../lib/keyboard';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -220,7 +221,7 @@ function SheetView({ layer }: { layer: SheetLayer }) {
     }),
   ).current;
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={StyleSheet.absoluteFill} pointerEvents="box-none">
+    <KeyboardSafe style={StyleSheet.absoluteFill} pointerEvents="box-none">
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim, opacity: fade }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel={t('Close')} />
       </Animated.View>
@@ -245,7 +246,7 @@ function SheetView({ layer }: { layer: SheetLayer }) {
           </ScrollView>
         </Animated.View>
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardSafe>
   );
 }
 

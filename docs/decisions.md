@@ -78,6 +78,16 @@ The owner asked for WeChat's common chat functions. Added (server: `server/app.j
 - Icons added to `components/icons.ts` (Lucide, same style): smile, keyboard, camera, pin, bell, bellOff, undo,
   megaphone, atSign, backspace, eraser, mailDot.
 
+## The keyboard (v385)
+
+The owner wants every box to type in to stay just above the keyboard, as in WeChat. `mobile/src/lib/keyboard.tsx`:
+`KeyboardSafe` wraps the whole app (`app/_layout.tsx`) and the inside of every layer drawn on top (sheets in
+`components/overlay.tsx` SheetFrame, `features/chat/overlay.tsx`, `features/shelf/ui.tsx`), so new screens and sheets
+get it for free; a new Modal of its own needs `<KeyboardSafe>` inside it. Phones: KeyboardAvoidingView with `padding`
+on Android too (the app is edge to edge, so Android doesn't shrink the window). Browsers: `interactive-widget=
+resizes-content` in `public/index.html` (Chrome shrinks the page), else `visualViewport` padding (Safari). The bottom tab
+bar hides while the keyboard is up; the chat keeps its newest messages in view when the keyboard opens.
+
 ## Gotchas learned
 
 - Agent worktrees whose `mobile/node_modules` is a symlink to the main repo's bundle the **main** repo's source

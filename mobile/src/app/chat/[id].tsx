@@ -34,6 +34,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { noteRef } from '../../lib/bible';
+import { KEYBOARD_BEHAVIOR, useKeyboard } from '../../lib/keyboard';
 import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
@@ -111,7 +112,10 @@ export default function Conversation() {
   const older = useRef<Message[]>([]); // (pages loaded by scrolling up; kept while new ones are fetched)
   const keepFrom = useRef<number | null>(null); // (content height before older messages were put on top)
   const selection = useRef({ start: 0, end: 0 });
-  const insets = useSafeAreaInsets();
+  const insets0 = useSafeAreaInsets();
+  // (The box stays just above the keyboard; while it's up, the navigation bar's room under the box isn't needed.)
+  const kb = useKeyboard();
+  const insets = kb.shown ? { ...insets0, bottom: 0 } : insets0;
   const moreBtn = useRef<ViewInstance>(null);
   const listTop = useRef<number | null>(null);
   const contentH = useRef(0);
@@ -764,7 +768,7 @@ export default function Conversation() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
-      <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.screen} behavior={KEYBOARD_BEHAVIOR}>
         <View style={styles.head}>
           <TitleBar
             title={name}
@@ -789,7 +793,10 @@ export default function Conversation() {
             // (No scroll anchoring: the list getting shorter leaves it where it was, as the web app's does.)
             style={Platform.OS === 'web' ? ({ overflowAnchor: 'none' } as any) : undefined}
             onLayout={(e) => {
-              view.current = { ...view.current, h: e.nativeEvent.layout.height };
+              // (Shorter now — the keyboard or a panel came up: the latest messages stay in view, as in WeChat.)
+              const h = e.nativeEvent.layout.height;
+              if (h < view.current.h - 1 && atBottom.current) setTimeout(() => scroll.current?.scrollToEnd({ animated: false }), 0);
+              view.current = { ...view.current, h };
               listTop.current = null;
               miniCheck.current();
             }}

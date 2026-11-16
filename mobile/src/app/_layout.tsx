@@ -59,6 +59,8 @@ function Navigator() {
   );
 }
 
+import { KeyboardSafe } from '../lib/keyboard';
+
 loadLang(); // the saved interface language, as soon as the app starts
 
 function Themed({ children }: { children: React.ReactNode }) {
@@ -74,7 +76,10 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
     <Themed>
       <AppProvider>
-        <Navigator />
+        {/* (Every screen's boxes to type in stay above the keyboard.) */}
+        <KeyboardSafe>
+          <Navigator />
+        </KeyboardSafe>
         {/* Reopening on the screen last shown; on the web, the service worker (offline, updates, background uploads). */}
         <RouteMemory />
         <WebApp />

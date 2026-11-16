@@ -3,6 +3,7 @@
 // the device at once, and sent to the server now or once back online.
 import { router } from 'expo-router';
 import { useState } from 'react';
+import { KEYBOARD_BEHAVIOR } from '../lib/keyboard';
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { QuoteLink } from '../components/notes';
@@ -47,7 +48,7 @@ export default function NoteEditor() {
   };
 
   return (
-    <KeyboardAvoidingView style={StyleSheet.absoluteFill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={StyleSheet.absoluteFill} behavior={KEYBOARD_BEHAVIOR}>
       <RouteSheet label="Edit note">
         <SheetTitle>{noteTitle(draft, versionInfo)}</SheetTitle>
         {/* .quote, on the colour chosen */}

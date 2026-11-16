@@ -3,6 +3,7 @@
 // setting its tabBarStyle to { display: 'none' }. A screen whose text runs under it (the Bible reader, as the web
 // app's) sets tabBarStyle { position: 'absolute' }: the bar then lies over the screen, and `barsHidden: true` slides it
 // down out of sight (.bottom-nav { transition: transform .22s ease }; body.bars-hidden → translateY(100%)).
+import { useKeyboard } from '../lib/keyboard';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,6 +25,7 @@ export const NAV_ICONS: Record<string, IconName> = { index: 'read', shelf: 'book
 export function BottomNav({ state, descriptors, emitter, navigateToTab, navigation }: Props) {
   const c = useColors();
   const insets = useSafeAreaInsets();
+  const kb = useKeyboard();
   const current = state.routes[state.index];
   const opts = descriptors[current.key]?.options || {};
   const style = StyleSheet.flatten(opts.tabBarStyle) || {};
@@ -35,7 +37,8 @@ export function BottomNav({ state, descriptors, emitter, navigateToTab, navigati
   useEffect(() => {
     Animated.timing(y, { toValue: away ? 1 : 0, duration: 220, easing: Easing.ease, useNativeDriver: Platform.OS !== 'web' }).start();
   }, [away]);
-  if (hidden) return null;
+  // (While the keyboard is up the bar steps aside, as in WeChat, so the box being typed in sits right above it.)
+  if (hidden || kb.shown) return null;
   return (
     <Animated.View
       accessibilityRole="tablist"

@@ -1,6 +1,7 @@
 // Signing in (or creating an account), as the web app's (public/app.js renderAuth; styles.css .auth): the app's
 // icon, "Bible Study", a line about it, the fields, Sign in across the width, the other way in, and the language.
 import { useState } from 'react';
+import { KEYBOARD_BEHAVIOR } from '../lib/keyboard';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SvgXml } from 'react-native-svg';
@@ -41,7 +42,7 @@ export default function SignIn() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.background }}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={KEYBOARD_BEHAVIOR}>
         {/* .auth { max-width 420px; padding: 12vh 20px 40px } */}
         <ScrollView contentContainerStyle={[styles.auth, { paddingTop: height * 0.12 }]} keyboardShouldPersistTaps="handled">
           <View style={styles.logo}>

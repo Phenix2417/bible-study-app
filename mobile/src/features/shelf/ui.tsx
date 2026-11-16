@@ -2,6 +2,7 @@
 // (.sheet), its option rows (.option-row), text and filled buttons, a field, the ⋯ button and its menu (.more-btn,
 // .more-menu), the title bar of a page you go into (.title-bar), a question to confirm, a short message (.toast), a
 // book's cover (.lib-cover). Every size, colour and font is the web app's.
+import { KeyboardSafe } from '../../lib/keyboard';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   Animated, Image, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View,
@@ -76,7 +77,7 @@ function SheetBody({ onClose, title, children, scroll, label }: { onClose: () =>
   const scrimOpacity = Animated.multiply(fade, drag.interpolate({ inputRange: [0, 400], outputRange: [1, 0], extrapolate: 'clamp' }));
   return (
     <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardSafe>
         <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim, opacity: scrimOpacity }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={t('Close')} />
         </Animated.View>
@@ -94,7 +95,7 @@ function SheetBody({ onClose, title, children, scroll, label }: { onClose: () =>
             </ScrollView>
           </Animated.View>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardSafe>
     </Modal>
   );
 }

@@ -3,6 +3,7 @@
 // sheets (.scrim/.sheet: rising in, closed by a tap outside or a slide down), yes/no questions in the app's own sheet,
 // ⋯ menus (.more-menu) with switches and controls, and info bubbles on a long press (.tip). One host (<OverlayHost/>,
 // in the root layout) draws them; call the functions from anywhere.
+import { KeyboardSafe } from '../lib/keyboard';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import {
@@ -550,7 +551,7 @@ export function SheetFrame({ label, onClose, children, footer, scrollRef, conten
     }),
   ).current;
   return (
-    <View style={StyleSheet.absoluteFill}>
+    <KeyboardSafe style={StyleSheet.absoluteFill}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim, opacity: fade }]}>
         <Outside onPress={close} />
       </Animated.View>
@@ -579,7 +580,7 @@ export function SheetFrame({ label, onClose, children, footer, scrollRef, conten
           </View>
         ) : null}
       </Animated.View>
-    </View>
+    </KeyboardSafe>
   );
 }
 
