@@ -20,10 +20,10 @@ export function goToChatList() {
   else router.navigate('/chat');
 }
 
-/** Open a conversation (prefill: a draft to start from). */
-export function openChat(x: ChatTarget, prefill?: string) {
+/** Open a conversation (prefill: a draft to start from; at: a message to show, found by searching). */
+export function openChat(x: ChatTarget, prefill?: string, at?: number) {
   if (prefill) setPrefill(chatKeyOf(x), prefill);
-  router.push({ pathname: '/chat/[id]', params: { id: chatKeyOf(x), name: x.name } });
+  router.push({ pathname: '/chat/[id]', params: { id: chatKeyOf(x), name: x.name, ...(at ? { at: String(at) } : {}) } });
 }
 
 /**

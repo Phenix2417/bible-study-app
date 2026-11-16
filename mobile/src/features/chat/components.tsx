@@ -17,7 +17,7 @@ export { Avatar } from './ui';
 export const chatAvatar = (x: ChatSummary) => (x.kind === 'group' ? <Avatar name={x.name} group /> : <Avatar name={displayName(x.user)} />);
 
 /** .chat-row: avatar, name (and what's under it), and what's at its right. */
-export function Row({ left, title, sub, right, onPress, testID }: { left?: ReactNode; title: ReactNode; sub?: ReactNode; right?: ReactNode; onPress?: () => void; testID?: string }) {
+export function Row({ left, title, sub, right, onPress, onLongPress, shaded, testID }: { left?: ReactNode; title: ReactNode; sub?: ReactNode; right?: ReactNode; onPress?: () => void; onLongPress?: () => void; shaded?: boolean; testID?: string }) {
   const c = useColors();
   const body = (
     <>
@@ -29,9 +29,17 @@ export function Row({ left, title, sub, right, onPress, testID }: { left?: React
       {right}
     </>
   );
-  const style = [styles.row, { borderBottomColor: c.border }];
+  // (shaded: a pinned chat, as WeChat shades them; long press or right click: its menu)
+  const style = [styles.row, { borderBottomColor: c.border }, shaded && { backgroundColor: c.surface, marginHorizontal: -16, paddingHorizontal: 18 }];
   return onPress ? (
-    <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={style}>
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={450}
+      {...(Platform.OS === 'web' && onLongPress ? ({ onContextMenu: (e: any) => (e.preventDefault(), onLongPress()) } as any) : {})}
+      style={style}>
       {body}
     </Pressable>
   ) : (

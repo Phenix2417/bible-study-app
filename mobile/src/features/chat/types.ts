@@ -54,7 +54,14 @@ export type Message = {
   ref?: VerseRef | null;
   file?: ChatFile;
   from?: ChatUser | null;
+  /** A private message of mine: whether my friend has read it. */
+  read?: boolean;
+  /** A group message: who it @mentions (user ids, or 'all'). */
+  mentions?: (number | 'all')[];
 };
+export type MessagesPage = { messages: Message[]; more?: boolean };
+/** My own settings for a chat (WeChat's pin, mute, mark unread), and whether I'm @mentioned in what I haven't read. */
+export type ChatPrefs = { pinned?: boolean; muted?: boolean; markedUnread?: boolean; mentioned?: boolean };
 
 export type LastMessage = {
   body: string;
@@ -67,12 +74,15 @@ export type LastMessage = {
 };
 
 export type ChatSummary =
-  | { kind: 'friend'; id: number; user: FriendUser; name: string; unread: number; last: LastMessage | null }
-  | { kind: 'group'; id: number; name: string; members: number; unread: number; last: LastMessage | null; createdAt?: number };
+  | ({ kind: 'friend'; id: number; user: FriendUser; name: string; unread: number; last: LastMessage | null } & ChatPrefs)
+  | ({ kind: 'group'; id: number; name: string; members: number; unread: number; last: LastMessage | null; createdAt?: number } & ChatPrefs);
 
 export type ChatsPayload = { chats: ChatSummary[]; incoming: ChatUser[]; outgoing: ChatUser[] };
 
-export type Group = { id: number; name: string; members: ChatUser[] };
+/** A group: its owner (群主, who made it) and notice (群公告). */
+export type Group = { id: number; name: string; members: ChatUser[]; ownerId?: number | null; notice?: string; noticeAt?: number | null };
+/** A message found by searching chat history, and the chat it's in. */
+export type SearchHit = { chat: ChatTarget; message: Message };
 
 /** What a conversation screen needs to know to open (a route param is "friend-3" or "group-5"). */
 export type ChatTarget = { kind: 'friend' | 'group'; id: number; name: string };

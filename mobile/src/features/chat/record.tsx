@@ -18,6 +18,14 @@ import type { PickedFile } from './upload';
 const LIMIT = 60;
 const stamp = () => new Date().toISOString().replace(/\D/g, '').slice(0, 14);
 
+/** A finished voice recording as a file to send. (On phones the recording is a file: it's read when it's sent.) */
+export async function takeToFile(take: Take): Promise<PickedFile> {
+  const blob = take.blob || (await (await fetch(take.uri)).blob());
+  const type = blob.type || take.type || (Platform.OS === 'web' ? 'audio/webm' : 'audio/mp4');
+  const ext = /mp4|m4a|aac/.test(type) || /\.m4a$/i.test(take.uri) ? 'm4a' : /ogg/.test(type) ? 'ogg' : /webm/.test(type) ? 'webm' : 'm4a';
+  return { uri: take.uri, file: blob, name: `voice-${stamp()}.${ext}`, type, size: blob.size, duration: take.secs };
+}
+
 export function recordVoice(onSend: (f: PickedFile) => void) {
   openSheet((close) => <VoiceRecorder close={close} onSend={(f) => { close(); onSend(f); }} />, { label: 'Voice message' });
 }
@@ -73,11 +81,7 @@ function VoiceRecorder({ onSend, close }: { onSend: (f: PickedFile) => void; clo
     if (!take) return;
     player.current?.pause();
     try {
-      // (On phones the recording is a file: it's read when it's sent.)
-      const blob = take.blob || (await (await fetch(take.uri)).blob());
-      const type = blob.type || take.type || (Platform.OS === 'web' ? 'audio/webm' : 'audio/mp4');
-      const ext = /mp4|m4a|aac/.test(type) || /\.m4a$/i.test(take.uri) ? 'm4a' : /ogg/.test(type) ? 'ogg' : /webm/.test(type) ? 'webm' : 'm4a';
-      onSend({ uri: take.uri, file: blob, name: `voice-${stamp()}.${ext}`, type, size: blob.size, duration: take.secs });
+      onSend(await takeToFile(take));
     } catch {
       toast("Couldn't start recording on this device.");
     }

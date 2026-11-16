@@ -27,6 +27,9 @@ const set = (patch: Partial<State>) => {
 };
 const subscribe = (f: () => void) => (listeners.add(f), () => listeners.delete(f));
 
+/** Called on every change (the new-message notices watch the chat list this way). */
+export const subscribeChats = subscribe;
+
 export function useChatStore(): State {
   return useSyncExternalStore(subscribe, () => state, () => state);
 }
@@ -57,9 +60,30 @@ export function resetChatFor(uid: number | null) {
   account = uid;
 }
 
-/** Friend requests and unread messages: the Chat tab's badge. */
+/** Friend requests and unread messages: the Chat tab's badge (muted chats don't count; one marked unread counts 1). */
 export function badgeCount(s: State) {
-  return (s.chats?.incoming.length || 0) + (s.chats?.chats || []).reduce((n, c) => n + (c.unread || 0), 0);
+  return (s.chats?.incoming.length || 0) + (s.chats?.chats || []).reduce((n, c) => n + (c.muted ? 0 : c.unread || (c.markedUnread ? 1 : 0)), 0);
+}
+
+/** Pin, mute or mark a chat (un)read, for me. The list is fetched again. */
+export async function setChatPref(api: Api, chat: { kind: string; id: number }, prefs: { pinned?: boolean; muted?: boolean; unread?: boolean }) {
+  try {
+    await api('PUT', `/api/chat-prefs/${chat.kind}/${chat.id}`, prefs);
+  } catch (e: any) {
+    toast(e?.status === 0 ? "You're offline. Try again when connected." : e?.message || 'Something went wrong.');
+  }
+  return refreshChats(api);
+}
+/** Delete a chat from my list and clear its messages for me (it comes back when a new message comes). */
+export async function clearChat(api: Api, chat: { kind: string; id: number }) {
+  try {
+    await api('POST', `/api/chat-prefs/${chat.kind}/${chat.id}/clear`);
+    await refreshChats(api);
+    return true;
+  } catch (e: any) {
+    toast(e?.status === 0 ? "You're offline. Try again when connected." : e?.message || 'Something went wrong.');
+    return false;
+  }
 }
 
 export const setShareTarget = (c: ChatTarget | null) => set({ shareTarget: c });
@@ -80,7 +104,7 @@ export const setPrefill = (key: string, text: string | null) => {
 export const toast = (text: string) => appToast(text);
 
 /** Send a message to a chat. Resolves to the message sent, or null (the reason is shown). */
-export async function sendToChat(api: Api, chat: { kind: string; id: number }, body: { body?: string; ref?: VerseRef; file?: { id: string } }) {
+export async function sendToChat(api: Api, chat: { kind: string; id: number }, body: { body?: string; ref?: VerseRef; file?: { id: string }; mentions?: (number | 'all')[] }) {
   try {
     return (await api<{ message: Message }>('POST', chat.kind === 'group' ? `/api/groups/${chat.id}/messages` : `/api/messages/${chat.id}`, body)).message;
   } catch (e: any) {
