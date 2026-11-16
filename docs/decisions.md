@@ -56,6 +56,28 @@ conversations. Keep it current: when something here changes, change it here too.
   bubble inside it were matched this way (within half a pixel). **Not yet checked that closely:** the other screens
   (shelf, chat, commentary, account, notes, sheets…) — they carry the restyle agents' work but no pixel comparison.
 
+## Chat: WeChat-style functions (v384)
+
+The owner asked for WeChat's common chat functions. Added (server: `server/app.js`, tables `chat_prefs`,
+`hidden_messages`, columns `chat_group_messages.mentions`, `chat_groups.notice/notice_at`; tests: `test/wechat.test.js`):
+
+- **Chat list** (`mobile/src/app/(tabs)/chat.tsx`): long press (right click on a computer) a chat for Pin to top /
+  Mark as (un)read / Mute notifications / Delete chat (clears it for me; it comes back with the next message). Pinned
+  chats on top, shaded. Muted: crossed-out bell, a dot instead of a count, not counted on the tab badge. "[@ you]" when
+  mentioned in a group. The search box also finds messages (`GET /api/chat-search`).
+- **Conversation** (`mobile/src/app/chat/[id].tsx`): 😊 emoji panel (`features/chat/emoji.tsx`); mic button turns the
+  box into **Hold to talk** (`features/chat/holdToTalk.tsx`: let go to send, slide up to cancel, 1 s–60 s); Camera in
+  the + panel; **Recall** (the old Delete, now shown as "… recalled a message", own words can be re-edited) and
+  **Delete** = for me only; "Sent"/"Read" under my latest private message; older messages load on scrolling up (200 a
+  page, `?before=id`); @ in a group opens a member picker (the owner can @everyone), holding someone's picture @s
+  them, @names show bold; group notice bar at the top. ⋯ adds Search chat history, Pin, Mute, Clear chat history,
+  Group notice; Members shows the owner (群主 = who made the group; anyone if they left), who can remove members.
+- **New-message notices** (`features/chat/notify.ts`, polled every 15 s by `features/chat/badge.ts`): an in-app banner
+  on any screen (tap opens the chat); in a browser tab in the background, the system notification once allowed (chat
+  list asks once; ⋯ → New message notifications toggles it). Muted chats are skipped unless I'm @mentioned.
+- Icons added to `components/icons.ts` (Lucide, same style): smile, keyboard, camera, pin, bell, bellOff, undo,
+  megaphone, atSign, backspace, eraser, mailDot.
+
 ## Gotchas learned
 
 - Agent worktrees whose `mobile/node_modules` is a symlink to the main repo's bundle the **main** repo's source
@@ -75,3 +97,6 @@ conversations. Keep it current: when something here changes, change it here too.
 - Phone title bar height (v383, dark status bar): waiting for the owner's confirmation.
 - iPhone app: needs an Apple Developer account.
 - Optional: the old web app at `/web/` can be removed once the owner no longer needs it.
+- Chat notifications when the **phone app is closed or in the background**: needs real push (expo-notifications +
+  Firebase Cloud Messaging key, server sending pushes) — a native change, so a new APK. Not done yet; ask the owner.
+- WeChat features not added (yet): video/voice calls, red packets/transfers, Moments, stickers, message reactions.
