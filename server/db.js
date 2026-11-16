@@ -234,5 +234,31 @@ export function openDb(file) {
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
   }
+  // WeChat-style chat features.
+  // A person's own settings for one chat (kind 'friend' | 'group', id: the friend's or group's id): pinned (when, for
+  // the order), muted, marked unread by hand, and cleared up to a message (hidden_before: that id and older are hidden
+  // for them; the chat leaves their list until a newer message comes).
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_prefs (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN ('friend', 'group')),
+      chat_id INTEGER NOT NULL,
+      pinned_at INTEGER,
+      muted INTEGER NOT NULL DEFAULT 0,
+      marked_unread INTEGER NOT NULL DEFAULT 0,
+      hidden_before INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, kind, chat_id)
+    );
+    -- Messages a person deleted for themselves only.
+    CREATE TABLE IF NOT EXISTS hidden_messages (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN ('dm', 'group')),
+      message_id INTEGER NOT NULL,
+      PRIMARY KEY (user_id, kind, message_id)
+    );`);
+  // A group message's @mentions (JSON: [user ids] or ["all"]); a group's notice (公告) and who set it, when.
+  if (!db.prepare('PRAGMA table_info(chat_group_messages)').all().some((c) => c.name === 'mentions')) db.exec('ALTER TABLE chat_group_messages ADD COLUMN mentions TEXT');
+  { const cols = db.prepare('PRAGMA table_info(chat_groups)').all().map((c) => c.name);
+    if (!cols.includes('notice')) db.exec("ALTER TABLE chat_groups ADD COLUMN notice TEXT NOT NULL DEFAULT ''");
+    if (!cols.includes('notice_at')) db.exec('ALTER TABLE chat_groups ADD COLUMN notice_at INTEGER'); }
   return db;
 }

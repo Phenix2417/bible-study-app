@@ -131,8 +131,9 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       WHERE f.user_a = :me OR f.user_b = :me
       ORDER BY u.username COLLATE NOCASE`),
 
-    conversation: q(`SELECT * FROM (SELECT * FROM messages WHERE (from_id = :me AND to_id = :other) OR (from_id = :other AND to_id = :me)
-      ORDER BY id DESC LIMIT 200) ORDER BY id`),
+    // (after: the chat was cleared up to that message; before: older pages, scrolling up.)
+    conversation: q(`SELECT * FROM (SELECT * FROM messages WHERE ((from_id = :me AND to_id = :other) OR (from_id = :other AND to_id = :me))
+      AND id > :after AND id < :before ORDER BY id DESC LIMIT :limit) ORDER BY id`),
     markRead: q('UPDATE messages SET read_at = ? WHERE from_id = ? AND to_id = ? AND read_at IS NULL'),
     messageById: q('SELECT * FROM messages WHERE id = ?'),
     groupMessageById: q('SELECT * FROM chat_group_messages WHERE id = ?'),
@@ -172,12 +173,32 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     lastGroupMessage: q(`SELECT gm.*, u.username, u.display_name FROM chat_group_messages gm LEFT JOIN users u ON u.id = gm.from_id
       WHERE gm.group_id = ? ORDER BY gm.id DESC LIMIT 1`),
     groupMessages: q(`SELECT * FROM (SELECT gm.*, u.username, u.display_name FROM chat_group_messages gm LEFT JOIN users u ON u.id = gm.from_id
-      WHERE gm.group_id = ? ORDER BY gm.id DESC LIMIT 200) ORDER BY id`),
-    addGroupMessage: q('INSERT INTO chat_group_messages (group_id, from_id, body, ref, created_at, file) VALUES (?, ?, ?, ?, ?, ?)'),
+      WHERE gm.group_id = :group AND gm.id > :after AND gm.id < :before ORDER BY gm.id DESC LIMIT :limit) ORDER BY id`),
+    addGroupMessage: q('INSERT INTO chat_group_messages (group_id, from_id, body, ref, created_at, file, mentions) VALUES (?, ?, ?, ?, ?, ?, ?)'),
     markGroupRead: q('UPDATE chat_group_members SET last_read = MAX(last_read, ?) WHERE group_id = ? AND user_id = ?'),
     deleteGroupIfEmpty: q('DELETE FROM chat_groups WHERE id = ? AND NOT EXISTS (SELECT 1 FROM chat_group_members WHERE group_id = ?)'),
     share: q('INSERT OR IGNORE INTO shares (owner_id, viewer_id) VALUES (?, ?)'),
     unshare: q('DELETE FROM shares WHERE owner_id = ? AND viewer_id = ?'),
+    // WeChat-style chat settings (pin, mute, mark unread, clear), deleting for oneself, @mentions, group notice.
+    myPrefs: q('SELECT * FROM chat_prefs WHERE user_id = ?'),
+    pref: q('SELECT * FROM chat_prefs WHERE user_id = ? AND kind = ? AND chat_id = ?'),
+    ensurePref: q('INSERT OR IGNORE INTO chat_prefs (user_id, kind, chat_id) VALUES (?, ?, ?)'),
+    setPinned: q('UPDATE chat_prefs SET pinned_at = ? WHERE user_id = ? AND kind = ? AND chat_id = ?'),
+    setMuted: q('UPDATE chat_prefs SET muted = ? WHERE user_id = ? AND kind = ? AND chat_id = ?'),
+    setMarkedUnread: q('UPDATE chat_prefs SET marked_unread = ? WHERE user_id = ? AND kind = ? AND chat_id = ?'),
+    setHiddenBefore: q('UPDATE chat_prefs SET hidden_before = ?, marked_unread = 0, pinned_at = NULL WHERE user_id = ? AND kind = ? AND chat_id = ?'),
+    lastDmId: q('SELECT COALESCE(MAX(id), 0) AS id FROM messages WHERE (from_id = :me AND to_id = :other) OR (from_id = :other AND to_id = :me)'),
+    lastGroupId: q('SELECT COALESCE(MAX(id), 0) AS id FROM chat_group_messages WHERE group_id = ?'),
+    hideMessage: q('INSERT OR IGNORE INTO hidden_messages (user_id, kind, message_id) VALUES (?, ?, ?)'),
+    hiddenIds: q('SELECT message_id FROM hidden_messages WHERE user_id = ? AND kind = ?'),
+    mentionedSince: q(`SELECT 1 FROM chat_group_messages gm WHERE gm.group_id = :group AND gm.id > :after AND gm.from_id != :me
+      AND gm.deleted_at IS NULL AND gm.mentions IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(gm.mentions) WHERE value = :me OR value = 'all') LIMIT 1`),
+    setNotice: q('UPDATE chat_groups SET notice = ?, notice_at = ? WHERE id = ?'),
+    searchDms: q(`SELECT * FROM messages WHERE (from_id = :me OR to_id = :me) AND deleted_at IS NULL
+      AND (body LIKE :q ESCAPE '\\' OR json_extract(file, '$.name') LIKE :q ESCAPE '\\' OR json_extract(ref, '$.text') LIKE :q ESCAPE '\\') ORDER BY id DESC LIMIT 300`),
+    searchGroups: q(`SELECT gm.*, u.username, u.display_name FROM chat_group_messages gm JOIN chat_group_members mm ON mm.group_id = gm.group_id AND mm.user_id = :me
+      LEFT JOIN users u ON u.id = gm.from_id WHERE gm.deleted_at IS NULL
+      AND (gm.body LIKE :q ESCAPE '\\' OR json_extract(gm.file, '$.name') LIKE :q ESCAPE '\\' OR json_extract(gm.ref, '$.text') LIKE :q ESCAPE '\\') ORDER BY gm.id DESC LIMIT 300`),
     canView: q(`SELECT 1 FROM shares s JOIN friendships f
       ON f.user_a = MIN(s.owner_id, s.viewer_id) AND f.user_b = MAX(s.owner_id, s.viewer_id) AND f.status = 'accepted'
       WHERE s.owner_id = ? AND s.viewer_id = ?`),
@@ -405,7 +426,10 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     ...(m.deleted_at ? { deleted: true } : m.edited_at ? { editedAt: m.edited_at } : {}),
     ...(m.ref && !m.deleted_at ? { ref: JSON.parse(m.ref) } : {}),
     ...(m.file && !m.deleted_at ? { file: fileState(JSON.parse(m.file)) } : {}),
-    ...(m.username !== undefined && m.from_id !== me ? { from: m.username ? userOut(m.from_id, m.username, m.display_name) : null } : {}) });
+    ...(m.username !== undefined && m.from_id !== me ? { from: m.username ? userOut(m.from_id, m.username, m.display_name) : null } : {}),
+    // (A private message of mine: whether my friend has read it. A group message: who it @mentions.)
+    ...(m.read_at !== undefined && m.from_id === me ? { read: !!m.read_at } : {}),
+    ...(m.mentions && !m.deleted_at ? { mentions: JSON.parse(m.mentions) } : {}) });
   // A file sent with a message: one uploaded to chat (by anyone: forwarding sends the same file on). Its id is its key.
   // (expiresAt: when it's deleted, CHAT_FILE_DAYS after it was sent.)
   const fileOut = (f) => ({ id: f.id, name: f.name, type: f.type, kind: f.kind, size: f.size, ...(f.duration ? { duration: f.duration } : {}),
@@ -468,7 +492,16 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     if (!g || !stmt.member.get(g.id, me)) throw new HttpError(404, 'Group not found');
     return g;
   }
-  const groupOut = (g) => ({ id: g.id, name: g.name, members: stmt.members.all(g.id).map((u) => userOut(u.id, u.username, u.display_name)) });
+  const groupOut = (g) => ({ id: g.id, name: g.name, ownerId: g.created_by ?? null, notice: g.notice || '', noticeAt: g.notice_at || null,
+    members: stmt.members.all(g.id).map((u) => userOut(u.id, u.username, u.display_name)) });
+  // The group's owner (群主): who made it; once they've left, anyone in it can do what the owner does.
+  const ownsGroup = (g, me) => g.created_by === me || !g.created_by || !stmt.member.get(g.id, g.created_by);
+  // A person's settings for one chat ({ pinned_at, muted, marked_unread, hidden_before }), or the defaults.
+  const prefOf = (me, kind, id) => stmt.pref.get(me, kind, Number(id)) || { pinned_at: null, muted: 0, marked_unread: 0, hidden_before: 0 };
+  const hiddenSet = (me, kind) => new Set(stmt.hiddenIds.all(me, kind).map((r) => r.message_id));
+  // A page of messages: the newest (or those before ?before=id), PAGE at a time, and whether there are older ones.
+  const PAGE = 200;
+  const pageArgs = (query, pref) => ({ after: pref.hidden_before || 0, before: Number(query.get('before')) > 0 ? Number(query.get('before')) : Number.MAX_SAFE_INTEGER, limit: PAGE });
   const videoLinks = new Map(); // short link -> where it leads
   // Pages on the platforms that chat shows (videos, posts, cards); short links and cards only ever go to these.
   // Any other web page a message links to (for its card): only an ordinary public address — http(s) on the usual port,
@@ -1166,11 +1199,15 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     ['GET', /^\/api\/friends$/, ({ me }) => friendsPayload(me.id), true],
 
     // Messages between friends: the conversation (the friend's messages are then marked read), and sending one.
-    ['GET', /^\/api\/messages\/(\d+)$/, ({ me, params: [id] }) => {
-      const other = acceptedFriend(me.id, id);
-      const rows = stmt.conversation.all({ me: me.id, other: other.id });
-      stmt.markRead.run(now(), other.id, me.id);
-      return { messages: rows.map((m) => messageOut(m, me.id)) };
+    ['GET', /^\/api\/messages\/(\d+)$/, ({ me, params: [id], query }) => {
+      const other = acceptedFriend(me.id, id), pref = prefOf(me.id, 'friend', other.id), args = pageArgs(query, pref);
+      const rows = stmt.conversation.all({ me: me.id, other: other.id, ...args });
+      if (!query.get('before')) {
+        stmt.markRead.run(now(), other.id, me.id);
+        if (pref.marked_unread) stmt.setMarkedUnread.run(0, me.id, 'friend', other.id);
+      }
+      const hidden = hiddenSet(me.id, 'dm');
+      return { messages: rows.filter((m) => !hidden.has(m.id)).map((m) => messageOut(m, me.id)), more: rows.length === args.limit };
     }, true],
     ['POST', /^\/api\/messages\/(\d+)$/, ({ me, params: [id], body }) => {
       const other = acceptedFriend(me.id, id);
@@ -1417,11 +1454,22 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       const preview = (m) => (m ? { body: m.deleted_at ? '' : m.body, deleted: !!m.deleted_at, verse: m.ref && !m.deleted_at ? JSON.parse(m.ref) : null,
         file: m.file && !m.deleted_at ? (({ kind, name, duration }) => ({ kind, name, duration }))(JSON.parse(m.file)) : null, mine: m.from_id === me.id, at: m.created_at,
         from: m.username && m.from_id !== me.id ? userOut(m.from_id, m.username, m.display_name) : null } : null);
+      const prefs = new Map(stmt.myPrefs.all(me.id).map((p) => [`${p.kind}-${p.chat_id}`, p]));
+      // (A cleared chat leaves the list until a newer message comes.)
+      const shown = (p, m) => (!p?.hidden_before ? m : m && m.id > p.hidden_before ? m : undefined);
+      const extra = (p) => ({ pinned: !!p?.pinned_at, pinnedAt: p?.pinned_at || 0, muted: !!p?.muted, markedUnread: !!p?.marked_unread });
       const chats = [
-        ...f.friends.map((u) => ({ kind: 'friend', id: u.id, user: u, name: u.displayName, unread: u.unread, last: preview(stmt.lastMessage.get({ me: me.id, other: u.id })) })),
-        ...stmt.myGroups.all({ me: me.id }).map((g) => ({ kind: 'group', id: g.id, name: g.name, members: g.member_count, unread: g.unread,
-          last: preview(stmt.lastGroupMessage.get(g.id)), createdAt: g.created_at })),
-      ].sort((a, b) => (b.last?.at || b.createdAt || 0) - (a.last?.at || a.createdAt || 0));
+        ...f.friends.map((u) => {
+          const p = prefs.get(`friend-${u.id}`), m = shown(p, stmt.lastMessage.get({ me: me.id, other: u.id }));
+          return m === undefined ? null : { kind: 'friend', id: u.id, user: u, name: u.displayName, unread: u.unread, last: preview(m), ...extra(p) };
+        }),
+        ...stmt.myGroups.all({ me: me.id }).map((g) => {
+          const p = prefs.get(`group-${g.id}`), m = shown(p, stmt.lastGroupMessage.get(g.id));
+          return m === undefined ? null : { kind: 'group', id: g.id, name: g.name, members: g.member_count, unread: g.unread,
+            last: preview(m), createdAt: g.created_at, ...extra(p),
+            ...(g.unread && stmt.mentionedSince.get({ group: g.id, after: g.last_read, me: me.id }) ? { mentioned: true } : {}) };
+        }),
+      ].filter(Boolean).sort((a, b) => (b.pinnedAt - a.pinnedAt) || ((b.last?.at || b.createdAt || 0) - (a.last?.at || a.createdAt || 0)));
       return { chats, incoming: f.incoming, outgoing: f.outgoing };
     }, true],
 
@@ -1453,18 +1501,104 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       stmt.deleteGroupIfEmpty.run(g.id, g.id);
       return { ok: true };
     }, true],
-    ['GET', /^\/api\/groups\/(\d+)\/messages$/, ({ me, params: [id] }) => {
-      const g = groupFor(me.id, id), rows = stmt.groupMessages.all(g.id);
-      if (rows.length) stmt.markGroupRead.run(rows[rows.length - 1].id, g.id, me.id);
-      return { messages: rows.map((m) => messageOut(m, me.id)) };
+    ['GET', /^\/api\/groups\/(\d+)\/messages$/, ({ me, params: [id], query }) => {
+      const g = groupFor(me.id, id), pref = prefOf(me.id, 'group', g.id), args = pageArgs(query, pref);
+      const rows = stmt.groupMessages.all({ group: g.id, ...args });
+      if (!query.get('before')) {
+        if (rows.length) stmt.markGroupRead.run(rows[rows.length - 1].id, g.id, me.id);
+        if (pref.marked_unread) stmt.setMarkedUnread.run(0, me.id, 'group', g.id);
+      }
+      const hidden = hiddenSet(me.id, 'group');
+      return { messages: rows.filter((m) => !hidden.has(m.id)).map((m) => messageOut(m, me.id)), more: rows.length === args.limit };
     }, true],
     ['POST', /^\/api\/groups\/(\d+)\/messages$/, ({ me, params: [id], body }) => {
       const g = groupFor(me.id, id);
       const ref = cleanRef(body.ref), file = cleanFile(body.file), text = messageText(body.body) || (ref || file ? ' ' : '');
       if (!text) throw new HttpError(400, 'Write a message first');
-      const at = now(), mid = Number(stmt.addGroupMessage.run(g.id, me.id, text, ref ? JSON.stringify(ref) : null, at, file ? JSON.stringify(file) : null).lastInsertRowid);
+      // @mentions: members of this group (not oneself), or "all" (@所有人 / @everyone).
+      const ids = new Set(stmt.members.all(g.id).map((u) => u.id));
+      const raw = Array.isArray(body.mentions) ? body.mentions.slice(0, 200) : [];
+      const mentions = raw.includes('all') ? ['all'] : [...new Set(raw.map(Number))].filter((u) => ids.has(u) && u !== me.id);
+      const at = now(), mid = Number(stmt.addGroupMessage.run(g.id, me.id, text, ref ? JSON.stringify(ref) : null, at, file ? JSON.stringify(file) : null, mentions.length ? JSON.stringify(mentions) : null).lastInsertRowid);
       stmt.markGroupRead.run(mid, g.id, me.id);
-      return { status: 201, body: { message: { id: mid, mine: true, body: text, createdAt: at, ...(ref ? { ref } : {}), ...(file ? { file } : {}) } } };
+      return { status: 201, body: { message: { id: mid, mine: true, body: text, createdAt: at, ...(ref ? { ref } : {}), ...(file ? { file } : {}), ...(mentions.length ? { mentions } : {}) } } };
+    }, true],
+    // The group's owner removes someone from it.
+    ['DELETE', /^\/api\/groups\/(\d+)\/members\/(\d+)$/, ({ me, params: [id, uid] }) => {
+      const g = groupFor(me.id, id);
+      if (!ownsGroup(g, me.id)) throw new HttpError(403, 'Only the group owner can remove members');
+      if (Number(uid) === me.id) throw new HttpError(400, 'Use Leave group to leave');
+      stmt.removeMember.run(g.id, Number(uid));
+      return { group: groupOut(stmt.group.get(g.id)) };
+    }, true],
+    // The group notice (群公告): set by the owner; an empty one removes it.
+    ['PUT', /^\/api\/groups\/(\d+)\/notice$/, ({ me, params: [id], body }) => {
+      const g = groupFor(me.id, id);
+      if (!ownsGroup(g, me.id)) throw new HttpError(403, 'Only the group owner can change the notice');
+      const notice = messageText(body.notice).slice(0, 1000);
+      stmt.setNotice.run(notice, notice ? now() : null, g.id);
+      return { group: groupOut(stmt.group.get(g.id)) };
+    }, true],
+
+    // A person's own settings for a chat: pinned to the top, muted (no notifications, no count on the tab), marked
+    // unread; and clearing it (its messages hidden for them; it leaves their list until a new message comes).
+    ['PUT', /^\/api\/chat-prefs\/(friend|group)\/(\d+)$/, ({ me, params: [kind, id], body }) => {
+      const cid = kind === 'group' ? groupFor(me.id, id).id : acceptedFriend(me.id, id).id;
+      stmt.ensurePref.run(me.id, kind, cid);
+      if (typeof body.pinned === 'boolean') stmt.setPinned.run(body.pinned ? now() : null, me.id, kind, cid);
+      if (typeof body.muted === 'boolean') stmt.setMuted.run(body.muted ? 1 : 0, me.id, kind, cid);
+      if (typeof body.unread === 'boolean') {
+        stmt.setMarkedUnread.run(body.unread ? 1 : 0, me.id, kind, cid);
+        if (!body.unread) { // (marked read: everything in it is read)
+          if (kind === 'group') stmt.markGroupRead.run(stmt.lastGroupId.get(cid).id, cid, me.id);
+          else stmt.markRead.run(now(), cid, me.id);
+        }
+      }
+      const p = prefOf(me.id, kind, cid);
+      return { pinned: !!p.pinned_at, muted: !!p.muted, markedUnread: !!p.marked_unread };
+    }, true],
+    ['POST', /^\/api\/chat-prefs\/(friend|group)\/(\d+)\/clear$/, ({ me, params: [kind, id] }) => {
+      const cid = kind === 'group' ? groupFor(me.id, id).id : acceptedFriend(me.id, id).id;
+      stmt.ensurePref.run(me.id, kind, cid);
+      const last = kind === 'group' ? stmt.lastGroupId.get(cid).id : stmt.lastDmId.get({ me: me.id, other: cid }).id;
+      stmt.setHiddenBefore.run(last, me.id, kind, cid);
+      if (kind === 'group') stmt.markGroupRead.run(last, cid, me.id); else stmt.markRead.run(now(), cid, me.id);
+      return { ok: true };
+    }, true],
+    // Delete a message for oneself only (anyone's message, in a chat one is in).
+    ['POST', /^\/api\/(dm|group)-messages\/(\d+)\/hide$/, ({ me, params: [kind, id] }) => {
+      const m = (kind === 'dm' ? stmt.messageById : stmt.groupMessageById).get(Number(id));
+      const mine = m && (kind === 'dm' ? m.from_id === me.id || m.to_id === me.id : !!stmt.member.get(m.group_id, me.id));
+      if (!mine) throw new HttpError(404, 'Message not found');
+      stmt.hideMessage.run(me.id, kind, m.id);
+      return { ok: true };
+    }, true],
+    // Search chat history (all chats, or one: ?chat=friend-3 / group-5), newest first.
+    ['GET', /^\/api\/chat-search$/, ({ me, query }) => {
+      const words = cleanText(query.get('q'), 100);
+      if (!words) return { results: [] };
+      const only = /^(friend|group)-(\d+)$/.exec(query.get('chat') || '');
+      const like = `%${words.replace(/[\\%_]/g, (x) => `\\${x}`)}%`;
+      const results = [];
+      const friends = new Map(friendsPayload(me.id).friends.map((u) => [u.id, u]));
+      if (!only || only[1] === 'friend') {
+        const hidden = hiddenSet(me.id, 'dm');
+        for (const m of stmt.searchDms.all({ me: me.id, q: like })) {
+          const other = m.from_id === me.id ? m.to_id : m.from_id, u = friends.get(other);
+          if (!u || (only && Number(only[2]) !== other) || hidden.has(m.id) || m.id <= prefOf(me.id, 'friend', other).hidden_before) continue;
+          results.push({ chat: { kind: 'friend', id: other, name: u.displayName }, message: { ...messageOut(m, me.id), ...(m.from_id !== me.id ? { from: userOut(u.id, u.username, u.displayName) } : {}) } });
+        }
+      }
+      if (!only || only[1] === 'group') {
+        const hidden = hiddenSet(me.id, 'group'), names = new Map();
+        for (const m of stmt.searchGroups.all({ me: me.id, q: like })) {
+          if ((only && Number(only[2]) !== m.group_id) || hidden.has(m.id) || m.id <= prefOf(me.id, 'group', m.group_id).hidden_before) continue;
+          if (!names.has(m.group_id)) names.set(m.group_id, stmt.group.get(m.group_id)?.name || '');
+          results.push({ chat: { kind: 'group', id: m.group_id, name: names.get(m.group_id) }, message: messageOut(m, me.id) });
+        }
+      }
+      results.sort((a, b) => b.message.createdAt - a.message.createdAt);
+      return { results: results.slice(0, 100) };
     }, true],
 
     ['POST', /^\/api\/friends\/requests$/, ({ me, body }) => {
