@@ -100,6 +100,8 @@ bar hides while the keyboard is up; the chat keeps its newest messages in view w
   their phone (84 dp with the gesture strip): now 60 points above the system's bottom inset (5 + 32 pill + 2 + 14 label
   line at 11 sp + 5 = 58, plus the item spacing), icons centred ~22 below the top, a hairline border on top. This departs from the old web
   app's bar (12/14/14 sp, ~108 with the strip) on purpose.
+- **Selected tab (v393)**: coloured (icon and label in the primary colour, label 600, icon line a little heavier), no
+  pill/bubble behind it — the owner asked ("colored not bubble"). Also a departure from the old web app.
 
 ## Plan and Moments tabs (v386)
 

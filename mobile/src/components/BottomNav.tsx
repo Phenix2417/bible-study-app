@@ -64,8 +64,9 @@ export function BottomNav({ state, descriptors, emitter, navigateToTab, navigati
         };
         return (
           <Pressable key={r.key} onPress={press} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={options.title} style={styles.item}>
-            <View style={[styles.icon, on && { backgroundColor: c.pill }]}>
-              <Icon name={icon} color={on ? c.text : c.muted} />
+            {/* (The selected tab is coloured — icon and label in the primary colour — not on a bubble, as the owner asked.) */}
+            <View style={styles.icon}>
+              <Icon name={icon} color={on ? c.primary : c.muted} strokeWidth={on ? 2.2 : undefined} />
               {badge === '•' ? (
                 <View testID="tab-dot" style={[styles.dot, { backgroundColor: c.danger }]} />
               ) : badge ? (
@@ -74,7 +75,7 @@ export function BottomNav({ state, descriptors, emitter, navigateToTab, navigati
                 </View>
               ) : null}
             </View>
-            <Text style={[styles.label, { color: on ? c.text : c.muted }]}>{options.title}</Text>
+            <Text style={[styles.label, { color: on ? c.primary : c.muted }, on && { fontWeight: '600' }]}>{options.title}</Text>
           </Pressable>
         );
       })}
