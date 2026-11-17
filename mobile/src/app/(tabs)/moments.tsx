@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { openMoreMenu } from '../../features/chat/overlay';
 import { Icon, RoundBtn, T } from '../../features/chat/ui';
 import { openCompose } from '../../features/moments/Compose';
+import { CommentBar } from '../../features/moments/PostCard';
 import { FeedRow, hasVideo } from '../../features/moments/PostCard';
 import { loadMoments, loadMore, markMomentsSeen, oops, useMoments } from '../../features/moments/store';
 import { t, useLang } from '../../lib/i18n';
@@ -64,8 +65,10 @@ export default function MomentsTab() {
       ], { onClose: () => setMenuOn(false) });
     });
   return (
+    <View style={{ flex: 1, backgroundColor: c.background }}>
     <ScrollView
       testID="moments-page"
+      keyboardShouldPersistTaps="handled"
       style={{ backgroundColor: c.background }}
       contentContainerStyle={[styles.page, { paddingTop: 24 + insets.top }]}
       scrollEventThrottle={200}
@@ -101,6 +104,9 @@ export default function MomentsTab() {
       {loading ? <ActivityIndicator color={c.primary} style={{ marginVertical: 16 }} /> : null}
       {items?.length && !more ? <T style={{ color: c.muted, fontSize: 13, textAlign: 'center', marginVertical: 16 }}>{t('That’s everything')}</T> : null}
     </ScrollView>
+    {/* Commenting and replying: a box at the bottom, just above the keyboard (as in WeChat), not a pop-up panel. */}
+    {focused ? <CommentBar /> : null}
+    </View>
   );
 }
 

@@ -51,6 +51,8 @@ function Navigator() {
         {/* A reading plan's days, and making one's own plan (the Plan tab). */}
         <Stack.Screen name="plan/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="plan/edit" options={{ headerShown: false }} />
+        {/* Writing a Moments post (a page, as WeChat's — a panel with a box didn't show on Android with the keyboard up). */}
+        <Stack.Screen name="moments/compose" options={{ headerShown: false }} />
         {/* The shelf's books, folders, notes and bookmarks (features/shelf). */}
         <Stack.Screen name="library/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="library/folder/[id]" options={{ title: '' }} />

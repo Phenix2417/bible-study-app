@@ -187,10 +187,16 @@ in and only then makes it the chapter:
   (same words and layout, no notes). `verses`/`alt` are derived from `loaded` or `peeks`.
 - Peeks don't show highlights, notes or dictionary counts; those appear when the page lands.
 
-**Moments sheets on Android (v397)**: the camera button (new post) and the comment button did nothing on the phone,
-while sheets without a text box worked. The box focused itself the moment the sheet (a Modal) appeared; now
-`Field` (`features/chat/ui.tsx`) focuses it 350 ms later, as the shelf's `Field` already did. And `useSheetDrag` opens a
-sheet at its largest if its content hasn't reported a size within 600 ms, so a sheet can't stay invisible.
+**Moments without pop-up panels (v398)**: on the owner's Android phone the New post and Comment panels never showed
+(sheets whose box brings up the keyboard; sheets without one, e.g. Group notice, work). v397's delayed focus
+(`Field`, `features/chat/ui.tsx`, 350 ms) and `useSheetDrag`'s 600 ms "open anyway" didn't fix it. So, as WeChat does:
+- **New post** is a page of its own: `app/moments/compose.tsx` → `ComposePage` (`features/moments/Compose.tsx`), Post
+  in the title bar.
+- **Comment / reply** is a box at the bottom of the Moments tab, just above the keyboard (`CommentBar` in
+  `features/moments/PostCard.tsx`, opened by `setReplying({ target, to })` from the speech bubble or a comment; closes
+  when sent, or when it loses focus empty). It's in the screen itself, so the app-wide `KeyboardSafe` lifts it.
+- Not yet understood: why a sheet (a Modal) with a text box doesn't show on Android once the keyboard is up. Other
+  sheets with boxes may have the same problem — prefer a page or an in-screen bar for typing.
 
 ## Draggable sheets (v388)
 

@@ -1,13 +1,14 @@
 // One thing in Moments: a post (who, words, pictures, a verse, when; like, comment; the likes and comments under it, as
 // in WeChat), a note or highlight a friend shares, or a day of a reading plan read.
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
-import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { VerseCard, FilePreview, chatFileUrl } from '../chat/content';
 import { displayName } from '../chat/format';
-import { SheetTitle, confirmSheet, openSheet } from '../chat/overlay';
-import { Avatar, Field, FilledBtn, Icon, T, TextBtn } from '../chat/ui';
+import { confirmSheet } from '../chat/overlay';
+import { Avatar, FilledBtn, Icon, T, TextBtn } from '../chat/ui';
 import type { ChatFile, ChatUser } from '../chat/types';
 import { bookName } from '../../lib/bible';
 import { getLang, t, useLang } from '../../lib/i18n';
@@ -141,7 +142,7 @@ function ReactionsBlock({ target, r, owner, at, extra }: { target: Target; r: Re
   const like = async () => {
     try { applyAnswer(target, await api('PUT', reactPath(target, 'like'), { on: !r.liked })); } catch (e) { oops(e); }
   };
-  const comment = (to?: ChatUser) => openSheet((close) => <CommentSheet target={target} to={to} onDone={close} />, { label: 'Comment' });
+  const comment = (to?: ChatUser) => setReplying({ target, to });
   const del = async (cm: Comment) => {
     if (!(await confirmSheet({ title: t('Delete this comment?') }))) return;
     try { applyAnswer(target, await api('DELETE', target.kind === 'post' ? `/api/moment-comments/${cm.id}` : `/api/moment-item-comments/${cm.id}`)); } catch (e) { oops(e); }
@@ -181,32 +182,62 @@ function ReactionsBlock({ target, r, owner, at, extra }: { target: Target; r: Re
   );
 }
 
-function CommentSheet({ target, to, onDone }: { target: Target; to?: ChatUser; onDone: () => void }) {
+// What's being commented on / replied to, shown as the box at the bottom of Moments (CommentBar).
+type Replying = { target: Target; to?: ChatUser } | null;
+let replying: Replying = null;
+const replyingSubs = new Set<() => void>();
+export const setReplying = (r: Replying) => { replying = r; replyingSubs.forEach((f) => f()); };
+const useReplying = () => useSyncExternalStore((f) => (replyingSubs.add(f), () => replyingSubs.delete(f)), () => replying, () => replying);
+
+/** The box to comment or reply in, at the bottom of Moments, just above the keyboard (WeChat's): a tap on a post's
+ *  speech bubble or on a comment opens it; tapping away with nothing typed closes it. */
+export function CommentBar() {
+  const r = useReplying();
+  useEffect(() => () => setReplying(null), []);
+  if (!r) return null;
+  return <CommentBox key={`${r.target.kind}${r.target.id}/${r.to?.id ?? ''}`} target={r.target} to={r.to} />;
+}
+
+function CommentBox({ target, to }: { target: Target; to?: ChatUser }) {
+  useLang();
+  const c = useColors();
+  const insets = useSafeAreaInsets();
   const { api } = useApp();
   const [v, setV] = useState('');
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  const input = useRef<any>(null);
+  useEffect(() => { const id = setTimeout(() => input.current?.focus(), 60); return () => clearTimeout(id); }, []);
   const send = async () => {
     if (!v.trim() || sending.current) return;
     sending.current = true;
     setBusy(true);
     try {
       applyAnswer(target, await api('POST', reactPath(target, 'comments'), { body: v.trim(), ...(to ? { replyTo: to.id } : {}) }));
-      onDone();
+      setReplying(null);
     } catch (e) { oops(e); } finally { sending.current = false; setBusy(false); }
   };
   return (
-    <>
-      {/* Send by the title: always in view, never under the keyboard. */}
-      <View style={styles.sheetHead}>
-        <View style={{ flex: 1 }}><SheetTitle>{to ? (zh() ? `回复 ${who(to)}` : `Reply to ${who(to)}`) : t('Comment')}</SheetTitle></View>
-        <FilledBtn testID="moment-comment-send" small label={t('Send')} disabled={busy || !v.trim()} onPress={send} style={{ marginBottom: 16 }} />
-      </View>
-      <Field testID="moment-comment-input" value={v} onChangeText={setV} autoFocus multiline maxLength={1000} placeholder={t('Write a comment')}
-        returnKeyType="send" submitBehavior="submit" onSubmitEditing={send}
+    <View testID="moment-comment-bar" style={[styles.bar, { backgroundColor: c.card, borderTopColor: c.border, paddingBottom: 8 + insets.bottom }]}>
+      <TextInput
+        ref={input}
+        testID="moment-comment-input"
+        value={v}
+        onChangeText={setV}
+        multiline
+        maxLength={1000}
+        placeholder={to ? (zh() ? `回复 ${who(to)}` : `Reply to ${who(to)}`) : t('Write a comment')}
+        placeholderTextColor={c.muted}
+        returnKeyType="send"
+        submitBehavior="submit"
+        onSubmitEditing={send}
+        onBlur={() => { if (!v.trim() && !sending.current) setReplying(null); }}
         // (browsers: Enter sends, Shift+Enter a new line)
-        onKeyPress={(e) => { const k = e.nativeEvent as { key: string; shiftKey?: boolean }; if (Platform.OS === 'web' && k.key === 'Enter' && !k.shiftKey) { e.preventDefault(); send(); } }} />
-    </>
+        onKeyPress={(e) => { const k = e.nativeEvent as { key: string; shiftKey?: boolean }; if (Platform.OS === 'web' && k.key === 'Enter' && !k.shiftKey) { e.preventDefault(); send(); } }}
+        style={[styles.barInput, { backgroundColor: c.surface, color: c.text }, Platform.OS === 'web' && ({ outlineStyle: 'none' } as object)]}
+      />
+      <FilledBtn testID="moment-comment-send" small label={t('Send')} disabled={busy || !v.trim()} onPress={send} />
+    </View>
   );
 }
 
@@ -263,7 +294,8 @@ export function goToBible(goTo: (p: { book: string; chapter: number; verse?: num
 }
 
 const styles = StyleSheet.create({
-  sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  bar: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth },
+  barInput: { flex: 1, minHeight: 40, maxHeight: 120, borderRadius: 8, paddingHorizontal: 12, paddingTop: 9, paddingBottom: 9, fontSize: 16, lineHeight: 22 },
   item: { flexDirection: 'row', gap: 12, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth },
   small: { paddingVertical: 10, alignItems: 'center' },
   name: { fontSize: 16, fontWeight: '600' },

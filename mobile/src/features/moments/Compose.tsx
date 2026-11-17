@@ -1,11 +1,14 @@
 // Writing a Moments post: words, up to 9 photos or videos (from the library or the camera). Friends see it.
+// A page of its own (app/moments/compose.tsx), as WeChat's 发表文字 — not a pop-up panel: on Android a panel with a box
+// to type in didn't show at all once the keyboard came up.
 import * as ImagePicker from 'expo-image-picker';
+import { router } from 'expo-router';
 import { useState } from 'react';
-import { Image, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { pickedFromAsset } from '../chat/record';
-import { SheetTitle, openSheet } from '../chat/overlay';
-import { Field, FilledBtn, Icon, T } from '../chat/ui';
+import { Field, FilledBtn, Icon, T, TitleBar } from '../chat/ui';
 import type { PickedFile } from '../chat/upload';
 import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
@@ -14,11 +17,13 @@ import { oops, putPost } from './store';
 import { startPostUploads } from './uploads';
 import type { Post } from './types';
 
-export const openCompose = () => openSheet((close) => <Compose onDone={close} />, { label: 'New post' });
+export const openCompose = () => router.push('/moments/compose');
 
-function Compose({ onDone }: { onDone: () => void }) {
+export function ComposePage() {
   useLang();
   const c = useColors();
+  const insets = useSafeAreaInsets();
+  const onDone = () => (router.canGoBack() ? router.back() : router.navigate('/moments'));
   const { api, server } = useApp();
   const [text, setText] = useState('');
   const [picked, setPicked] = useState<PickedFile[]>([]);
@@ -54,12 +59,11 @@ function Compose({ onDone }: { onDone: () => void }) {
     }
   };
   return (
-    <>
-      {/* The Post button by the title, as WeChat's 发表: always in view, never under the keyboard. */}
-      <View style={styles.head}>
-        <View style={{ flex: 1 }}><SheetTitle>{t('New post')}</SheetTitle></View>
-        <FilledBtn testID="moment-post-send" small label={t('Post')} disabled={!!status || (!text.trim() && !picked.length)} onPress={post} style={{ marginBottom: 16 }} />
-      </View>
+    <View style={{ flex: 1, backgroundColor: c.background }}>
+      {/* The Post button in the title bar, as WeChat's 发表: always in view, never under the keyboard. */}
+      <TitleBar title={t('New post')} onBack={onDone} backLabel="Cancel"
+        menu={<FilledBtn testID="moment-post-send" small label={t('Post')} disabled={!!status || (!text.trim() && !picked.length)} onPress={post} style={{ marginRight: 8 }} />} />
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 24 + insets.bottom }} keyboardShouldPersistTaps="handled">
       <Field testID="moment-text" value={text} onChangeText={setText} multiline autoFocus maxLength={5000} placeholder={t('What’s on your mind?')} style={{ minHeight: 110, textAlignVertical: 'top' }} />
       <View style={styles.grid}>
         {picked.map((f, i) => (
@@ -86,12 +90,12 @@ function Compose({ onDone }: { onDone: () => void }) {
         ) : null}
       </View>
       {status ? <T style={{ color: c.muted, fontSize: 13, marginTop: 8 }}>{status}</T> : null}
-    </>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   tile: { width: 76, height: 76, borderRadius: 8 },
   add: { alignItems: 'center', justifyContent: 'center' },
