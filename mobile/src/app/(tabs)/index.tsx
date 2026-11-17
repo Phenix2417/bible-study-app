@@ -55,6 +55,8 @@ const NO_TOKENS: ReturnType<typeof verseTokens>[] = [];
 const EDGE = 24;
 const WEB = Platform.OS === 'web';
 const NATIVE = !WEB;
+/** When a touch happened, by the event's own time (ms), so a busy moment doesn't make a tap look long. */
+const touchTime = (e: GestureResponderEvent) => { const t = (e.nativeEvent as { timestamp?: number }).timestamp; return typeof t === 'number' && t > 0 ? t : Date.now(); };
 /** A chapter's place in the whole Bible (Genesis 1 is 0). */
 function globalIndex(book: string, chapter: number) {
   let n = 0;
@@ -761,7 +763,7 @@ export default function Reader() {
     setSel({ start: { verse: v, word: 0 }, end: { verse: v, word: ws[ws.length - 1].word } });
   };
 
-  const endPress = (pageX: number, pageY: number, cancelled: boolean) => {
+  const endPress = (pageX: number, pageY: number, cancelled: boolean, at = Date.now()) => {
     const p = press.current;
     press.current = null;
     if (!p) return;
@@ -778,9 +780,14 @@ export default function Reader() {
       else settle();
       return;
     }
-    if (p.done || cancelled || p.moved || Date.now() - p.t > 600) return;
+    // (How long the finger was down, by the touch's own times: just after a turn the app is busy drawing the new page
+    // and gets to a tap late — by the clock a quick tap looked long, and the first tap on a new page was lost.)
+    if (p.done || cancelled || p.moved || at - p.t > 600) return;
     const now = Date.now();
     const side = sideOf(p.x);
+    // A tap near a side turns the page at once — no waiting to see whether a second tap comes. (Not on a verse number:
+    // a double tap there selects the verse.)
+    if (side && !selRef.current && p.mark == null) return slideTurn(side);
     // Double tap a verse number (or the arrow): select the verse. A single tap there acts like any other tap.
     if (p.mark != null) {
       const v = p.mark;
@@ -851,7 +858,7 @@ export default function Reader() {
       const pt = toChapter(pageX, pageY);
       const mark = markAt(pt.x, pt.y);
       const word = mark == null ? wordAt(pt.x, pt.y, false) : null;
-      const p: Press = { x: pageX, y: pageY, t: Date.now(), word, mark, dx: 0, moved: false, horiz: null, lastX: pageX, lastY: pageY };
+      const p: Press = { x: pageX, y: pageY, t: touchTime(e), word, mark, dx: 0, moved: false, horiz: null, lastX: pageX, lastY: pageY };
       // (Web: a slide from the very edge is the one between screens, not a page turn.)
       if (WEB && typeof window !== 'undefined') p.edge = pageX <= EDGE || pageX >= window.innerWidth - EDGE;
       press.current = p;
@@ -908,7 +915,7 @@ export default function Reader() {
         follow(dx);
       }
     },
-    onResponderRelease: (e: GestureResponderEvent) => endPress(e.nativeEvent.pageX, e.nativeEvent.pageY, false),
+    onResponderRelease: (e: GestureResponderEvent) => endPress(e.nativeEvent.pageX, e.nativeEvent.pageY, false, touchTime(e)),
     onResponderTerminate: () => endPress(0, 0, true),
   };
 

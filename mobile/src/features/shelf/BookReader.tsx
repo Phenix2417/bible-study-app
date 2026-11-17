@@ -56,6 +56,8 @@ export const chapterLabel = (i: number) => t(`Chapter ${i + 1}`);
 const LONG_PRESS_MS = 400;
 const Easing_out = Easing.bezier(0, 0, 0.58, 1); // (CSS's ease-out)
 // (A page's index of blocks and words, made once: the chapter beside this one and then this one share it.)
+/** When a touch happened, by the event's own time (ms), so a busy moment doesn't make a tap look long. */
+const touchTime = (e: GestureResponderEvent) => { const t = (e.nativeEvent as { timestamp?: number }).timestamp; return typeof t === 'number' && t > 0 ? t : Date.now(); };
 const indexed = new WeakMap<PEl, ReturnType<typeof indexPage>>();
 const indexOnce = (p: PEl) => { let x = indexed.get(p); if (!x) { x = indexPage(p); indexed.set(p, x); } return x; };
 const none = () => undefined;
@@ -466,7 +468,7 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
       const mark = web ? (target?.closest?.('[data-note]') as HTMLElement | null)?.dataset.note : null;
       if (mark) { const [v, w] = mark.split(':').map(Number); press.current = null; setTimeout(() => setNotesAt({ verse: v, word: w }), 0); return false; }
       nativeWord.current = null;
-      const p: Press = { x, y, t: Date.now(), word, link, sliding: false, moved: false, horiz: null, dx: 0, timer: null, lastX: x, lastY: y };
+      const p: Press = { x, y, t: touchTime(e), word, link, sliding: false, moved: false, horiz: null, dx: 0, timer: null, lastX: x, lastY: y };
       press.current = p;
       p.timer = setTimeout(() => {
         p.timer = null;
@@ -508,10 +510,12 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
       cancelHold();
       if (p.sliding) { setDragging(false); return; }
       if (p.horiz) { if (Math.abs(p.dx) > 75) slideTurn(p.dx < 0 ? 1 : -1); else settleSlide(); return; }
-      if (p.moved || Date.now() - p.t > 350) return;
-      // A side tap turns the page (after a moment, so a double tap isn't taken for one).
+      // (How long the finger was down, by the touch's own times: just after a turn the app is busy drawing the new page
+      // and gets to a tap late — by the clock a quick tap looked long, and the first tap on a new page was lost.)
+      if (p.moved || touchTime(e) - p.t > 350) return;
+      // A tap near a side turns the page at once (no waiting to see whether a second tap comes).
       const side = sideOf(e.nativeEvent.pageX);
-      if (side && !selRef.current && !p.link) turnTimer.current = setTimeout(() => { turnTimer.current = null; if (!selRef.current) slideTurnRef.current(side); }, 260);
+      if (side && !selRef.current && !p.link) { slideTurnRef.current(side); return; }
       tapAt(p.word, p.x, p.link);
     },
     onResponderTerminate: () => {

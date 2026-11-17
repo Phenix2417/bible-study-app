@@ -245,6 +245,13 @@ showed nothing (the confirm panel, a sheet in a Modal, didn't appear; it works i
 comment in Moments now asks with the system's own dialog on phones (`confirmDelete` in `PostCard.tsx`, `Alert.alert`);
 browsers keep the app's confirm panel. Why sheets sometimes don't show on that phone is still not understood.
 
+**Side taps at once, the first one counts (v405)**, "should be turning page on the first tap on a new page, not second
+tap, no delay": (1) a side tap waited to see whether a second came (books 260 ms, the Bible ~280 ms for the dictionary's
+double tap) — it now turns at once (in the Bible not on a verse number, whose double tap selects the verse); (2) just
+after a turn the app is busy drawing the new page and runs a tap's start and end handlers late, so by `Date.now()` a
+quick tap looked long (> 350 / 600 ms) and was dropped — both readers now time a tap by the touch events' own
+`timestamp` (`touchTime`).
+
 ## Draggable sheets (v388)
 
 The owner asked for every pop-up panel to be draggable. `components/sheetDrag.tsx` (`useSheetDrag` + `DragBar`) is
