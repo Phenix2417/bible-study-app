@@ -1,7 +1,7 @@
 // Chat's look, as the old web app draws it (public/styles.css): its text (Roboto / the system font, line height 1.45),
 // buttons (.text-btn, .filled-btn, .tonal-btn), fields (.field), round avatars (.avatar), the ⋯ button (.more-btn) and
 // the title bar of a page you go into (.title-bar). Sizes are the web app's CSS pixels, the same on phones.
-import { forwardRef, useState, type ReactNode } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react';
 import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewInstance, type PressableProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -85,14 +85,23 @@ export function TonalBtn({ label, onPress, disabled, icon, style, testID }: BtnP
 }
 
 /** .field: a label over a box to type in. */
-export const Field = forwardRef<any, TextInputProps & { label?: string }>(function Field({ label, style, onFocus, onBlur, ...p }, ref) {
+export const Field = forwardRef<any, TextInputProps & { label?: string }>(function Field({ label, style, onFocus, onBlur, autoFocus, ...p }, ref) {
   const c = useColors();
   const [focused, setFocused] = useState(false);
+  const input = useRef<any>(null);
+  useImperativeHandle(ref, () => input.current, []);
+  // On phones a box focused the moment it appears, in a sheet that's just opening (a Modal), kept the sheet from
+  // showing on Android (the owner: Moments' camera and comment buttons did nothing). So it's focused once the sheet is up.
+  useEffect(() => {
+    if (!autoFocus) return;
+    const id = setTimeout(() => input.current?.focus(), Platform.OS === 'web' ? 0 : 350);
+    return () => clearTimeout(id);
+  }, []);
   return (
     <View style={styles.field}>
       {label ? <T style={[styles.fieldLabel, { color: c.muted }]}>{label}</T> : null}
       <TextInput
-        ref={ref}
+        ref={input}
         placeholderTextColor={PLACEHOLDER}
         onFocus={(e) => (setFocused(true), onFocus?.(e))}
         onBlur={(e) => (setFocused(false), onBlur?.(e))}

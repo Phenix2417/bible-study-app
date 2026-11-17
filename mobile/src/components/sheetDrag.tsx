@@ -70,6 +70,12 @@ export function useSheetDrag({ onClose, fullH, restMax }: { onClose: () => void;
       to(C()); // (its content changed size: it rests at the new size)
     }
   };
+  // (A safety net: if its content hasn't reported a size soon after opening, it opens at its largest anyway — never
+  // left invisible over the screen. A later real size moves it to rest there.)
+  useEffect(() => {
+    const id = setTimeout(() => { if (!natural.current && !closing.current) measure(Math.max(1, restMax - BAR_H)); }, 600);
+    return () => clearTimeout(id);
+  }, []);
   // The screen's room changed (the keyboard): the resting place follows.
   useEffect(() => {
     if (!natural.current) return;
