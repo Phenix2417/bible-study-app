@@ -240,6 +240,11 @@ the chapters beside it (`PagePeek`) draw only their first ~3500 (only the top ca
 not a `<Text>` each (their `g-…` ids weren't used). The neighbours are prepared 1 s after a chapter shows (was 400 ms),
 after its own drawing. (A test chapter: 11 177 elements on the web → 5 895.)
 
+**Moments delete on phones (v403)**: "can't delete post" — on the owner's Android phone tapping Delete under a post
+showed nothing (the confirm panel, a sheet in a Modal, didn't appear; it works in browsers). Deleting a post or a
+comment in Moments now asks with the system's own dialog on phones (`confirmDelete` in `PostCard.tsx`, `Alert.alert`);
+browsers keep the app's confirm panel. Why sheets sometimes don't show on that phone is still not understood.
+
 ## Draggable sheets (v388)
 
 The owner asked for every pop-up panel to be draggable. `components/sheetDrag.tsx` (`useSheetDrag` + `DragBar`) is

@@ -2,7 +2,7 @@
 // in WeChat), a note or highlight a friend shares, or a day of a reading plan read.
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, TextInput, View, useWindowDimensions, type ViewInstance } from 'react-native';
+import { ActivityIndicator, Alert, Image, Platform, Pressable, StyleSheet, TextInput, View, useWindowDimensions, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { VerseCard, FilePreview, chatFileUrl } from '../chat/content';
@@ -55,7 +55,7 @@ function PostCard({ p, active, videoRef }: { p: Post; active: boolean; videoRef?
   const textW = Math.min(width, 680) - 32 - 44 - 12;
   const one = count === 1, tile = one ? Math.min(220, textW * 0.7) : Math.min(100, (textW - 8) / 3);
   const remove = async () => {
-    if (!(await confirmSheet({ title: t('Delete this post?') }))) return;
+    if (!(await confirmDelete('Delete this post?'))) return;
     try { await api('DELETE', `/api/moments/${p.id}`); dropPost(p.id); } catch (e) { oops(e); }
   };
   return (
@@ -149,7 +149,7 @@ function ReactionsBlock({ target, r, owner, at, extra }: { target: Target; r: Re
   // (Replying to the post: its comments' end sits on the box; to a comment: that comment does.)
   const comment = (to?: ChatUser, cm?: Comment) => setReplying({ target, to, under: (cm && lines.current.get(cm.id)) || block.current });
   const del = async (cm: Comment) => {
-    if (!(await confirmSheet({ title: t('Delete this comment?') }))) return;
+    if (!(await confirmDelete('Delete this comment?'))) return;
     try { applyAnswer(target, await api('DELETE', target.kind === 'post' ? `/api/moment-comments/${cm.id}` : `/api/moment-item-comments/${cm.id}`)); } catch (e) { oops(e); }
   };
   return (
@@ -197,6 +197,17 @@ export const useReplying = () => useSyncExternalStore((f) => (replyingSubs.add(f
 
 /** The box to comment or reply in, at the bottom of Moments, just above the keyboard (WeChat's): a tap on a post's
  *  speech bubble or on a comment opens it; tapping away with nothing typed closes it. */
+/** "Delete …?" — on phones the system's own dialog (the app's pop-up panel didn't show on the owner's Android phone
+ *  from Moments: "can't delete post"), in a browser the app's confirm panel. */
+function confirmDelete(title: string) {
+  if (Platform.OS === 'web') return confirmSheet({ title: t(title) });
+  return new Promise<boolean>((resolve) =>
+    Alert.alert(t(title), undefined, [
+      { text: t('Cancel'), style: 'cancel', onPress: () => resolve(false) },
+      { text: t('Delete'), style: 'destructive', onPress: () => resolve(true) },
+    ], { cancelable: true, onDismiss: () => resolve(false) }));
+}
+
 export function CommentBar({ scrollBy }: { scrollBy: (dy: number) => void }) {
   const r = useReplying();
   useEffect(() => () => setReplying(null), []);
