@@ -130,6 +130,10 @@ Bible, Plan, Shelf, Moments, Chat (`app/(tabs)/_layout.tsx`, icons in `component
   `item_comments`, keyed 'n'+note id / 'a'+activity id; `/api/moment-items/:item/like|comments`,
   `/api/moment-item-comments/:id`), same visibility rules as posts (a note only by those it's shared with), counted in
   the tab's number. `ReactionsBlock` in `features/moments/PostCard.tsx` is the one like/comment UI for all of them.
+- **Videos (v391)**, as the owner asked: the first post with a video that's at least half on screen plays its first
+  video by itself, muted and looping (`moments.tsx` tracks rows with videos and the scroll; `PostCard` `active`);
+  tapping a video opens it full screen from the start with sound; back from full screen it's muted again.
+  `features/moments/MomentVideo.tsx` (expo-video, `enterFullscreen`) / `.web.tsx` (`<video>`, `requestFullscreen`).
 - Not done yet: sharing a verse from the reader to Moments (posts already carry `ref`), a person's own Moments page.
 
 ## Draggable sheets (v388)

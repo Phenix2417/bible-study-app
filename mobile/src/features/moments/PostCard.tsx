@@ -14,6 +14,7 @@ import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
 import { dropPost, oops, putItem, putPost } from './store';
+import { MomentVideo } from './MomentVideo';
 import { postWithoutRest, retryPostUploads, usePostJob } from './uploads';
 import type { Comment, FeedItem, NoteItem, PlanItem, Post, Reactions } from './types';
 
@@ -28,13 +29,17 @@ export function timeAgo(at: number) {
 }
 const who = (u: ChatUser | null | undefined) => displayName(u) || '?';
 
-export function FeedRow({ item }: { item: FeedItem }) {
-  if (item.kind === 'post') return <PostCard p={item} />;
+/** active: this is the first post with a video on screen (its first video plays by itself). */
+export function FeedRow({ item, active = false }: { item: FeedItem; active?: boolean }) {
+  if (item.kind === 'post') return <PostCard p={item} active={active} />;
   if (item.kind === 'note') return <NoteRow n={item} />;
   return <PlanRow a={item} />;
 }
 
-function PostCard({ p }: { p: Post }) {
+/** Whether a post has a video (to play the first one on screen). */
+export const hasVideo = (x: FeedItem) => x.kind === 'post' && x.files.some((f) => f.kind === 'video' && !f.expired);
+
+function PostCard({ p, active }: { p: Post; active: boolean }) {
   useLang();
   const c = useColors();
   const { api, server } = useApp();
@@ -44,6 +49,7 @@ function PostCard({ p }: { p: Post }) {
   // (Pictures still on their way: the ones on the phone are shown meanwhile.)
   const local = p.pending && job ? job.files.slice(job.sent) : [];
   const count = p.files.length + local.length;
+  const firstVideo = p.files.find((f) => f.kind === 'video' && !f.expired)?.id;
   const textW = Math.min(width, 680) - 32 - 44 - 12;
   const one = count === 1, tile = one ? Math.min(220, textW * 0.7) : Math.min(100, (textW - 8) / 3);
   const remove = async () => {
@@ -58,15 +64,12 @@ function PostCard({ p }: { p: Post }) {
         {p.body.trim() ? <T style={[styles.body, { color: c.text }]} selectable>{p.body}</T> : null}
         {count ? (
           <View style={[styles.grid, { width: one ? undefined : tile * 3 + 8 }]}>
-            {p.files.map((f) => (
+            {p.files.map((f) => f.kind === 'video' && !f.expired ? (
+              // (A video plays where it is — the post's first, while it's the one on screen — and full screen when tapped.)
+              <MomentVideo key={f.id} uri={chatFileUrl(server, f)} size={tile} active={active && f.id === firstVideo} />
+            ) : (
               <Pressable key={f.id} testID="moment-photo" accessibilityRole="imagebutton" accessibilityLabel={f.name} onPress={() => setPreview(f)}>
-                {f.kind === 'video' ? (
-                  <View style={[{ width: tile, height: tile, borderRadius: 6, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }]}>
-                    <Icon name="play" size={34} color="#ffffff" />
-                  </View>
-                ) : (
-                  <Image source={{ uri: chatFileUrl(server, f) }} style={{ width: tile, height: tile, borderRadius: 6, backgroundColor: c.surface }} resizeMode="cover" />
-                )}
+                <Image source={{ uri: chatFileUrl(server, f) }} style={{ width: tile, height: tile, borderRadius: 6, backgroundColor: c.surface }} resizeMode="cover" />
               </Pressable>
             ))}
             {local.map((f, i) => (
