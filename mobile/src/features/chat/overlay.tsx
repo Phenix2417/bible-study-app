@@ -171,49 +171,36 @@ function SheetView({ layer }: { layer: SheetLayer }) {
   const c = useColors();
   const insets = useSafeAreaInsets();
   const { height: H } = useWindowDimensions();
+  const [area, setArea] = useState(H); // (the room it has: less while the keyboard is up)
   const close = () => closeLayer(layer.id);
-  // @keyframes up { from { transform: translateY(40px); opacity: .5 } } .2s ease-out; the scrim fades in (.15s).
-  const y = useRef(new Animated.Value(40)).current;
-  const op = useRef(new Animated.Value(0.5)).current;
-  const fade = useRef(new Animated.Value(0)).current;
-  const drag = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    Animated.parallel([
-      Animated.timing(y, { toValue: 0, duration: 200, easing: Easing.out(Easing.ease), useNativeDriver: native }),
-      Animated.timing(op, { toValue: 1, duration: 200, easing: Easing.out(Easing.ease), useNativeDriver: native }),
-      Animated.timing(fade, { toValue: 1, duration: 150, easing: Easing.ease, useNativeDriver: native }),
-    ]).start();
-  }, []);
-  // Dragged by its top bar: down closes, up opens it to the full height (components/sheetDrag.tsx); its content pulls
-  // down from the top too.
-  const height = useRef(400);
-  const sheetDrag = useSheetDrag({ onClose: close, maxH: H - insets.top - 8, y: drag, fade });
+  // Opens from 40 lower; dragged by its top bar, slid on the UI thread (components/sheetDrag.tsx): down closes, up
+  // opens it to the full height; its content pulls down from the top too.
+  const sheetDrag = useSheetDrag({ onClose: close, fullH: Math.min(H - insets.top - 8, area - 8), restMax: Math.min(H * 0.88, area - 8) });
   return (
     <KeyboardSafe style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim, opacity: fade }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel={t('Close')} />
-      </Animated.View>
-      <View style={styles.sheetWrap} pointerEvents="box-none">
-        <Animated.View
-          {...sheetDrag.contentHandlers}
-          accessibilityViewIsModal
-          accessibilityLabel={t(layer.label)}
-          testID="sheet"
-          onLayout={(e) => {
-            height.current = e.nativeEvent.layout.height;
-            sheetDrag.onLayout(e.nativeEvent.layout.height);
-          }}
-          style={[styles.sheet, { backgroundColor: c.card, maxHeight: H * 0.88, opacity: op, transform: [{ translateY: Animated.add(y, drag) }] }, sheetDrag.heightStyle]}>
-          <DragBar gesture={sheetDrag.bar} />
-          <ScrollView
-            style={{ flexShrink: 1 }}
-            keyboardShouldPersistTaps="handled"
-            scrollEventThrottle={16}
-            onScroll={(e) => sheetDrag.onScrollY(e.nativeEvent.contentOffset.y)}
-            contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 20, paddingBottom: 24 + insets.bottom }}>
-            {layer.render(close)}
-          </ScrollView>
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={(e) => setArea(e.nativeEvent.layout.height)}>
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim, opacity: sheetDrag.scrim }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={sheetDrag.close} accessibilityLabel={t('Close')} />
         </Animated.View>
+        <View style={styles.sheetWrap} pointerEvents="box-none">
+          <Animated.View
+            {...sheetDrag.contentHandlers}
+            accessibilityViewIsModal
+            accessibilityLabel={t(layer.label)}
+            testID="sheet"
+            style={[styles.sheet, { backgroundColor: c.card }, sheetDrag.sheetStyle]}>
+            <DragBar gesture={sheetDrag.bar} />
+            <ScrollView
+              style={{ flex: 1 }}
+              keyboardShouldPersistTaps="handled"
+              scrollEventThrottle={16}
+              onScroll={(e) => sheetDrag.onScrollY(e.nativeEvent.contentOffset.y)}
+              onContentSizeChange={(_w, h) => sheetDrag.measure(h)}
+              contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 20, paddingBottom: 24 + insets.bottom + sheetDrag.pad }}>
+              {layer.render(close)}
+            </ScrollView>
+          </Animated.View>
+        </View>
       </View>
     </KeyboardSafe>
   );

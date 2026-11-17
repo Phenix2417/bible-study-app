@@ -502,55 +502,45 @@ export function SheetFrame({ label, onClose, children, footer, scrollRef, conten
   const c = useColors();
   const insets = useSafeAreaInsets();
   const { height: H } = useWindowDimensions();
-  // (@keyframes up: from 40px lower, half see-through, .2s ease-out; the scrim fades in over .15s.)
-  const y = useRef(new Animated.Value(40)).current;
-  const rise = useRef(new Animated.Value(0.5)).current;
-  const fade = useRef(new Animated.Value(0)).current;
-  const scrollY = useRef(0);
-  const height = useRef(400);
+  const [area, setArea] = useState(H); // (the room it has: less while the keyboard is up)
   const [footerH, setFooterH] = useState(0);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const close = () => closeRef.current();
-  useEffect(() => {
-    Animated.parallel([
-      Animated.timing(y, { toValue: 0, duration: 200, easing: Easing.out(Easing.ease), useNativeDriver: native }),
-      Animated.timing(rise, { toValue: 1, duration: 200, easing: Easing.out(Easing.ease), useNativeDriver: native }),
-      Animated.timing(fade, { toValue: 1, duration: 150, easing: Easing.ease, useNativeDriver: native }),
-    ]).start();
-  }, []);
-  // (Dragged by its top: down closes, up opens it to the full height — components/sheetDrag.tsx.)
-  const drag = useSheetDrag({ onClose: () => closeRef.current(), maxH: H - insets.top - 8, y, fade });
+  // Dragged by its top, slid on the UI thread (components/sheetDrag.tsx): down closes, up opens it to full height.
+  const drag = useSheetDrag({ onClose: () => closeRef.current(), fullH: Math.min(H - insets.top - 8, area - 8), restMax: Math.min(H * 0.88, area - 8) });
   return (
     <KeyboardSafe style={StyleSheet.absoluteFill}>
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim, opacity: fade }]}>
-        <Outside onPress={close} />
-      </Animated.View>
-      <Animated.View
-        {...drag.contentHandlers}
-        accessibilityViewIsModal
-        accessibilityLabel={t(label)}
-        onLayout={(e) => { height.current = e.nativeEvent.layout.height; drag.onLayout(e.nativeEvent.layout.height); }}
-        style={[styles.sheet, { backgroundColor: c.card, maxHeight: H * 0.88, opacity: rise, transform: [{ translateY: y }] }, drag.heightStyle]}>
-        {/* .sheet::before: the grab bar (dragged: down closes, up opens it to full height) */}
-        <DragBar gesture={drag.bar} />
-        <ScrollView
-          ref={scrollRef as any}
-          style={{ flexShrink: 1 }}
-          contentContainerStyle={[{ paddingTop: 0, paddingHorizontal: 20, paddingBottom: (footer ? footerH : 0) + 24 + insets.bottom }, contentStyle]}
-          keyboardShouldPersistTaps="handled"
-          scrollEventThrottle={16}
-          showsVerticalScrollIndicator={false}
-          onScroll={(e) => { scrollY.current = e.nativeEvent.contentOffset.y; drag.onScrollY(e.nativeEvent.contentOffset.y); }}>
-          {children}
-        </ScrollView>
-        {/* (.sticky-actions: at the bottom of the sheet, over the content that runs on under it) */}
-        {footer ? (
-          <View onLayout={(e) => setFooterH(e.nativeEvent.layout.height)} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: c.card, paddingTop: 10, paddingHorizontal: 20, paddingBottom: 8 + insets.bottom }}>
-            {footer}
-          </View>
-        ) : null}
-      </Animated.View>
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={(e) => setArea(e.nativeEvent.layout.height)}>
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim, opacity: drag.scrim }]}>
+          <Outside onPress={drag.close} />
+        </Animated.View>
+        <Animated.View
+          {...drag.contentHandlers}
+          accessibilityViewIsModal
+          accessibilityLabel={t(label)}
+          style={[styles.sheet, { backgroundColor: c.card }, drag.sheetStyle]}>
+          {/* .sheet::before: the grab bar (dragged: down closes, up opens it to full height) */}
+          <DragBar gesture={drag.bar} />
+          <ScrollView
+            ref={scrollRef as any}
+            style={{ flex: 1 }}
+            contentContainerStyle={[{ paddingTop: 0, paddingHorizontal: 20, paddingBottom: (footer ? footerH : 0) + 24 + insets.bottom + drag.pad }, contentStyle]}
+            keyboardShouldPersistTaps="handled"
+            scrollEventThrottle={16}
+            showsVerticalScrollIndicator={false}
+            onContentSizeChange={(_w, h) => drag.measure(h)}
+            onScroll={(e) => drag.onScrollY(e.nativeEvent.contentOffset.y)}>
+            {children}
+          </ScrollView>
+          {/* (.sticky-actions: at the bottom of what shows of the sheet, over the content that runs on under it) */}
+          {footer ? (
+            <Animated.View onLayout={(e) => setFooterH(e.nativeEvent.layout.height)}
+              style={{ position: 'absolute', left: 0, right: 0, top: 0, transform: [{ translateY: drag.bottomOf(footerH) }], backgroundColor: c.card, paddingTop: 10, paddingHorizontal: 20, paddingBottom: 8 + insets.bottom }}>
+              {footer}
+            </Animated.View>
+          ) : null}
+        </Animated.View>
+      </View>
     </KeyboardSafe>
   );
 }
