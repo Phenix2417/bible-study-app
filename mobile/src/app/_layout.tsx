@@ -48,6 +48,9 @@ function Navigator() {
         <Stack.Screen name="dictionary" options={{ title: t('Dictionary'), presentation: 'modal' }} />
         <Stack.Screen name="strongs" options={{ title: "Strong's", presentation: 'modal' }} />
         <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
+        {/* A reading plan's days, and making one's own plan (the Plan tab). */}
+        <Stack.Screen name="plan/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="plan/edit" options={{ headerShown: false }} />
         {/* The shelf's books, folders, notes and bookmarks (features/shelf). */}
         <Stack.Screen name="library/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="library/folder/[id]" options={{ title: '' }} />

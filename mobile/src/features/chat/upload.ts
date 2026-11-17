@@ -298,6 +298,12 @@ async function uploadFile(
   }
 }
 
+/** Upload a picture or video for a Moments post (kept as long as the post is); resolves to the uploaded file. */
+export async function uploadForPost(server: string, api: Api, picked: PickedFile, onProgress: (p: number) => void = () => {}) {
+  if (picked.size > MAX_CHAT_FILE) throw new Error(`${picked.name}: ${t('too large (100 MB at most)')}`);
+  return (await uploadFile(server, api, picked, onProgress, () => false, () => {})).file;
+}
+
 /** Send a file to a chat: upload it, then the message with it. Shown (name, progress, ✕) in that chat while it goes. */
 export async function uploadToChat(server: string, api: Api, chat: ChatTarget, picked: PickedFile) {
   if (picked.size > MAX_CHAT_FILE) return toast(`${picked.name}: ${t('too large (100 MB at most)')}`);

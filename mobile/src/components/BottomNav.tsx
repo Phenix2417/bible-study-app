@@ -20,7 +20,7 @@ type Props = {
   navigation?: { emit: (e: any) => any; navigate: (name: string) => void };
 };
 
-export const NAV_ICONS: Record<string, IconName> = { index: 'read', shelf: 'books', chat: 'message' };
+export const NAV_ICONS: Record<string, IconName> = { index: 'read', plan: 'calendarCheck', shelf: 'books', moments: 'aperture', chat: 'message' };
 
 export function BottomNav({ state, descriptors, emitter, navigateToTab, navigation }: Props) {
   const c = useColors();
@@ -66,7 +66,9 @@ export function BottomNav({ state, descriptors, emitter, navigateToTab, navigati
           <Pressable key={r.key} onPress={press} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={options.title} style={styles.item}>
             <View style={[styles.icon, on && { backgroundColor: c.pill }]}>
               <Icon name={icon} color={on ? c.text : c.muted} />
-              {badge ? (
+              {badge === '•' ? (
+                <View testID="tab-dot" style={[styles.dot, { backgroundColor: c.danger }]} />
+              ) : badge ? (
                 <View style={[styles.badge, { backgroundColor: c.danger }]}>
                   <Text style={styles.badgeText}>{String(badge)}</Text>
                 </View>
@@ -94,4 +96,5 @@ const styles = StyleSheet.create({
   // .badge[data-count]::after { top: -2px; right: 8px; min-width 16; height 16; radius 8; font-size 11px; colour #000 }
   badge: { position: 'absolute', top: -2, right: 8, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: '#000', fontSize: 11 },
+  dot: { position: 'absolute', top: 2, right: 14, width: 9, height: 9, borderRadius: 5 },
 });

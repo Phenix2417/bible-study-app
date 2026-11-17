@@ -1,0 +1,210 @@
+// One thing in Moments: a post (who, words, pictures, a verse, when; like, comment; the likes and comments under it, as
+// in WeChat), a note or highlight a friend shares, or a day of a reading plan read.
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { Image, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+
+import { VerseCard, FilePreview, chatFileUrl } from '../chat/content';
+import { displayName } from '../chat/format';
+import { SheetTitle, confirmSheet, openSheet } from '../chat/overlay';
+import { Avatar, Field, FilledBtn, Icon, T, TextBtn } from '../chat/ui';
+import type { ChatFile, ChatUser } from '../chat/types';
+import { bookName } from '../../lib/bible';
+import { getLang, t, useLang } from '../../lib/i18n';
+import { useApp } from '../../state/AppState';
+import { useColors } from '../../theme';
+import { dropPost, oops, putPost } from './store';
+import type { FeedItem, NoteItem, PlanItem, Post } from './types';
+
+const zh = () => getLang() === 'zh';
+export function timeAgo(at: number) {
+  const s = Math.max(0, (Date.now() - at) / 1000);
+  if (s < 60) return zh() ? '刚刚' : 'Just now';
+  if (s < 3600) return zh() ? `${Math.floor(s / 60)}分钟前` : `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return zh() ? `${Math.floor(s / 3600)}小时前` : `${Math.floor(s / 3600)} h ago`;
+  if (s < 172800) return zh() ? '昨天' : 'Yesterday';
+  return new Date(at).toLocaleDateString(zh() ? 'zh-CN' : undefined, { month: 'short', day: 'numeric', ...(new Date(at).getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+}
+const who = (u: ChatUser | null | undefined) => displayName(u) || '?';
+
+export function FeedRow({ item }: { item: FeedItem }) {
+  if (item.kind === 'post') return <PostCard p={item} />;
+  if (item.kind === 'note') return <NoteRow n={item} />;
+  return <PlanRow a={item} />;
+}
+
+function PostCard({ p }: { p: Post }) {
+  useLang();
+  const c = useColors();
+  const { api, server } = useApp();
+  const { width } = useWindowDimensions();
+  const [preview, setPreview] = useState<ChatFile | null>(null);
+  const textW = Math.min(width, 680) - 32 - 44 - 12;
+  const one = p.files.length === 1, tile = one ? Math.min(220, textW * 0.7) : Math.min(100, (textW - 8) / 3);
+  const like = async () => {
+    try {
+      putPost((await api<{ post: Post }>('PUT', `/api/moments/${p.id}/like`, { on: !p.liked })).post);
+    } catch (e) { oops(e); }
+  };
+  const comment = (to?: ChatUser) => openSheet((close) => <CommentSheet post={p} to={to} onDone={close} />, { label: 'Comment' });
+  const remove = async () => {
+    if (!(await confirmSheet({ title: t('Delete this post?') }))) return;
+    try { await api('DELETE', `/api/moments/${p.id}`); dropPost(p.id); } catch (e) { oops(e); }
+  };
+  const tapComment = async (cm: Post['comments'][number]) => {
+    // (Tap: reply to them, or delete my own. Hold: delete — mine, or any on my post.)
+    if (cm.mine) {
+      if (!(await confirmSheet({ title: t('Delete this comment?') }))) return;
+      try { putPost((await api<{ post: Post }>('DELETE', `/api/moment-comments/${cm.id}`)).post); } catch (e) { oops(e); }
+      return;
+    }
+    comment(cm.user);
+  };
+  const holdComment = async (cm: Post['comments'][number]) => {
+    if (!cm.mine && !p.mine) return;
+    if (!(await confirmSheet({ title: t('Delete this comment?') }))) return;
+    try { putPost((await api<{ post: Post }>('DELETE', `/api/moment-comments/${cm.id}`)).post); } catch (e) { oops(e); }
+  };
+  return (
+    <View testID="moment-post" style={[styles.item, { borderBottomColor: c.border }]}>
+      <Avatar name={who(p.user)} size={44} />
+      <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+        <T style={[styles.name, { color: c.primary }]}>{who(p.user)}</T>
+        {p.body.trim() ? <T style={[styles.body, { color: c.text }]} selectable>{p.body}</T> : null}
+        {p.files.length ? (
+          <View style={[styles.grid, { width: one ? undefined : tile * 3 + 8 }]}>
+            {p.files.map((f) => (
+              <Pressable key={f.id} testID="moment-photo" accessibilityRole="imagebutton" accessibilityLabel={f.name} onPress={() => setPreview(f)}>
+                {f.kind === 'video' ? (
+                  <View style={[{ width: tile, height: tile, borderRadius: 6, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }]}>
+                    <Icon name="play" size={34} color="#ffffff" />
+                  </View>
+                ) : (
+                  <Image source={{ uri: chatFileUrl(server, f) }} style={{ width: tile, height: tile, borderRadius: 6, backgroundColor: c.surface }} resizeMode="cover" />
+                )}
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        {p.ref ? <View style={{ maxWidth: textW }}><VerseCard v={p.ref} /></View> : null}
+        <View style={styles.meta}>
+          <T style={{ color: c.muted, fontSize: 13, flex: 1 }}>{timeAgo(p.createdAt)}</T>
+          {p.mine ? <TextBtn small label={t('Delete')} onPress={remove} /> : null}
+          <Pressable testID="moment-like" accessibilityRole="button" accessibilityLabel={t(p.liked ? 'Unlike' : 'Like')} onPress={like} style={styles.act}>
+            <Icon name="heart" size={20} color={p.liked ? c.danger : c.muted} />
+          </Pressable>
+          <Pressable testID="moment-comment" accessibilityRole="button" accessibilityLabel={t('Comment')} onPress={() => comment()} style={styles.act}>
+            <Icon name="messageCircle" size={20} color={c.muted} />
+          </Pressable>
+        </View>
+        {p.likes.length || p.comments.length ? (
+          <View style={[styles.replies, { backgroundColor: c.surface }]}>
+            {p.likes.length ? (
+              <View style={[styles.likes, p.comments.length ? { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border, paddingBottom: 6 } : null]}>
+                <Icon name="heart" size={15} color={c.primary} />
+                <T style={{ flex: 1, color: c.primary, fontSize: 14, fontWeight: '500' }}>{p.likes.map(who).join(zh() ? '，' : ', ')}</T>
+              </View>
+            ) : null}
+            {p.comments.map((cm) => (
+              <Pressable key={cm.id} testID="moment-comment-line" onPress={() => tapComment(cm)} onLongPress={() => holdComment(cm)} delayLongPress={450} style={{ paddingVertical: 2 }}>
+                <T style={{ color: c.text, fontSize: 14, lineHeight: 20 }}>
+                  <T style={{ color: c.primary, fontWeight: '500' }}>{who(cm.user)}</T>
+                  {cm.replyTo ? <>{zh() ? '回复' : ' → '}<T style={{ color: c.primary, fontWeight: '500' }}>{who(cm.replyTo)}</T></> : null}
+                  {`${zh() ? '：' : ': '}${cm.body}`}
+                </T>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+      </View>
+      {preview ? <FilePreview f={preview} onClose={() => setPreview(null)} /> : null}
+    </View>
+  );
+}
+
+function CommentSheet({ post, to, onDone }: { post: Post; to?: ChatUser; onDone: () => void }) {
+  const { api } = useApp();
+  const [v, setV] = useState('');
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    if (!v.trim()) return;
+    setBusy(true);
+    try {
+      putPost((await api<{ post: Post }>('POST', `/api/moments/${post.id}/comments`, { body: v.trim(), ...(to ? { replyTo: to.id } : {}) })).post);
+      onDone();
+    } catch (e) { oops(e); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <SheetTitle>{to ? (zh() ? `回复 ${who(to)}` : `Reply to ${who(to)}`) : t('Comment')}</SheetTitle>
+      <Field testID="moment-comment-input" value={v} onChangeText={setV} autoFocus multiline maxLength={1000} placeholder={t('Write a comment')} onSubmitEditing={send} />
+      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+        <TextBtn label={t('Cancel')} onPress={onDone} />
+        <FilledBtn testID="moment-comment-send" label={t('Send')} disabled={busy || !v.trim()} onPress={send} />
+      </View>
+    </>
+  );
+}
+
+/** A friend's note or highlight (from notes they share): the verses quoted, their words. Tap: the Bible there. */
+function NoteRow({ n }: { n: NoteItem }) {
+  useLang();
+  const c = useColors();
+  const { goTo } = useApp();
+  const x = n.note;
+  const where = `${bookName(x.book, zh())} ${x.chapter}:${x.verseStart}${x.verseEnd !== x.verseStart ? `–${x.verseEnd}` : ''}`;
+  const open = () => goToBible(goTo, { book: x.book, chapter: x.chapter, verse: x.verseStart });
+  return (
+    <Pressable testID="moment-note" onPress={open} style={[styles.item, { borderBottomColor: c.border }]}>
+      <Avatar name={who(n.user)} size={44} />
+      <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+        <T style={{ color: c.text, fontSize: 15 }}>
+          <T style={[styles.name, { color: c.primary }]}>{who(n.user)}</T>
+          {zh() ? (x.body ? ` 在 ${where} 写了笔记` : ` 标记了 ${where}`) : (x.body ? ` wrote a note on ${where}` : ` highlighted ${where}`)}
+        </T>
+        <View style={[styles.quote, { backgroundColor: c.surface, borderLeftColor: x.color || c.primary }]}>
+          <T style={{ color: c.text, fontSize: 15, lineHeight: 22 }} numberOfLines={4}>{x.quote}</T>
+        </View>
+        {x.body ? <T style={{ color: c.text, fontSize: 15, lineHeight: 22 }} numberOfLines={6}>{x.body}</T> : null}
+        <T style={{ color: c.muted, fontSize: 13 }}>{timeAgo(n.createdAt)}</T>
+      </View>
+    </Pressable>
+  );
+}
+
+function PlanRow({ a }: { a: PlanItem }) {
+  useLang();
+  const c = useColors();
+  const d = a.data;
+  const line = a.kind === 'plan_done'
+    ? (zh() ? ` 完成了「${d.title}」🎉` : ` finished “${d.title}” 🎉`)
+    : (zh() ? ` 读了「${d.title}」（${d.done}/${d.total}）` : ` read in “${d.title}” (${d.done} of ${d.total} days)`);
+  return (
+    <View testID="moment-plan" style={[styles.item, styles.small, { borderBottomColor: c.border }]}>
+      <View style={[styles.planIcon, { backgroundColor: c.pill }]}><Icon name={a.kind === 'plan_done' ? 'check' : 'calendarCheck'} size={20} color={c.primary} /></View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <T style={{ color: c.text, fontSize: 15, lineHeight: 21 }}><T style={[styles.name, { color: c.primary }]}>{a.mine ? (zh() ? '我' : 'You') : who(a.user)}</T>{line}</T>
+        <T style={{ color: c.muted, fontSize: 13, marginTop: 2 }}>{timeAgo(a.createdAt)}</T>
+      </View>
+    </View>
+  );
+}
+
+export function goToBible(goTo: (p: { book: string; chapter: number; verse?: number }) => void, p: { book: string; chapter: number; verse?: number }) {
+  goTo(p);
+  router.navigate('/');
+}
+
+const styles = StyleSheet.create({
+  item: { flexDirection: 'row', gap: 12, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth },
+  small: { paddingVertical: 10, alignItems: 'center' },
+  name: { fontSize: 16, fontWeight: '600' },
+  body: { fontSize: 16, lineHeight: 23 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  meta: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  act: { width: 36, height: 32, alignItems: 'center', justifyContent: 'center' },
+  replies: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, gap: 2 },
+  likes: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  quote: { borderLeftWidth: 3, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6 },
+  planIcon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+});

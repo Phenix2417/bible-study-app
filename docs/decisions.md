@@ -47,7 +47,7 @@ conversations. Keep it current: when something here changes, change it here too.
 
 - Icons: `mobile/src/components/Icon.tsx` + `icons.ts` — the old app's exact Lucide set (generated from
   `public/app.js` ICONS). Don't use Ionicons.
-- Bottom nav: `mobile/src/components/BottomNav.tsx` — three tabs (Bible, Shelf, Chat). Notes and Account are pages
+- Bottom nav: `mobile/src/components/BottomNav.tsx` — five tabs since v386 (Bible, Plan, Shelf, Moments, Chat). Notes and Account are pages
   reached from menus, not tabs. This tab navigator gives its bar `emitter` / `navigateToTab`, not `navigation`.
 - Colours: `mobile/src/theme.ts` (the old CSS variables). On phones the status bar is the dark theme colour
   `#0f1514` (`components/StatusStrip.tsx`) so title bars show at the old app's 63px.
@@ -99,6 +99,28 @@ bar hides while the keyboard is up; the chat keeps its newest messages in view w
   line at 11 sp + 5 = 58, plus the item spacing), icons centred ~22 below the top, a hairline border on top. This departs from the old web
   app's bar (12/14/14 sp, ~108 with the strip) on purpose.
 
+## Plan and Moments tabs (v386)
+
+The owner asked for two more tabs: **Plan** and **动态** (labelled "Moments" in English, "动态" in Chinese). Tabs now:
+Bible, Plan, Shelf, Moments, Chat (`app/(tabs)/_layout.tsx`, icons in `components/BottomNav.tsx` NAV_ICONS).
+
+- **Plan** = ready-made reading plans **and** your own (the owner chose both). `features/plans/plans.ts`: templates
+  (Bible in a Year, NT in 90 days, OT in a Year, Gospels in 30, Psalms in 30, Psalms & Proverbs in a month) are worked
+  out in the app from chapter counts — the server stores only template id, start day, total and the days ticked off
+  (`reading_plans`). Own plans: one line a day (`app/plan/edit.tsx`); a line naming a book + chapters ("Romans 1-2",
+  "rom 3", "罗马书 4") opens the Bible (`parseReading`). Tab: a card per plan with the next day's readings, "Done for
+  today", progress, days behind; `app/plan/[id].tsx` has every day (tick, tap a reading → Bible; ⋯ rename, change
+  readings, start again, delete). No reminders yet (would need phone notifications → new APK).
+- **Moments** = friends' posts **and** their activity in one feed (the owner chose both). Server: `posts`,
+  `post_likes`, `post_comments`, `activity`, `users.activity_on`; routes `/api/moments…`; tests `test/moments.test.js`.
+  Posts: words + up to 9 photos/videos (uploaded as chat files; kept, and still served, as long as the post exists —
+  `oldChatFiles`/`unusedChatFiles` and the chat-file route skip them). Only friends see posts; likes and comments show
+  only from people the viewer is friends with (WeChat's rule). Tap a comment: reply (or delete your own); hold: the
+  post's owner deletes any. Activity: friends' notes/highlights **only if they share notes with you**, plan days read
+  (one line per plan per day) and plans finished; ⋯ → "Show my activity to friends" turns yours off. The Moments tab
+  shows a number (likes/comments for you) or a dot (friends posted) since it was last opened (checked every minute).
+- Not done yet: sharing a verse from the reader to Moments (posts already carry `ref`), a person's own Moments page.
+
 ## Gotchas learned
 
 - Agent worktrees whose `mobile/node_modules` is a symlink to the main repo's bundle the **main** repo's source
@@ -121,4 +143,4 @@ bar hides while the keyboard is up; the chat keeps its newest messages in view w
 - Optional: the old web app at `/web/` can be removed once the owner no longer needs it.
 - Chat notifications when the **phone app is closed or in the background**: needs real push (expo-notifications +
   Firebase Cloud Messaging key, server sending pushes) — a native change, so a new APK. Not done yet; ask the owner.
-- WeChat features not added (yet): video/voice calls, red packets/transfers, Moments, stickers, message reactions.
+- WeChat features not added (yet): video/voice calls, red packets/transfers, stickers, message reactions.
