@@ -3,11 +3,13 @@
 // again (and plays on only while it's the one on screen).
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useRef } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, type ViewInstance } from 'react-native';
 
 import { Icon } from '../chat/ui';
 
-export function MomentVideo({ uri, size, active }: { uri: string; size: number; active: boolean }) {
+/** onLongPress: WeChat's options for it (features/moments/videoMenu.tsx). boxRef: its box, to tell whether it's fully on
+ *  screen (only then does it play by itself). */
+export function MomentVideo({ uri, size, active, onLongPress, boxRef }: { uri: string; size: number; active: boolean; onLongPress?: () => void; boxRef?: (v: ViewInstance | null) => void }) {
   const player = useVideoPlayer(uri, (p) => {
     p.muted = true;
     p.loop = true;
@@ -33,7 +35,7 @@ export function MomentVideo({ uri, size, active }: { uri: string; size: number; 
     } catch { /* */ }
   };
   return (
-    <Pressable testID="moment-video" accessibilityRole="button" accessibilityLabel="Play video" onPress={open}
+    <Pressable ref={boxRef} testID="moment-video" accessibilityRole="button" accessibilityLabel="Play video" onPress={open} onLongPress={onLongPress} delayLongPress={450}
       style={{ width: size, height: size, borderRadius: 6, overflow: 'hidden', backgroundColor: '#000' }}>
       <View pointerEvents="none" style={{ flex: 1 }}>
         <VideoView ref={view} player={player} style={{ flex: 1 }} contentFit="cover" nativeControls={false}

@@ -1,10 +1,12 @@
 // A video in a Moments post (web): the first on screen plays muted and looping; a tap plays it full screen with sound.
 import { createElement, useEffect, useRef } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, type ViewInstance } from 'react-native';
 
 import { Icon } from '../chat/ui';
 
-export function MomentVideo({ uri, size, active }: { uri: string; size: number; active: boolean }) {
+/** onLongPress: WeChat's options for it (features/moments/videoMenu.tsx). boxRef: its box, to tell whether it's fully on
+ *  screen (only then does it play by itself). */
+export function MomentVideo({ uri, size, active, onLongPress, boxRef }: { uri: string; size: number; active: boolean; onLongPress?: () => void; boxRef?: (v: ViewInstance | null) => void }) {
   const el = useRef<HTMLVideoElement | null>(null);
   const full = useRef(false);
   const activeRef = useRef(active);
@@ -42,7 +44,7 @@ export function MomentVideo({ uri, size, active }: { uri: string; size: number; 
     } catch { /* */ }
   };
   return (
-    <Pressable testID="moment-video" accessibilityRole="button" accessibilityLabel="Play video" onPress={open}
+    <Pressable ref={boxRef} testID="moment-video" accessibilityRole="button" accessibilityLabel="Play video" onPress={open} onLongPress={onLongPress} delayLongPress={450}
       style={{ width: size, height: size, borderRadius: 6, overflow: 'hidden', backgroundColor: '#000' }}>
       {createElement('video', { ref: el, src: uri, muted: true, loop: true, playsInline: true, preload: 'metadata', style: { width: '100%', height: '100%', objectFit: 'cover', pointerEvents: 'none' } })}
       {!active ? (

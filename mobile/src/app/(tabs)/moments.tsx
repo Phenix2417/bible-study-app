@@ -3,13 +3,13 @@
 // button writes a post; ⋯ chooses whether your own activity shows to friends.
 import { useFocusEffect, useIsFocused, useNavigation } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View, type ViewInstance } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { openMoreMenu } from '../../features/chat/overlay';
 import { Icon, RoundBtn, T } from '../../features/chat/ui';
 import { openCompose } from '../../features/moments/Compose';
-import { CommentBar } from '../../features/moments/PostCard';
+import { CommentBar, useReplying } from '../../features/moments/PostCard';
 import { FeedRow, hasVideo } from '../../features/moments/PostCard';
 import { loadMoments, loadMore, markMomentsSeen, oops, useMoments } from '../../features/moments/store';
 import { t, useLang } from '../../lib/i18n';
@@ -28,24 +28,32 @@ export default function MomentsTab() {
   const [refreshing, setRefreshing] = useState(false);
   const [menuOn, setMenuOn] = useState(false);
   const moreBtn = useRef<ViewInstance>(null);
-  // The first post with a video that's on screen (at least half of it): its first video plays by itself (WeChat).
+  // The first post whose video is wholly on screen: that video plays by itself (WeChat). Each post's first video
+  // registers its box (`videos`); where it is on screen is measured against the list's own box.
   const focused = useIsFocused();
-  const rows = useRef(new Map<string, { y: number; h: number }>());
+  const videos = useRef(new Map<string, ViewInstance>());
+  const list = useRef<ScrollViewInstance>(null);
   const view = useRef({ y: 0, h: 800 });
   const [playing, setPlaying] = useState<string | null>(null);
-  useEffect(() => {
-    const keep = new Set((items || []).map((x) => `${x.kind}${x.id}`));
-    for (const k of [...rows.current.keys()]) if (!keep.has(k)) rows.current.delete(k);
-  }, [items]);
+  const picking = useRef(0);
   const pick = () => {
-    const { y, h } = view.current;
-    let best: string | null = null, bestY = Infinity;
-    for (const [key, r] of rows.current) {
-      const seen = Math.min(r.y + r.h, y + h) - Math.max(r.y, y);
-      if (seen >= Math.min(r.h, h) * 0.5 && r.y < bestY) { best = key; bestY = r.y; }
-    }
-    setPlaying((cur) => (cur === best ? cur : best));
+    const n = ++picking.current;
+    const box = list.current as unknown as ViewInstance | null;
+    if (!box) return;
+    box.measureInWindow((_x, top, _w, h) => {
+      const found = [...videos.current].map(([key, v]) => new Promise<{ key: string; y: number } | null>((done) => {
+        try { v.measureInWindow((_vx, y, _vw, vh) => done(vh > 0 && y >= top - 1 && y + vh <= top + h + 1 ? { key, y } : null)); } catch { done(null); }
+      }));
+      Promise.all(found).then((seen) => {
+        if (n !== picking.current) return; // (a newer look has started)
+        const best = seen.filter(Boolean).sort((a, b) => a!.y - b!.y)[0]?.key ?? null;
+        setPlaying((cur) => (cur === best ? cur : best));
+      });
+    });
   };
+  // Commenting: the box at the bottom, with what's replied to scrolled to sit right on top of it (WeChat).
+  const replying = useReplying();
+  const scrollBy = (dy: number) => list.current?.scrollTo({ y: Math.max(0, view.current.y + dy), animated: true });
   useLayoutEffect(() => navigation.setOptions({ headerShown: false }), [navigation]);
   useFocusEffect(useCallback(() => {
     loadMoments(api);
@@ -67,10 +75,11 @@ export default function MomentsTab() {
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
     <ScrollView
+      ref={list}
       testID="moments-page"
       keyboardShouldPersistTaps="handled"
       style={{ backgroundColor: c.background }}
-      contentContainerStyle={[styles.page, { paddingTop: 24 + insets.top }]}
+      contentContainerStyle={[styles.page, { paddingTop: 24 + insets.top }, replying ? { paddingBottom: 600 } : null]}
       scrollEventThrottle={200}
       onLayout={(e) => { view.current.h = e.nativeEvent.layout.height; pick(); }}
       onScroll={(e) => {
@@ -95,17 +104,13 @@ export default function MomentsTab() {
       {items?.map((x) => {
         const key = `${x.kind}${x.id}`;
         if (!hasVideo(x)) return <FeedRow key={key} item={x} />;
-        return (
-          <View key={key} onLayout={(e) => { rows.current.set(key, { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height }); pick(); }}>
-            <FeedRow item={x} active={focused && playing === key} />
-          </View>
-        );
+        return <FeedRow key={key} item={x} active={focused && playing === key} videoRef={(v) => { if (v) { videos.current.set(key, v); setTimeout(pick, 50); } else videos.current.delete(key); }} />;
       })}
       {loading ? <ActivityIndicator color={c.primary} style={{ marginVertical: 16 }} /> : null}
       {items?.length && !more ? <T style={{ color: c.muted, fontSize: 13, textAlign: 'center', marginVertical: 16 }}>{t('That’s everything')}</T> : null}
     </ScrollView>
     {/* Commenting and replying: a box at the bottom, just above the keyboard (as in WeChat), not a pop-up panel. */}
-    {focused ? <CommentBar /> : null}
+    {focused ? <CommentBar scrollBy={scrollBy} /> : null}
     </View>
   );
 }

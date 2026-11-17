@@ -2,7 +2,7 @@
 // in WeChat), a note or highlight a friend shares, or a day of a reading plan read.
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, TextInput, View, useWindowDimensions, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { VerseCard, FilePreview, chatFileUrl } from '../chat/content';
@@ -16,6 +16,7 @@ import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
 import { dropPost, oops, putItem, putPost } from './store';
 import { MomentVideo } from './MomentVideo';
+import { videoMenu } from './videoMenu';
 import { postWithoutRest, retryPostUploads, usePostJob } from './uploads';
 import type { Comment, FeedItem, NoteItem, PlanItem, Post, Reactions } from './types';
 
@@ -31,8 +32,8 @@ export function timeAgo(at: number) {
 const who = (u: ChatUser | null | undefined) => displayName(u) || '?';
 
 /** active: this is the first post with a video on screen (its first video plays by itself). */
-export function FeedRow({ item, active = false }: { item: FeedItem; active?: boolean }) {
-  if (item.kind === 'post') return <PostCard p={item} active={active} />;
+export function FeedRow({ item, active = false, videoRef }: { item: FeedItem; active?: boolean; videoRef?: (v: ViewInstance | null) => void }) {
+  if (item.kind === 'post') return <PostCard p={item} active={active} videoRef={videoRef} />;
   if (item.kind === 'note') return <NoteRow n={item} />;
   return <PlanRow a={item} />;
 }
@@ -40,7 +41,7 @@ export function FeedRow({ item, active = false }: { item: FeedItem; active?: boo
 /** Whether a post has a video (to play the first one on screen). */
 export const hasVideo = (x: FeedItem) => x.kind === 'post' && x.files.some((f) => f.kind === 'video' && !f.expired);
 
-function PostCard({ p, active }: { p: Post; active: boolean }) {
+function PostCard({ p, active, videoRef }: { p: Post; active: boolean; videoRef?: (v: ViewInstance | null) => void }) {
   useLang();
   const c = useColors();
   const { api, server } = useApp();
@@ -67,7 +68,8 @@ function PostCard({ p, active }: { p: Post; active: boolean }) {
           <View style={[styles.grid, { width: one ? undefined : tile * 3 + 8 }]}>
             {p.files.map((f) => f.kind === 'video' && !f.expired ? (
               // (A video plays where it is — the post's first, while it's the one on screen — and full screen when tapped.)
-              <MomentVideo key={f.id} uri={chatFileUrl(server, f)} size={tile} active={active && f.id === firstVideo} />
+              <MomentVideo key={f.id} uri={chatFileUrl(server, f)} size={tile} active={active && f.id === firstVideo}
+                boxRef={f.id === firstVideo ? videoRef : undefined} onLongPress={() => videoMenu(api, server, f)} />
             ) : (
               <Pressable key={f.id} testID="moment-photo" accessibilityRole="imagebutton" accessibilityLabel={f.name} onPress={() => setPreview(f)}>
                 <Image source={{ uri: chatFileUrl(server, f) }} style={{ width: tile, height: tile, borderRadius: 6, backgroundColor: c.surface }} resizeMode="cover" />
@@ -142,13 +144,16 @@ function ReactionsBlock({ target, r, owner, at, extra }: { target: Target; r: Re
   const like = async () => {
     try { applyAnswer(target, await api('PUT', reactPath(target, 'like'), { on: !r.liked })); } catch (e) { oops(e); }
   };
-  const comment = (to?: ChatUser) => setReplying({ target, to });
+  const block = useRef<ViewInstance>(null);
+  const lines = useRef(new Map<number, ViewInstance>());
+  // (Replying to the post: its comments' end sits on the box; to a comment: that comment does.)
+  const comment = (to?: ChatUser, cm?: Comment) => setReplying({ target, to, under: (cm && lines.current.get(cm.id)) || block.current });
   const del = async (cm: Comment) => {
     if (!(await confirmSheet({ title: t('Delete this comment?') }))) return;
     try { applyAnswer(target, await api('DELETE', target.kind === 'post' ? `/api/moment-comments/${cm.id}` : `/api/moment-item-comments/${cm.id}`)); } catch (e) { oops(e); }
   };
   return (
-    <>
+    <View ref={block} collapsable={false}>
       <View style={styles.meta}>
         <T style={{ color: c.muted, fontSize: 13, flex: 1 }}>{timeAgo(at)}</T>
         {extra}
@@ -168,7 +173,8 @@ function ReactionsBlock({ target, r, owner, at, extra }: { target: Target; r: Re
             </View>
           ) : null}
           {r.comments.map((cm) => (
-            <Pressable key={cm.id} testID="moment-comment-line" onPress={() => (cm.mine ? del(cm) : comment(cm.user))} onLongPress={() => (cm.mine || owner) && del(cm)} delayLongPress={450} style={{ paddingVertical: 2 }}>
+            <Pressable key={cm.id} ref={(v) => { if (v) lines.current.set(cm.id, v); else lines.current.delete(cm.id); }}
+              testID="moment-comment-line" onPress={() => (cm.mine ? del(cm) : comment(cm.user, cm))} onLongPress={() => (cm.mine || owner) && del(cm)} delayLongPress={450} style={{ paddingVertical: 2 }}>
               <T style={{ color: c.text, fontSize: 14, lineHeight: 20 }}>
                 <T style={{ color: c.primary, fontWeight: '500' }}>{who(cm.user)}</T>
                 {cm.replyTo ? <>{zh() ? '回复' : ' → '}<T style={{ color: c.primary, fontWeight: '500' }}>{who(cm.replyTo)}</T></> : null}
@@ -178,27 +184,27 @@ function ReactionsBlock({ target, r, owner, at, extra }: { target: Target; r: Re
           ))}
         </View>
       ) : null}
-    </>
+    </View>
   );
 }
 
 // What's being commented on / replied to, shown as the box at the bottom of Moments (CommentBar).
-type Replying = { target: Target; to?: ChatUser } | null;
+type Replying = { target: Target; to?: ChatUser; under?: ViewInstance | null } | null;
 let replying: Replying = null;
 const replyingSubs = new Set<() => void>();
 export const setReplying = (r: Replying) => { replying = r; replyingSubs.forEach((f) => f()); };
-const useReplying = () => useSyncExternalStore((f) => (replyingSubs.add(f), () => replyingSubs.delete(f)), () => replying, () => replying);
+export const useReplying = () => useSyncExternalStore((f) => (replyingSubs.add(f), () => replyingSubs.delete(f)), () => replying, () => replying);
 
 /** The box to comment or reply in, at the bottom of Moments, just above the keyboard (WeChat's): a tap on a post's
  *  speech bubble or on a comment opens it; tapping away with nothing typed closes it. */
-export function CommentBar() {
+export function CommentBar({ scrollBy }: { scrollBy: (dy: number) => void }) {
   const r = useReplying();
   useEffect(() => () => setReplying(null), []);
   if (!r) return null;
-  return <CommentBox key={`${r.target.kind}${r.target.id}/${r.to?.id ?? ''}`} target={r.target} to={r.to} />;
+  return <CommentBox key={`${r.target.kind}${r.target.id}/${r.to?.id ?? ''}`} target={r.target} to={r.to} under={r.under} scrollBy={scrollBy} />;
 }
 
-function CommentBox({ target, to }: { target: Target; to?: ChatUser }) {
+function CommentBox({ target, to, under, scrollBy }: { target: Target; to?: ChatUser; under?: ViewInstance | null; scrollBy: (dy: number) => void }) {
   useLang();
   const c = useColors();
   const insets = useSafeAreaInsets();
@@ -208,6 +214,21 @@ function CommentBox({ target, to }: { target: Target; to?: ChatUser }) {
   const sending = useRef(false);
   const input = useRef<any>(null);
   useEffect(() => { const id = setTimeout(() => input.current?.focus(), 60); return () => clearTimeout(id); }, []);
+  // What's replied to (the post's last comment, or the comment answered) is scrolled to sit right on top of the box,
+  // once the box has settled above the keyboard (its place changes as the keyboard comes up: it's lined up each time).
+  const box = useRef<ViewInstance>(null);
+  const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const lineUp = () => {
+    clearTimeout(settle.current);
+    settle.current = setTimeout(() => {
+      if (!under || !box.current) return;
+      box.current.measureInWindow((_x, barTop) => under.measureInWindow((_ux, uy, _uw, uh) => {
+        const dy = uy + uh - barTop;
+        if (Math.abs(dy) > 2) scrollBy(dy);
+      }));
+    }, Platform.OS === 'web' ? 60 : 120);
+  };
+  useEffect(() => () => clearTimeout(settle.current), []);
   const send = async () => {
     if (!v.trim() || sending.current) return;
     sending.current = true;
@@ -218,7 +239,7 @@ function CommentBox({ target, to }: { target: Target; to?: ChatUser }) {
     } catch (e) { oops(e); } finally { sending.current = false; setBusy(false); }
   };
   return (
-    <View testID="moment-comment-bar" style={[styles.bar, { backgroundColor: c.card, borderTopColor: c.border, paddingBottom: 8 + insets.bottom }]}>
+    <View ref={box} onLayout={lineUp} testID="moment-comment-bar" style={[styles.bar, { backgroundColor: c.card, borderTopColor: c.border, paddingBottom: 8 + insets.bottom }]}>
       <TextInput
         ref={input}
         testID="moment-comment-input"

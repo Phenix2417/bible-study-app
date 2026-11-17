@@ -198,6 +198,19 @@ in and only then makes it the chapter:
 - Not yet understood: why a sheet (a Modal) with a text box doesn't show on Android once the keyboard is up. Other
   sheets with boxes may have the same problem — prefer a page or an in-screen bar for typing.
 
+**Moments like WeChat, more (v399)**, as the owner asked:
+- **Autoplay only when wholly on screen**: each post's first video registers its box (`videoRef` → `videos` in
+  `moments.tsx`); `pick()` measures each against the list's box (`measureInWindow`) and plays the topmost fully
+  visible one. (Before: the first post at least half on screen.)
+- **The reply box lines up with what's answered**: replying to a post scrolls its comments' end (the
+  `ReactionsBlock` wrapper) to sit right on top of the box; replying to a comment, that comment. `CommentBox` measures
+  both each time it's laid out (so after the keyboard lifts it) and scrolls by the difference (`scrollBy`); the list
+  gets 600 more at the bottom while replying so the last posts can line up too.
+- **Long press a video** (in the feed) → `features/moments/videoMenu.tsx`: Forward to (the first 12 chats, one tap
+  sends the video's file), Send to Chat (choose any), Save Video (`saveFile`: the share sheet on phones, a download on
+  the web), Cancel. Not on the native full-screen player (expo-video's own screen). Forwarding a post video older
+  than 30 days fails ("That file has expired": chat messages' files expire, post files don't).
+
 ## Draggable sheets (v388)
 
 The owner asked for every pop-up panel to be draggable. `components/sheetDrag.tsx` (`useSheetDrag` + `DragBar`) is
