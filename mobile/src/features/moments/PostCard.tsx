@@ -2,7 +2,7 @@
 // in WeChat), a note or highlight a friend shares, or a day of a reading plan read.
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Image, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { VerseCard, FilePreview, chatFileUrl } from '../chat/content';
 import { displayName } from '../chat/format';
@@ -14,6 +14,7 @@ import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
 import { dropPost, oops, putPost } from './store';
+import { postWithoutRest, retryPostUploads, usePostJob } from './uploads';
 import type { FeedItem, NoteItem, PlanItem, Post } from './types';
 
 const zh = () => getLang() === 'zh';
@@ -39,8 +40,12 @@ function PostCard({ p }: { p: Post }) {
   const { api, server } = useApp();
   const { width } = useWindowDimensions();
   const [preview, setPreview] = useState<ChatFile | null>(null);
+  const job = usePostJob(p.id);
+  // (Pictures still on their way: the ones on the phone are shown meanwhile.)
+  const local = p.pending && job ? job.files.slice(job.sent) : [];
+  const count = p.files.length + local.length;
   const textW = Math.min(width, 680) - 32 - 44 - 12;
-  const one = p.files.length === 1, tile = one ? Math.min(220, textW * 0.7) : Math.min(100, (textW - 8) / 3);
+  const one = count === 1, tile = one ? Math.min(220, textW * 0.7) : Math.min(100, (textW - 8) / 3);
   const like = async () => {
     try {
       putPost((await api<{ post: Post }>('PUT', `/api/moments/${p.id}/like`, { on: !p.liked })).post);
@@ -71,7 +76,7 @@ function PostCard({ p }: { p: Post }) {
       <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
         <T style={[styles.name, { color: c.primary }]}>{who(p.user)}</T>
         {p.body.trim() ? <T style={[styles.body, { color: c.text }]} selectable>{p.body}</T> : null}
-        {p.files.length ? (
+        {count ? (
           <View style={[styles.grid, { width: one ? undefined : tile * 3 + 8 }]}>
             {p.files.map((f) => (
               <Pressable key={f.id} testID="moment-photo" accessibilityRole="imagebutton" accessibilityLabel={f.name} onPress={() => setPreview(f)}>
@@ -84,8 +89,21 @@ function PostCard({ p }: { p: Post }) {
                 )}
               </Pressable>
             ))}
+            {local.map((f, i) => (
+              <View key={`local${i}`} testID="moment-photo-local">
+                {f.type.startsWith('video') ? (
+                  <View style={{ width: tile, height: tile, borderRadius: 6, backgroundColor: '#000' }} />
+                ) : (
+                  <Image source={{ uri: f.uri }} style={{ width: tile, height: tile, borderRadius: 6, backgroundColor: c.surface }} resizeMode="cover" />
+                )}
+                <View style={[styles.veil, { width: tile, height: tile }]}>
+                  {job?.failed ? <Icon name="close" size={26} color="#fff" /> : <ActivityIndicator color="#fff" />}
+                </View>
+              </View>
+            ))}
           </View>
         ) : null}
+        {p.mine && p.pending ? <Pending p={p} /> : null}
         {p.ref ? <View style={{ maxWidth: textW }}><VerseCard v={p.ref} /></View> : null}
         <View style={styles.meta}>
           <T style={{ color: c.muted, fontSize: 13, flex: 1 }}>{timeAgo(p.createdAt)}</T>
@@ -118,6 +136,32 @@ function PostCard({ p }: { p: Post }) {
         ) : null}
       </View>
       {preview ? <FilePreview f={preview} onClose={() => setPreview(null)} /> : null}
+    </View>
+  );
+}
+
+/** My post whose pictures are still coming: how far along; if they failed, try again or post without them. */
+function Pending({ p }: { p: Post }) {
+  const c = useColors();
+  const { api, server } = useApp();
+  const job = usePostJob(p.id);
+  const give = async () => { try { await postWithoutRest(api, p.id); } catch (e) { oops(e); } };
+  if (job && !job.failed) {
+    return (
+      <T testID="moment-uploading" style={{ color: c.muted, fontSize: 13 }}>
+        {zh() ? `正在上传照片 ${Math.round(job.progress * 100)}% · 上传完成后朋友才能看到` : `Uploading photos ${Math.round(job.progress * 100)}% · friends see it once they're up`}
+      </T>
+    );
+  }
+  return (
+    <View testID="moment-upload-failed" style={{ gap: 4 }}>
+      <T style={{ color: c.danger, fontSize: 13 }}>
+        {job ? (zh() ? '照片上传失败。' : "The photos couldn't be uploaded.") : (zh() ? '照片没有上传完。只有你能看到这条动态。' : "The photos didn't finish uploading. Only you can see this post.")}
+      </T>
+      <View style={{ flexDirection: 'row', gap: 4, marginLeft: -10 }}>
+        {job ? <TextBtn small testID="moment-upload-retry" label={t('Retry')} onPress={() => retryPostUploads(api, server, p.id)} /> : null}
+        <TextBtn small testID="moment-upload-skip" label={zh() ? '不带照片发布' : 'Post without photos'} onPress={give} />
+      </View>
     </View>
   );
 }
@@ -205,6 +249,7 @@ const styles = StyleSheet.create({
   act: { width: 36, height: 32, alignItems: 'center', justifyContent: 'center' },
   replies: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, gap: 2 },
   likes: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  veil: { position: 'absolute', top: 0, left: 0, borderRadius: 6, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' },
   quote: { borderLeftWidth: 3, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6 },
   planIcon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
 });

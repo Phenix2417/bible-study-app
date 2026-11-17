@@ -311,6 +311,8 @@ export function openDb(file) {
     );
     CREATE INDEX IF NOT EXISTS activity_by_time ON activity (created_at);`);
   // Whether a person's activity (notes they share, plan progress) shows in their friends' Moments.
+  // A post whose pictures are still being uploaded (how many): only its author sees it until they're all there.
+  if (!db.prepare('PRAGMA table_info(posts)').all().some((c) => c.name === 'pending')) db.exec('ALTER TABLE posts ADD COLUMN pending INTEGER NOT NULL DEFAULT 0');
   if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'activity_on')) db.exec('ALTER TABLE users ADD COLUMN activity_on INTEGER NOT NULL DEFAULT 1');
   return db;
 }

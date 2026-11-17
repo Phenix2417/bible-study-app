@@ -80,3 +80,23 @@ test('moments: friends see posts, likes and comments from friends only, activity
   await api('DELETE', `/api/moments/${post.id}`, { token: a.token });
   assert.ok(!(await api('GET', '/api/moments', { token: b.token })).data.items.some((x) => x.id === post.id));
 });
+
+test('moments: post first, pictures after (friends see it once they are in)', async () => {
+  const a = await reg('mp_a'), b = await reg('mp_b');
+  await friends(a, b);
+  const post = (await api('POST', '/api/moments', { token: a.token, body: { body: 'Look', pending: 2 } })).data.post;
+  assert.equal(post.pending, 2);
+  assert.ok((await api('GET', '/api/moments', { token: a.token })).data.items.some((x) => x.id === post.id));
+  assert.ok(!(await api('GET', '/api/moments', { token: b.token })).data.items.some((x) => x.id === post.id));
+  assert.equal((await api('GET', '/api/moments/news?since=0', { token: b.token })).data.posts, 0);
+  assert.equal((await api('PUT', `/api/moments/${post.id}/like`, { token: b.token, body: {} })).status, 404);
+  assert.equal((await api('PUT', `/api/moments/${post.id}/files`, { token: b.token, body: { pending: 0 } })).status, 404);
+  // the pictures failed: posted without them
+  const done = (await api('PUT', `/api/moments/${post.id}/files`, { token: a.token, body: { files: [], pending: 0 } })).data.post;
+  assert.equal(done.pending, undefined);
+  assert.ok((await api('GET', '/api/moments', { token: b.token })).data.items.some((x) => x.id === post.id));
+  // pictures only, none came: the post goes
+  const empty = (await api('POST', '/api/moments', { token: a.token, body: { body: '', pending: 1 } })).data.post;
+  assert.equal((await api('PUT', `/api/moments/${empty.id}/files`, { token: a.token, body: { pending: 0 } })).data.post, null);
+  assert.ok(!(await api('GET', '/api/moments', { token: a.token })).data.items.some((x) => x.id === empty.id));
+});

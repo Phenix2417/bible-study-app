@@ -119,6 +119,13 @@ Bible, Plan, Shelf, Moments, Chat (`app/(tabs)/_layout.tsx`, icons in `component
   post's owner deletes any. Activity: friends' notes/highlights **only if they share notes with you**, plan days read
   (one line per plan per day) and plans finished; ⋯ → "Show my activity to friends" turns yours off. The Moments tab
   shows a number (likes/comments for you) or a dot (friends posted) since it was last opened (checked every minute).
+- **Posting is instant (v387)**, as the owner asked ("post it first then upload in the background"): the post is sent
+  with `pending: n` (pictures to come), the sheet closes, and `features/moments/uploads.ts` uploads the pictures one by
+  one, adding each (`PUT /api/moments/:id/files`). Until they're all in only the author sees it (own photos shown from
+  the phone with a spinner); on failure: Retry / Post without photos; after an app restart: "didn't finish". When the
+  last arrives the post is dated then, so friends see it as new.
+- Phone uploads (`features/chat/platform/bgUpload.ts`): the native upload task is stopped after 25 s without progress
+  while the app is in front and the file is sent in pieces instead (the owner's photo stuck at "Uploading 1 of 1").
 - Not done yet: sharing a verse from the reader to Moments (posts already carry `ref`), a person's own Moments page.
 
 ## Gotchas learned

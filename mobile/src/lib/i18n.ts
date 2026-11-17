@@ -55,6 +55,7 @@ export function useLang(): Lang {
 
 // Exact strings (from public/i18n.js).
 const ZH: Record<string, string> = {
+  "Retry": "重试",
   // (Plan and Moments tabs.)
   "Plan": "计划",
   "Moments": "动态",

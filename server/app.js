@@ -478,7 +478,7 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
   // A post I can see: mine or a friend's, not deleted.
   function seePost(me, id) {
     const p = postRow(id);
-    if (!p || p.deleted_at || (p.user_id !== me && !friendIds(me).has(p.user_id))) throw new HttpError(404, 'Post not found');
+    if (!p || p.deleted_at || (p.user_id !== me && (p.pending || !friendIds(me).has(p.user_id)))) throw new HttpError(404, 'Post not found');
     return p;
   }
   // A post as I see it: likes and comments only from me, the author and my friends (as in WeChat Moments).
@@ -493,6 +493,7 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
         ...(c.reply_to && c.r_username ? { replyTo: userOut(c.reply_to, c.r_username, c.r_display) } : {}) }));
     const files = p.files ? JSON.parse(p.files).map((f) => { const row = stmt.chatFile.get(f.id); return row ? { ...fileOut(row), expiresAt: undefined } : { ...f, expired: true }; }) : [];
     return { kind: 'post', id: p.id, user: userOut(p.user_id, p.username, p.display_name), body: p.body, createdAt: p.created_at, mine: p.user_id === me,
+      ...(p.pending ? { pending: p.pending } : {}),
       ...(p.ref ? { ref: JSON.parse(p.ref) } : {}), files, likes, liked: likes.some((u) => u.id === me), comments };
   }
   // A message's file, marked expired once it's been deleted (a month after it was sent).
@@ -1291,7 +1292,7 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       const list = people.join(',');
       const N = 30;
       const posts = db.prepare(`SELECT p.*, u.username, u.display_name FROM posts p JOIN users u ON u.id = p.user_id
-        WHERE p.user_id IN (${list}) AND p.deleted_at IS NULL AND p.created_at < ? ORDER BY p.created_at DESC LIMIT ${N}`).all(before);
+        WHERE p.user_id IN (${list}) AND p.deleted_at IS NULL AND (p.pending = 0 OR p.user_id = ?) AND p.created_at < ? ORDER BY p.created_at DESC LIMIT ${N}`).all(me.id, before);
       // Notes and highlights from friends who share their notes with me (and haven't turned their activity off).
       const notes = db.prepare(`SELECT n.*, u.username, u.display_name FROM notes n JOIN users u ON u.id = n.user_id
         JOIN shares s ON s.owner_id = n.user_id AND s.viewer_id = ? WHERE n.user_id IN (${list}) AND n.user_id != ? AND u.activity_on = 1
@@ -1318,10 +1319,34 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
         if (!['image', 'video'].includes(out.kind)) throw new HttpError(400, 'Only photos and videos can be posted');
         return out;
       });
-      if (!text.trim() && !ref && !files.length) throw new HttpError(400, 'Write something or add a photo first');
-      const id = Number(db.prepare('INSERT INTO posts (user_id, body, ref, files, created_at) VALUES (?, ?, ?, ?, ?)')
-        .run(me.id, text, ref ? JSON.stringify(ref) : null, files.length ? JSON.stringify(files) : null, now()).lastInsertRowid);
+      // pending: pictures still to come (posted first, uploaded after: PUT …/files); friends see it once they're in.
+      const pending = Number.isInteger(body.pending) ? Math.max(0, Math.min(9 - files.length, body.pending)) : 0;
+      if (!text.trim() && !ref && !files.length && !pending) throw new HttpError(400, 'Write something or add a photo first');
+      const id = Number(db.prepare('INSERT INTO posts (user_id, body, ref, files, created_at, pending) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(me.id, text, ref ? JSON.stringify(ref) : null, files.length ? JSON.stringify(files) : null, now(), pending).lastInsertRowid);
       return { status: 201, body: { post: postOut(postRow(id), me.id, friendIds(me.id)) } };
+    }, true],
+    // The pictures of a post sent first: added as they arrive (pending: how many are still to come; 0 shows it to friends,
+    // with whatever it has — "post without them" sends 0 and no files).
+    ['PUT', /^\/api\/moments\/(\d+)\/files$/, ({ me, params: [id], body }) => {
+      const p = postRow(id);
+      if (!p || p.deleted_at || p.user_id !== me.id) throw new HttpError(404, 'Post not found');
+      const have = p.files ? JSON.parse(p.files) : [];
+      const add = (Array.isArray(body.files) ? body.files : []).slice(0, 9 - have.length).map((f) => {
+        const out = cleanFile(f);
+        if (!['image', 'video'].includes(out.kind)) throw new HttpError(400, 'Only photos and videos can be posted');
+        return out;
+      }).filter((f) => !have.some((h) => h.id === f.id));
+      const files = [...have, ...add];
+      const pending = Number.isInteger(body.pending) ? Math.max(0, Math.min(9 - files.length, body.pending)) : 0;
+      if (!pending && !files.length && !p.body.trim() && !p.ref) { // (nothing came and nothing else in it: it's gone)
+        db.prepare('UPDATE posts SET deleted_at = ? WHERE id = ?').run(now(), p.id);
+        return { post: null };
+      }
+      // (Shown to friends now: as new, from when its pictures arrived.)
+      db.prepare('UPDATE posts SET files = ?, pending = ?, created_at = CASE WHEN ? = 0 AND pending > 0 THEN ? ELSE created_at END WHERE id = ?')
+        .run(files.length ? JSON.stringify(files) : null, pending, pending, now(), p.id);
+      return { post: postOut(postRow(p.id), me.id, friendIds(me.id)) };
     }, true],
     ['DELETE', /^\/api\/moments\/(\d+)$/, ({ me, params: [id] }) => {
       const p = postRow(id);
@@ -1354,7 +1379,7 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     ['GET', /^\/api\/moments\/news$/, ({ me, query }) => {
       const since = Number(query.get('since')) || 0;
       const friends = [...friendIds(me.id)];
-      const posts = friends.length ? db.prepare(`SELECT COUNT(*) AS n FROM posts WHERE user_id IN (${friends.join(',')}) AND deleted_at IS NULL AND created_at > ?`).get(since).n : 0;
+      const posts = friends.length ? db.prepare(`SELECT COUNT(*) AS n FROM posts WHERE user_id IN (${friends.join(',')}) AND deleted_at IS NULL AND pending = 0 AND created_at > ?`).get(since).n : 0;
       const replies = db.prepare(`SELECT (SELECT COUNT(*) FROM post_likes l JOIN posts p ON p.id = l.post_id WHERE p.user_id = :me AND l.user_id != :me AND l.created_at > :since AND p.deleted_at IS NULL)
         + (SELECT COUNT(*) FROM post_comments c JOIN posts p ON p.id = c.post_id WHERE (p.user_id = :me OR c.reply_to = :me) AND c.user_id != :me AND c.created_at > :since AND p.deleted_at IS NULL) AS n`).get({ me: me.id, since }).n;
       return { posts, replies };

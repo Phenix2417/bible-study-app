@@ -6,11 +6,12 @@ import { Image, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { pickedFromAsset } from '../chat/record';
 import { SheetTitle, openSheet } from '../chat/overlay';
 import { Field, FilledBtn, Icon, T, TextBtn } from '../chat/ui';
-import { uploadForPost, type PickedFile } from '../chat/upload';
+import type { PickedFile } from '../chat/upload';
 import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
 import { oops, putPost } from './store';
+import { startPostUploads } from './uploads';
 import type { Post } from './types';
 
 export const openCompose = () => openSheet((close) => <Compose onDone={close} />, { label: 'New post' });
@@ -38,16 +39,14 @@ function Compose({ onDone }: { onDone: () => void }) {
       if (!r.canceled) add(r.assets);
     } catch (e) { oops(e); }
   };
+  // Posted at once; the pictures follow in the background (uploads.ts), shown on the post meanwhile.
   const post = async () => {
     if (!text.trim() && !picked.length) return;
+    setStatus(t('Posting…'));
     try {
-      const files: { id: string }[] = [];
-      for (let i = 0; i < picked.length; i++) {
-        setStatus(getLang() === 'zh' ? `正在上传 ${i + 1}/${picked.length}…` : `Uploading ${i + 1} of ${picked.length}…`);
-        files.push({ id: (await uploadForPost(server, api, picked[i])).id });
-      }
-      setStatus(t('Posting…'));
-      putPost((await api<{ post: Post }>('POST', '/api/moments', { body: text.trim(), files })).post);
+      const p = (await api<{ post: Post }>('POST', '/api/moments', { body: text.trim(), pending: picked.length })).post;
+      putPost(p);
+      if (picked.length) startPostUploads(api, server, p, picked);
       onDone();
     } catch (e) {
       oops(e);
