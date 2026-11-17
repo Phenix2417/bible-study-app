@@ -67,7 +67,7 @@ const PagePeek = memo(function PagePeek({ page, book, i, n, c, fontSize, zh, top
   return (
     <ScrollView scrollEnabled={false} style={{ flex: 1 }} contentContainerStyle={[styles.scroll, { paddingTop: top, paddingBottom: bottom }]}>
       <View style={{ paddingHorizontal: 2 }}>
-        <PageView root={page} ix={ix} ebook={book} c={c} fontSize={fontSize} zh={zh} wordStyle={none} gapStyle={none} onLink={noop} ranges={ranges} sigOf={() => ''} onPartLayout={noop} />
+        <PageView root={page} ix={ix} ebook={book} c={c} fontSize={fontSize} zh={zh} wordStyle={none} gapStyle={none} onLink={noop} ranges={ranges} sigOf={() => ''} onPartLayout={noop} onlyChars={3500} />
         <View style={[styles.nav, { borderTopColor: c.border }]}>
           {i > 0 ? <TextBtn label={t('‹ Previous')} size={16} onPress={noop} /> : <View />}
           {i < n - 1 ? <TextBtn label={t('Next ›')} size={16} onPress={noop} /> : <Text style={[font(14, '400', 1.4), { color: c.muted }]}>{t('The end')}</Text>}
@@ -134,6 +134,7 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
   const [chapter, setChapter] = useState(Math.max(0, at?.chapter ?? b.position?.chapter ?? 0));
   // (The chapter's page: the one read for it, else the one prepared beside it — so a turn lands with its text at once.)
   const [loaded, setLoaded] = useState<{ i: number; page: PEl } | null>(null);
+  const [fromTop, setFromTop] = useState(false);
   const [sel, setSel] = useState<Selection | null>(null);
   const [dragging, setDragging] = useState(false); // (sliding a selection, or dragging a handle: no bubble)
   const [notesAt, setNotesAt] = useState<Place | null>(null);
@@ -212,7 +213,7 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
       if (!live) return;
       for (const k of [...pages.current.keys()]) if (Math.abs(k - chapter) > 2) { pages.current.delete(k); pending.current.delete(k); }
       for (const k of [chapter + 1, chapter - 1]) if (k >= 0 && k < book.chapters.length) getPage(book, k).catch(() => {});
-    }, 400);
+    }, 1000); // (after this chapter's own drawing has finished, frame by frame)
     return () => { live = false; clearTimeout(timer); };
   }, [book, chapter]);
   const ix = useMemo(() => (page ? indexOnce(page) : null), [page]);
@@ -265,6 +266,8 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     setSel(null);
     const to = Math.max(0, Math.min(book.chapters.length - 1, i));
     target.current = { frac: opts.frac || 0 };
+    // (Landing at the top — a turn — its text is drawn a screenful first, the rest frame by frame: see PageView.)
+    setFromTop(!opts.frac && !opts.anchor && !opts.block);
     blockTarget.current = opts.block || 0;
     anchorTarget.current = opts.anchor || '';
     if (to === chapter && page) {
@@ -701,7 +704,7 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
             <View ref={content} style={{ paddingHorizontal: 2 }}>
               <PageView root={page} ix={ix} ebook={book} c={c} fontSize={fontSize} zh={zh} wordStyle={wordStyle} gapStyle={gapStyle}
                 onWordIn={onWordIn} afterWord={afterWord} onLink={(file, anchor) => { const i = book.chapters.findIndex((ch) => ch.href === file); if (i >= 0) show(i, { anchor }); }}
-                ranges={ranges} sigOf={sigOf} onPartLayout={onPartLayout} />
+                ranges={ranges} sigOf={sigOf} onPartLayout={onPartLayout} firstChars={fromTop ? 3500 : undefined} />
               <View style={[styles.nav, { borderTopColor: c.border }]}>
                 {chapter > 0 ? <TextBtn label={t('‹ Previous')} size={16} onPress={() => slideTurn(-1)} /> : <View />}
                 {chapter < n - 1 ? <TextBtn label={t('Next ›')} size={16} onPress={() => slideTurn(1)} />

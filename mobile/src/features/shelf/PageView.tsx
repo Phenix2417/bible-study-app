@@ -95,7 +95,8 @@ function drawText(n: PText, d: Draw, inLink: boolean, key: string): ReactNode {
       const prev = toks[i - 1]?.w;
       const st = prev != null ? d.gapStyle(blk, prev) : undefined;
       const s = tok.s.includes('\n') ? ' ' : tok.s.replace(/\s+/g, ' ');
-      return st || prev != null ? <Text key={`${key}g${i}`} nativeID={prev != null ? `g-${blk}-${prev}` : undefined} style={st}>{s}</Text> : s;
+      // (a plain space is plain text: no element of its own — there are as many as words)
+      return st ? <Text key={`${key}g${i}`} style={st}>{s}</Text> : s;
     }
     const ww = tok.w;
     const word = (
@@ -227,14 +228,44 @@ export function partOfAnchor(root: PEl, id: string) {
   return root.children.findIndex(has);
 }
 
-export function PageView({ root, ranges, sigOf, onPartLayout, ...d }: Draw & { root: PEl; ranges: [number, number][]; sigOf: (range: [number, number]) => string; onPartLayout: (k: number, y: number) => void }) {
+/** How much text a part holds (characters), to share out the drawing. */
+const sizeOf = new WeakMap<PNode, number>();
+const textSize = (n: PNode): number => {
+  if (n.t === 'text') return n.s.length;
+  let x = sizeOf.get(n);
+  if (x == null) { x = n.children.reduce((a, k) => a + textSize(k), 0) + 40; sizeOf.set(n, x); }
+  return x;
+};
+/** The parts that hold the first `budget` characters (at least one). */
+const partsFor = (root: PEl, from: number, budget: number) => {
+  let k = from, used = 0;
+  while (k < root.children.length && (k === from || used < budget)) used += textSize(root.children[k++]);
+  return k;
+};
+
+/**
+ * `firstChars`: draw only the parts holding about this much text at first, then the rest a little at a time, frame
+ * by frame — a chapter turned to shows its top at once instead of holding everything up while all of it is built.
+ * `onlyChars`: draw only that much and no more (a chapter lying beside the one read: only its top can show).
+ */
+export function PageView({ root, ranges, sigOf, onPartLayout, firstChars, onlyChars, ...d }: Draw & { root: PEl; ranges: [number, number][]; sigOf: (range: [number, number]) => string; onPartLayout: (k: number, y: number) => void; firstChars?: number; onlyChars?: number }) {
+  const total = root.children.length;
+  const start = () => (onlyChars ? partsFor(root, 0, onlyChars) : firstChars ? partsFor(root, 0, firstChars) : total);
+  const [upTo, setUpTo] = useState(start);
+  useEffect(() => { setUpTo(start()); }, [root]);
+  useEffect(() => {
+    if (onlyChars || upTo >= total) return;
+    const id = setTimeout(() => setUpTo((n) => partsFor(root, n, 6000)), 16);
+    return () => clearTimeout(id);
+  }, [upTo, total, root, onlyChars]);
   // (Each part drawn afresh when its look changes; its margins collapse with the parts beside it, the first's top kept.)
-  const sigs = root.children.map((_, k) => `${sigOf(ranges[k])}|${d.fontSize}|${d.c.scheme}|${d.zh}`);
+  const parts = upTo >= total ? root.children : root.children.slice(0, upTo);
+  const sigs = parts.map((_, k) => `${sigOf(ranges[k])}|${d.fontSize}|${d.c.scheme}|${d.zh}`);
   // A part is laid out (drawPart) only when its look changed — the same rule `Part` redraws by — so the reader's other
   // renders (the bars, the selection's handles, the progress) don't lay out the whole chapter again for nothing.
   const cache = useRef<{ root: PEl | null; parts: Map<number, { sig: string; drawn: Drawn | null }> }>({ root: null, parts: new Map() });
   if (cache.current.root !== root) cache.current = { root, parts: new Map() };
-  const drawn = root.children.map((n, k) => {
+  const drawn = parts.map((n, k) => {
     const hit = cache.current.parts.get(k);
     if (hit && hit.sig === sigs[k]) return hit.drawn;
     const fresh = drawPart(n, d, k);

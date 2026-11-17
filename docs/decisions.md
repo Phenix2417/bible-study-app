@@ -232,6 +232,14 @@ screen's edges (its `gestures` view is the whole reader). Speed: `PageView` laid
 (`drawPart`) on every render of the reader, only for `Part`'s memo to throw it away unless the part's look changed;
 it now keeps each part's layout (per page, by the same `sig`, which also carries `zh`) and lays out only changed parts.
 
+**No stall after a turn (v402)**, "after new page loaded, it's always stuck for a while in text book reader": a landed
+chapter was built whole in one go (thousands of word elements), and the two beside it were then prepared and drawn
+whole too. Now (`features/shelf/PageView.tsx`): `firstChars` — a chapter landed at its top (a turn: BookReader
+`fromTop`) draws the parts holding its first ~3500 characters, then ~6000 more each frame until done; `onlyChars` —
+the chapters beside it (`PagePeek`) draw only their first ~3500 (only the top can show). Plain spaces are plain text,
+not a `<Text>` each (their `g-…` ids weren't used). The neighbours are prepared 1 s after a chapter shows (was 400 ms),
+after its own drawing. (A test chapter: 11 177 elements on the web → 5 895.)
+
 ## Draggable sheets (v388)
 
 The owner asked for every pop-up panel to be draggable. `components/sheetDrag.tsx` (`useSheetDrag` + `DragBar`) is
