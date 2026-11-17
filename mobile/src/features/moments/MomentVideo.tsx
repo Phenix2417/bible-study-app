@@ -10,14 +10,20 @@ import { useEffect, useMemo } from 'react';
 import { Pressable, View, type ViewInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
+import { probeAspect } from '../chat/platform/Video';
 import { Icon } from '../chat/ui';
+import { fitBox, useAspect } from '../chat/videoAspect';
 
-/** onOpen: full screen. onLongPress: its options. boxRef: its box, to tell whether it's wholly on screen. */
-export function MomentVideo({ uri, size, active, onOpen, onLongPress, boxRef }: { uri: string; size: number; active: boolean; onOpen: () => void; onLongPress?: () => void; boxRef?: (v: ViewInstance | null) => void }) {
+/** onOpen: full screen. onLongPress: its options. boxRef: its box, to tell whether it's wholly on screen. `single`: the
+ *  post's only picture — its frame takes the video's shape (longer side `size`), as WeChat; in a grid it's a square. */
+export function MomentVideo({ uri, size, active, single, onOpen, onLongPress, boxRef }: { uri: string; size: number; active: boolean; single?: boolean; onOpen: () => void; onLongPress?: () => void; boxRef?: (v: ViewInstance | null) => void }) {
   const player = useVideoPlayer(uri, (p) => {
     p.muted = true;
     p.loop = true;
   });
+  const ratio = useAspect(uri);
+  useEffect(() => { if (single) probeAspect(player, uri); }, [player, uri, single]);
+  const box = single ? fitBox(ratio, size, { width: size, height: size }) : { width: size, height: size };
   useEffect(() => {
     try {
       if (active) player.play();
@@ -38,7 +44,7 @@ export function MomentVideo({ uri, size, active, onOpen, onLongPress, boxRef }: 
   return (
     <GestureDetector gesture={hold}>
       <Pressable ref={boxRef} testID="moment-video" accessibilityRole="button" accessibilityLabel="Play video" onPress={onOpen}
-        style={{ width: size, height: size, borderRadius: 6, overflow: 'hidden', backgroundColor: '#000' }}>
+        style={{ ...box, borderRadius: 6, overflow: 'hidden', backgroundColor: '#000' }}>
         <View pointerEvents="none" style={{ flex: 1 }}>
           <VideoView player={player} style={{ flex: 1 }} contentFit="cover" nativeControls={false} />
         </View>

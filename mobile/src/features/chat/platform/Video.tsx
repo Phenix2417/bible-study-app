@@ -5,11 +5,23 @@ import { useEffect } from 'react';
 import { View, type ViewStyle } from 'react-native';
 
 import { changed, follow, unfollow, type Media } from '../mini';
+import { aspectKnown, fitBox, noteAspect, useAspect } from '../videoAspect';
 
-export function ChatVideo({ uri, style, anchor }: { uri: string; style?: ViewStyle; anchor?: number }) {
+/** Learns a video's shape from its first frame (turned upright, unlike the video track's own size). */
+export function probeAspect(player: ReturnType<typeof useVideoPlayer>, uri: string) {
+  if (aspectKnown(uri)) return;
+  player.generateThumbnailsAsync(0, { maxWidth: 96, maxHeight: 96 })
+    .then(([t]) => t && t.height > 0 && noteAspect(uri, t.width / t.height))
+    .catch(() => {});
+}
+
+/** `fit`: the frame is fitted to the video's shape, its longer side this long. */
+export function ChatVideo({ uri, style, anchor, fit }: { uri: string; style?: ViewStyle; anchor?: number; fit?: number }) {
   const player = useVideoPlayer(uri, (p) => {
     p.timeUpdateEventInterval = 0.5;
   });
+  const ratio = useAspect(uri);
+  useEffect(() => { if (fit) probeAspect(player, uri); }, [player, uri, fit]);
   useEffect(() => {
     if (anchor == null) return;
     const media: Media = {
@@ -33,7 +45,7 @@ export function ChatVideo({ uri, style, anchor }: { uri: string; style?: ViewSty
     };
   }, [player, anchor]);
   return (
-    <View style={[{ overflow: 'hidden', borderRadius: 10, backgroundColor: '#000' }, style]}>
+    <View style={[{ overflow: 'hidden', borderRadius: 10, backgroundColor: '#000' }, fit ? fitBox(ratio, fit, { width: fit, height: fit * 0.75 }) : null, style]}>
       <VideoView player={player} style={{ flex: 1 }} nativeControls contentFit="contain" allowsPictureInPicture />
     </View>
   );

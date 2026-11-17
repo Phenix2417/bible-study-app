@@ -293,6 +293,15 @@ and ✕ buttons are the way back; Modals still close with back (Android gives a 
 own edge swipes are unchanged (kept, as the owner asked). The other choice offered: a new APK with native gesture
 exclusion (`setSystemGestureExclusionRects`), which Android caps at ~200 dp of each edge's height.
 
+**Video frames take the video's shape (v412)**, "in chats and moment, all video frame should be tailored to the ratio of
+the video" (a tall video showed in a wide black box): `features/chat/videoAspect.ts` keeps each video's width ÷ height by
+its address (on the device, `video.aspects`, the last 400) and `fitBox(ratio, long, fallback)` makes the frame — the
+longer side `long`, the other from the shape. Learned the first time it's shown: on phones from the first frame
+(`probeAspect`: expo-video `generateThumbnailsAsync`, which is turned upright — the video track's own size isn't, for
+a phone's upright video), in browsers from `loadedmetadata`. Chat bubbles (`ChatVideo` `fit`, longer side up to 260)
+and a Moments post's single video (`MomentVideo` `single`, longer side = the single-picture size) use it; Moments grids
+stay square, as WeChat's. Until the shape is known the old box shows (a chat 4:3 box; a Moments square).
+
 ## Draggable sheets (v388)
 
 The owner asked for every pop-up panel to be draggable. `components/sheetDrag.tsx` (`useSheetDrag` + `DragBar`) is

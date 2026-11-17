@@ -380,8 +380,8 @@ export function FileView({ f, mine, anchor }: { f: ChatFile; mine: boolean; anch
   }
   if (f.kind === 'image') return <ChatImage url={url} f={f} maxW={Math.min(240, width * 0.6)} />;
   if (f.kind === 'video') {
-    const w = Math.min(260, width * 0.64);
-    return <ChatVideo uri={url} anchor={anchor} style={{ width: w, height: Math.min(360, w * 0.75) }} />;
+    // (The frame takes the video's own shape, its longer side up to 260.)
+    return <ChatVideo uri={url} anchor={anchor} fit={Math.min(260, width * 0.64)} />;
   }
   if (f.kind === 'audio') return <Voice url={url} f={f} mine={mine} anchor={anchor} />;
   // A book: its cover, title and author.

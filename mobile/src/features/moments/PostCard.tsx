@@ -68,7 +68,7 @@ function PostCard({ p, active, videoRef }: { p: Post; active: boolean; videoRef?
           <View style={[styles.grid, { width: one ? undefined : tile * 3 + 8 }]}>
             {p.files.map((f) => f.kind === 'video' && !f.expired ? (
               // (A video plays where it is — the post's first, while it's the one on screen — and full screen when tapped.)
-              <MomentVideo key={f.id} uri={chatFileUrl(server, f)} size={tile} active={active && f.id === firstVideo}
+              <MomentVideo key={f.id} uri={chatFileUrl(server, f)} size={tile} single={one} active={active && f.id === firstVideo}
                 boxRef={f.id === firstVideo ? videoRef : undefined} onLongPress={() => videoMenu(api, server, f)}
                 onOpen={() => router.push({ pathname: '/moments/video', params: { file: JSON.stringify(f) } })} />
             ) : (

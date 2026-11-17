@@ -3,9 +3,12 @@ import { createElement, useEffect, useRef } from 'react';
 import { View, type ViewStyle } from 'react-native';
 
 import { changed, follow, unfollow, type Media } from '../mini';
+import { fitBox, noteAspect, useAspect } from '../videoAspect';
 
-export function ChatVideo({ uri, style, anchor }: { uri: string; style?: ViewStyle; anchor?: number }) {
+/** `fit`: the frame is fitted to the video's shape, its longer side this long. */
+export function ChatVideo({ uri, style, anchor, fit }: { uri: string; style?: ViewStyle; anchor?: number; fit?: number }) {
   const ref = useRef<HTMLVideoElement | null>(null);
+  const ratio = useAspect(uri);
   useEffect(() => {
     const v = ref.current;
     if (!v || anchor == null) return;
@@ -34,9 +37,10 @@ export function ChatVideo({ uri, style, anchor }: { uri: string; style?: ViewSty
     };
   }, [anchor]);
   return (
-    <View style={[{ overflow: 'hidden', borderRadius: 10, backgroundColor: '#000' }, style]}>
+    <View style={[{ overflow: 'hidden', borderRadius: 10, backgroundColor: '#000' }, fit ? fitBox(ratio, fit, { width: fit, height: fit * 0.75 }) : null, style]}>
       {createElement('video', {
         ref,
+        onLoadedMetadata: (e: { currentTarget: HTMLVideoElement }) => { const v = e.currentTarget; if (v.videoHeight) noteAspect(uri, v.videoWidth / v.videoHeight); },
         src: `${uri}#t=0.1`,
         controls: true,
         playsInline: true,
