@@ -140,6 +140,19 @@ Bible, Plan, Shelf, Moments, Chat (`app/(tabs)/_layout.tsx`, icons in `component
   `features/moments/MomentVideo.tsx` (expo-video, `enterFullscreen`) / `.web.tsx` (`<video>`, `requestFullscreen`).
 - Not done yet: sharing a verse from the reader to Moments (posts already carry `ref`), a person's own Moments page.
 
+## Book reader speed (v394)
+
+The owner asked whether books are kept locally ("looks slow when sliding"). Now:
+- **The file is kept on the device** after the first download (`features/shelf/bookCache.ts`: the app's cache folder;
+  `.web.ts`: Cache Storage `shelf-books-v1`), keyed by book id + sha256 (else size), the 30 most recent kept. Before,
+  only in memory while the app was open (`openShelfBook`), so every launch downloaded it again.
+- **The chapters around the one on screen are prepared** (`BookReader` `pages`/`pending`: ±1 rendered 400 ms after a
+  chapter is up, ±2 kept), so a turn shows the next chapter at once — no blank, no spinner; the slide-in starts once
+  the new chapter is drawn (`slideNext`).
+- **Bug fixed** (old, also in v385): `PageView`'s `Part` memo compared only the parts' look signatures, so a chapter
+  shaped like the one before (same block ranges — common, e.g. a Bible's chapters) kept showing the old text while the
+  footer said the new chapter. It now also compares the page (`page={root}`).
+
 ## Draggable sheets (v388)
 
 The owner asked for every pop-up panel to be draggable. `components/sheetDrag.tsx` (`useSheetDrag` + `DragBar`) is

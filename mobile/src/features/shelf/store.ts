@@ -7,6 +7,7 @@ import type { Api } from '../../lib/api';
 import type { Color } from '../../lib/bible';
 import { getJson, getToken, setJson } from '../../lib/storage';
 import { dataUri } from './bytes';
+import { readCachedBook, writeCachedBook } from './bookCache';
 import { openEbook, openText, type Ebook } from './epub';
 import { fetchLocal, libraryApi, localBooks, sendLocal, setLocalUser } from './local';
 
@@ -139,7 +140,17 @@ export const openedBook = (id: string) => openedNow.get(id) || null;
 export function openShelfBook(server: string, b: ShelfBook): Promise<Ebook> {
   let p = opened.get(b.id);
   if (!p) {
-    p = fetchBytes(server, `/api/library/${b.id}/file`).then((u8) => (b.format === 'txt' ? openText(u8, b.title) : openEbook(u8)))
+    // (Kept on this device after the first download — bookCache.ts — so it opens at once next time, and offline.)
+    const version = b.sha256 || `s${b.size}`;
+    const bytes = async () => {
+      if (b.local) return fetchBytes(server, `/api/library/${b.id}/file`);
+      const kept = await readCachedBook(b.id, version);
+      if (kept) return kept;
+      const u8 = await fetchBytes(server, `/api/library/${b.id}/file`);
+      writeCachedBook(b.id, version, u8);
+      return u8;
+    };
+    p = bytes().then((u8) => (b.format === 'txt' ? openText(u8, b.title) : openEbook(u8)))
       .then((e) => { openedNow.set(b.id, e); return e; });
     opened.set(b.id, p);
     p.catch(() => opened.delete(b.id));

@@ -161,16 +161,40 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     return () => { live = false; };
   }, [b.id]);
 
+  // Chapters read from the book (kept for the ones around this one, so turning to the next or the one before is
+  // immediate: they're prepared in the background once this one is on screen).
+  const pages = useRef(new Map<number, PEl>());
+  const pending = useRef(new Map<number, Promise<PEl>>());
+  const getPage = (bk: Ebook, i: number) => {
+    let p = pending.current.get(i);
+    if (!p) {
+      p = bk.render(i).then((pg) => { pages.current.set(i, pg); return pg; });
+      pending.current.set(i, p);
+      p.catch(() => pending.current.delete(i));
+    }
+    return p;
+  };
+  useEffect(() => { pages.current.clear(); pending.current.clear(); }, [book]);
   // The chapter: rendered, indexed (blocks and words), then scrolled to the place kept or asked for.
   useEffect(() => {
     if (!book) return;
     let live = true;
-    setPage(null);
     setSel(null);
     partY.current = [];
     settlingUntil.current = Date.now() + 400;
-    book.render(chapter).then((p) => live && setPage(p)).catch((e) => live && setError(shelfOpenError(e)));
-    return () => { live = false; };
+    const ready = pages.current.get(chapter);
+    if (ready) setPage(ready); // (prepared already: no blank, no spinner)
+    else {
+      setPage(null);
+      getPage(book, chapter).then((p) => live && setPage(p)).catch((e) => live && setError(shelfOpenError(e)));
+    }
+    // Get the next and the one before ready, a moment after this one is up; forget those further away.
+    const timer = setTimeout(() => {
+      if (!live) return;
+      for (const k of [...pages.current.keys()]) if (Math.abs(k - chapter) > 2) { pages.current.delete(k); pending.current.delete(k); }
+      for (const k of [chapter + 1, chapter - 1]) if (k >= 0 && k < book.chapters.length) getPage(book, k).catch(() => {});
+    }, 400);
+    return () => { live = false; clearTimeout(timer); };
   }, [book, chapter]);
   const ix = useMemo(() => (page ? indexPage(page) : null), [page]);
   const ranges = useMemo(() => (page && ix ? partRanges(page, ix) : []), [page, ix]);
@@ -229,7 +253,8 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     target.current = { frac: opts.frac || 0 };
     blockTarget.current = opts.block || 0;
     anchorTarget.current = opts.anchor || '';
-    if (opts.slide) slideIn(opts.slide);
+    // (The new chapter slides in once it's drawn — then the animation isn't held up by the drawing.)
+    if (opts.slide) { if (to === chapter && page) slideIn(opts.slide); else slideNext.current = opts.slide; }
     if (to === chapter && page) {
       if (opts.anchor) { const k = partOfAnchor(page, opts.anchor); if (k >= 0) target.current = { part: k }; }
       if (opts.block) { const k = ranges.findIndex(([a, z]) => opts.block! >= a && opts.block! <= z); if (k >= 0) target.current = { part: k }; }
@@ -239,6 +264,13 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     setChapter(to);
   };
   useEffect(() => { if (page) opened.current = true; }, [page]);
+  const slideNext = useRef(0);
+  useEffect(() => {
+    if (!page || !slideNext.current) return;
+    const dir = slideNext.current;
+    slideNext.current = 0;
+    requestAnimationFrame(() => slideIn(dir));
+  }, [page]);
   const anchorTarget = useRef('');
   useEffect(() => {
     if (page && anchorTarget.current) { const k = partOfAnchor(page, anchorTarget.current); if (k >= 0) target.current = { part: k }; anchorTarget.current = ''; }

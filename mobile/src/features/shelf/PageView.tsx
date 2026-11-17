@@ -196,12 +196,15 @@ const drawPart = (node: PNode, d: Draw, k: number): Drawn | null => {
   return drawBlock(node, d, `p${k}`);
 };
 
-/** One top-level part of the page, drawn again only when its words' look changes (sig). */
+/**
+ * One top-level part of the page, drawn again only when its words' look changes (sig) — or when it's another page's
+ * part (`page`: a chapter with the same shape as the one before had the same sigs, so its parts kept the old text).
+ */
 const Part = memo(
-  function Part({ drawn, onLayout, mt }: { drawn: Drawn; mt: number; sig: string; onLayout: (e: LayoutChangeEvent) => void }) {
+  function Part({ drawn, onLayout, mt }: { drawn: Drawn; mt: number; sig: string; page: PEl; onLayout: (e: LayoutChangeEvent) => void }) {
     return <View onLayout={onLayout} style={{ marginTop: mt }}>{drawn.el}</View>;
   },
-  (a, b) => a.sig === b.sig && a.mt === b.mt,
+  (a, b) => a.page === b.page && a.sig === b.sig && a.mt === b.mt,
 );
 
 /** The block numbers in each top-level part (blocks are numbered in page order, so each part has a range). */
@@ -236,7 +239,7 @@ export function PageView({ root, ranges, sigOf, onPartLayout, ...d }: Draw & { r
         const mt = first ? p.mt : Math.max(prevMb, p.mt);
         first = false;
         prevMb = p.mb;
-        return <Part key={k} drawn={p} mt={mt} sig={sigs[k]} onLayout={(e) => onPartLayout(k, e.nativeEvent.layout.y)} />;
+        return <Part key={k} drawn={p} mt={mt} sig={sigs[k]} page={root} onLayout={(e) => onPartLayout(k, e.nativeEvent.layout.y)} />;
       })}
       {/* (the last margin meets the chapter buttons' 28px above them: only what's more) */}
       <View style={{ height: Math.max(0, prevMb - 28) }} />
