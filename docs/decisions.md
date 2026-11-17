@@ -227,6 +227,11 @@ edges" (as the books'). In `app/(tabs)/index.tsx`:
   counts, font, the lit verse) — not on every render (bars, progress, selection handles moving). `onMark` goes through
   a ref; `flashBg` is memoised.
 
+**Books too (v401)**, "do the same to the text book reader … as fast as possible": its edge taps already reached the
+screen's edges (its `gestures` view is the whole reader). Speed: `PageView` laid out every part of the chapter
+(`drawPart`) on every render of the reader, only for `Part`'s memo to throw it away unless the part's look changed;
+it now keeps each part's layout (per page, by the same `sig`, which also carries `zh`) and lays out only changed parts.
+
 ## Draggable sheets (v388)
 
 The owner asked for every pop-up panel to be draggable. `components/sheetDrag.tsx` (`useSheetDrag` + `DragBar`) is

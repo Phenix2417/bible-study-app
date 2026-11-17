@@ -4,7 +4,7 @@
 // round each cell; the space above and below each block as the browser's (margins meeting collapse into the larger).
 // Each word of a block can be found again (on the web, by its element's id: w-<block>-<word>) for selecting, its
 // highlight drawn on it.
-import { memo, useEffect, useState, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Image, Linking, Platform, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle } from 'react-native';
 
 import type { Colors } from '../../theme';
@@ -229,8 +229,18 @@ export function partOfAnchor(root: PEl, id: string) {
 
 export function PageView({ root, ranges, sigOf, onPartLayout, ...d }: Draw & { root: PEl; ranges: [number, number][]; sigOf: (range: [number, number]) => string; onPartLayout: (k: number, y: number) => void }) {
   // (Each part drawn afresh when its look changes; its margins collapse with the parts beside it, the first's top kept.)
-  const sigs = root.children.map((_, k) => `${sigOf(ranges[k])}|${d.fontSize}|${d.c.scheme}`);
-  const drawn = root.children.map((n, k) => drawPart(n, d, k));
+  const sigs = root.children.map((_, k) => `${sigOf(ranges[k])}|${d.fontSize}|${d.c.scheme}|${d.zh}`);
+  // A part is laid out (drawPart) only when its look changed — the same rule `Part` redraws by — so the reader's other
+  // renders (the bars, the selection's handles, the progress) don't lay out the whole chapter again for nothing.
+  const cache = useRef<{ root: PEl | null; parts: Map<number, { sig: string; drawn: Drawn | null }> }>({ root: null, parts: new Map() });
+  if (cache.current.root !== root) cache.current = { root, parts: new Map() };
+  const drawn = root.children.map((n, k) => {
+    const hit = cache.current.parts.get(k);
+    if (hit && hit.sig === sigs[k]) return hit.drawn;
+    const fresh = drawPart(n, d, k);
+    cache.current.parts.set(k, { sig: sigs[k], drawn: fresh });
+    return fresh;
+  });
   let prevMb = 0, first = true;
   return (
     <View>
