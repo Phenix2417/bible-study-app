@@ -211,6 +211,22 @@ in and only then makes it the chapter:
   the web), Cancel. Not on the native full-screen player (expo-video's own screen). Forwarding a post video older
   than 30 days fails ("That file has expired": chat messages' files expire, post files don't).
 
+## Bible reader speed and edge taps (v400)
+
+The owner: "Bible reader is still slow, make it as fast as possible. It should have same size of the tapping area at the
+edges" (as the books'). In `app/(tabs)/index.tsx`:
+- **Edge taps**: the press handling (`responder`) was on the chapter's text only, so the 18-point margins and the space
+  under the last verse took no taps (the side zones are 12% of the width, at least 42, from the screen's edges — taps
+  in the outer part did nothing). It's now on a view filling the whole page (the paddings moved onto it), as the
+  books' `gestures` view is.
+- **Fewer native views**: a word with nothing drawn on it (no highlight, selection, note line or dictionary count) is
+  now one `Text` (word + space) with one layout event; before, a View cell + a Text + a space Text and two layout
+  events — thousands per chapter with two versions. Its letters' width (`id:t`, for the selection's end handle) is the
+  box less .26em per space. Decorated words keep the full structure.
+- **The chapter's words are made once per change of what they show** (`chapterBody` useMemo: text, looks, marks,
+  counts, font, the lit verse) — not on every render (bars, progress, selection handles moving). `onMark` goes through
+  a ref; `flashBg` is memoised.
+
 ## Draggable sheets (v388)
 
 The owner asked for every pop-up panel to be draggable. `components/sheetDrag.tsx` (`useSheetDrag` + `DragBar`) is

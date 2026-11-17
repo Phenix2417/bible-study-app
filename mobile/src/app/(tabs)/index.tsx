@@ -233,6 +233,18 @@ const Word = memo(function Word({
   const gapText = gap ? <Text style={[font, look?.gapBg && !look.gapInk ? { backgroundColor: look.gapBg } : null]}>{gap}</Text> : null;
   const wordHas = !!(look?.over || look?.under || look?.ink || count);
   const gapHas = !!(look?.gapOver || look?.gapUnder || look?.gapInk);
+  if (!wordHas && !gapHas && !look?.bg && !look?.gapBg) {
+    // Most words (no highlight, selection, note line or count): one piece of text, word and space, so one native view
+    // and one layout event —
+    // a chapter has hundreds of words. The letters' own width (for the selection's end handle) is the box less the
+    // space (the reader takes a space as .26em: see the rows' marginRight).
+    const spaceW = gap ? fs * 0.26 * gap.length : 0;
+    return (
+      <Text style={font} onLayout={(e) => { const l = e.nativeEvent.layout; onBox(id, l); onBox(`${id}:t`, { ...l, width: Math.max(1, l.width - spaceW) }); }}>
+        {text}{gap}
+      </Text>
+    );
+  }
   return (
     <View onLayout={(e) => onBox(id, e.nativeEvent.layout)} style={styles.cell}>
       {wordHas ? (
@@ -1108,7 +1120,7 @@ export default function Reader() {
     () => ({ fontSize, lineHeight: lh, color: c.text, ...(altChinese ? { letterSpacing: fontSize * 0.02 } : { fontFamily: SERIF }) }),
     [fontSize, lh, c.text, altChinese],
   );
-  const flashBg = flashAnim.interpolate({ inputRange: [0, 1], outputRange: [c.flash.replace(/[\d.]+\)$/, '0)'), c.flash] });
+  const flashBg = useMemo(() => flashAnim.interpolate({ inputRange: [0, 1], outputRange: [c.flash.replace(/[\d.]+\)$/, '0)'), c.flash] }), [flashAnim, c.flash]);
   const idx = BOOKS.findIndex((b) => b.id === book);
   const meta = BOOKS[idx] || BOOKS[42];
   const before = BOOKS.slice(0, idx).reduce((s, b) => s + b.chapters, 0);
@@ -1153,6 +1165,10 @@ export default function Reader() {
     ? SELECTION_ACTIONS.filter((a) => !a.show || a.show(ctx)).sort((x, y) => (ACTION_ORDER.indexOf(x.id) + 1 || 99) - (ACTION_ORDER.indexOf(y.id) + 1 || 99))
     : [];
 
+  // (showNotesAt through a ref: the chapter's words below are made once per change of what they show, not on every render.)
+  const notesAtRef = useRef(showNotesAt);
+  notesAtRef.current = showNotesAt;
+  const onMarkPress = useCallback((at: Place) => notesAtRef.current(at), []);
   const row = (v: number, toks: ReturnType<typeof verseTokens>, f: TextStyle, children?: ReactNode) => (
     <View style={[styles.row, { marginRight: f === font ? (chinese ? 0 : -fontSize * 0.26) : altChinese ? 0 : -fontSize * 0.26 }]} onLayout={(e: LayoutChangeEvent) => boxes.current.row.set(v, e.nativeEvent.layout)}>
       {children}
@@ -1160,11 +1176,40 @@ export default function Reader() {
         const id = `${v}:${w}`;
         const m = marks.get(id);
         return (
-          <WordAndMarks key={w} id={id} tok={tok} look={looks.get(id)} font={f} onBox={onWordBox} marks={m} onMark={(at) => showNotesAt(at)} count={counts(v, w)} />
+          <WordAndMarks key={w} id={id} tok={tok} look={looks.get(id)} font={f} onBox={onWordBox} marks={m} onMark={onMarkPress} count={counts(v, w)} />
         );
       })}
     </View>
   );
+
+  // The chapter's verses and words: made again only when what they show changes (the text, highlights and selection,
+  // notes, dictionary counts, the font, a verse lit up) — not when the bars come and go or the page scrolls.
+  const chapterBody = useMemo(() => (verses || []).map((_, vi) => {
+                const v = vi + 1;
+                const lit = flash && v >= flash.from && v <= flash.to;
+                const altToks = altTokens?.[vi];
+                return (
+                  <Animated.View
+                    key={v}
+                    onLayout={(e) => boxes.current.verse.set(v, e.nativeEvent.layout)}
+                    style={[{ paddingLeft: gutter }, lit ? { backgroundColor: flashBg } : null]}>
+                    {/* .vnum { width 1.4em; .62em; muted; the line's height } */}
+                    <Text style={[styles.vnum, { color: c.muted, fontSize: fontSize * 0.62, lineHeight: lh, width: fontSize * 1.4, fontFamily: SERIF }]}>{v}</Text>
+                    {row(v, tokens[vi], font)}
+                    {altToks?.length
+                      ? row(
+                          v + 0.5,
+                          altToks,
+                          altFont,
+                          // (.alt-mark::before: a grey dotted arrow, down then right, .75em, in the number's column)
+                          <View pointerEvents="none" style={[styles.altMark, { left: -fontSize * 1.2, top: fontSize * 0.475 }]}>
+                            <AltArrow size={fontSize * 0.75} color={c.muted} />
+                          </View>,
+                        )
+                      : null}
+                  </Animated.View>
+                );
+              }), [verses, tokens, altTokens, looks, marks, mainCounts, altCounts, font, altFont, flash, flashBg, fontSize, gutter, lh, c.muted, chinese, altChinese]);
 
   const makeRow = (active?: string) => ctx ? (
     <View style={styles.bubbleRow}>
@@ -1209,8 +1254,11 @@ export default function Reader() {
           showsVerticalScrollIndicator={false}
           onScroll={(e) => onScroll(e.nativeEvent.contentOffset.y)}
           onContentSizeChange={(_w, h) => (contentH.current = h)}
-          contentContainerStyle={[styles.page, { paddingTop: padTop, paddingBottom: 110 + insets.bottom, paddingLeft: 18 + insets.left, paddingRight: 18 + insets.right }]}>
+          contentContainerStyle={[styles.page, { flexGrow: 1 }]}>
           <SwipeArea gesture={swipe}>
+          {/* Presses are taken over the whole page — margins and the space under the last verse too — so the side
+              zones that turn the page reach the screen's edges, as in the books. */}
+          <View {...responder} style={[{ flexGrow: 1, paddingTop: padTop, paddingBottom: 110 + insets.bottom, paddingLeft: 18 + insets.left, paddingRight: 18 + insets.right }, WEB ? ({ cursor: 'default', touchAction: 'pan-y' } as object) : null]}>
           <View style={{ paddingTop: 5.6 /* (.reader-body's 6px, less the .4px a line of inline text sits higher than a block's) */ }}>
             {error ? (
               <View>
@@ -1224,35 +1272,8 @@ export default function Reader() {
 
             <View
               ref={chapterRef}
-              onLayout={(e) => ((chapterTop.current = e.nativeEvent.layout.y), measureChapter())}
-              {...responder}
-              style={Platform.OS === 'web' ? ({ cursor: 'default', touchAction: 'pan-y' } as any) : undefined}>
-              {(verses || []).map((_, vi) => {
-                const v = vi + 1;
-                const lit = flash && v >= flash.from && v <= flash.to;
-                const altToks = altTokens?.[vi];
-                return (
-                  <Animated.View
-                    key={v}
-                    onLayout={(e) => boxes.current.verse.set(v, e.nativeEvent.layout)}
-                    style={[{ paddingLeft: gutter }, lit ? { backgroundColor: flashBg } : null]}>
-                    {/* .vnum { width 1.4em; .62em; muted; the line's height } */}
-                    <Text style={[styles.vnum, { color: c.muted, fontSize: fontSize * 0.62, lineHeight: lh, width: fontSize * 1.4, fontFamily: SERIF }]}>{v}</Text>
-                    {row(v, tokens[vi], font)}
-                    {altToks?.length
-                      ? row(
-                          v + 0.5,
-                          altToks,
-                          altFont,
-                          // (.alt-mark::before: a grey dotted arrow, down then right, .75em, in the number's column)
-                          <View pointerEvents="none" style={[styles.altMark, { left: -fontSize * 1.2, top: fontSize * 0.475 }]}>
-                            <AltArrow size={fontSize * 0.75} color={c.muted} />
-                          </View>,
-                        )
-                      : null}
-                  </Animated.View>
-                );
-              })}
+              onLayout={(e) => ((chapterTop.current = e.nativeEvent.layout.y), measureChapter())}>
+              {chapterBody}
 
               {/* The selection's handles: a bar the height of the word, a knob above the start and below the end. */}
               {sel && hs ? (
@@ -1271,6 +1292,7 @@ export default function Reader() {
 
             {/* .version-credit { muted; 12px/1.4; margin-top 20px } */}
             {verses && version !== 'web' ? <Text style={[styles.credit, { color: c.muted }]}>{versionInfo(version).credit || versionInfo(version).name}</Text> : null}
+          </View>
           </View>
           </SwipeArea>
         </Scroller>
