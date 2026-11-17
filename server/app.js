@@ -499,6 +499,33 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     return p;
   }
   // A post as I see it: likes and comments only from me, the author and my friends (as in WeChat Moments).
+  // A note or activity line in Moments that I can see (to like or comment on): whose it is.
+  function seeItem(me, item) {
+    const m = /^([na])(.+)$/.exec(item || '');
+    if (!m) throw new HttpError(404, 'Not found');
+    const friends = friendIds(me);
+    if (m[1] === 'n') {
+      const n = stmt.note.get(m[2]);
+      const ok = n && (n.user_id === me || (friends.has(n.user_id) && db.prepare('SELECT 1 FROM shares WHERE owner_id = ? AND viewer_id = ?').get(n.user_id, me)));
+      if (!ok) throw new HttpError(404, 'Not found');
+      return { item, owner: n.user_id };
+    }
+    const a = db.prepare('SELECT * FROM activity WHERE id = ?').get(Number(m[2]));
+    if (!a || (a.user_id !== me && !friends.has(a.user_id))) throw new HttpError(404, 'Not found');
+    return { item, owner: a.user_id };
+  }
+  // Its likes and comments as I see them (only from me, its owner and my friends, as for posts).
+  function reactionsOut(item, owner, me, friends) {
+    const seen = (u) => u === me || u === owner || friends.has(u);
+    const likes = db.prepare('SELECT l.user_id, u.username, u.display_name FROM item_likes l JOIN users u ON u.id = l.user_id WHERE l.item = ? ORDER BY l.created_at').all(item)
+      .filter((l) => seen(l.user_id)).map((l) => userOut(l.user_id, l.username, l.display_name));
+    const comments = db.prepare(`SELECT c.*, u.username, u.display_name, r.username AS r_username, r.display_name AS r_display FROM item_comments c
+      JOIN users u ON u.id = c.user_id LEFT JOIN users r ON r.id = c.reply_to WHERE c.item = ? ORDER BY c.created_at`).all(item)
+      .filter((c) => seen(c.user_id) && (!c.reply_to || seen(c.reply_to)))
+      .map((c) => ({ id: c.id, user: userOut(c.user_id, c.username, c.display_name), body: c.body, createdAt: c.created_at, mine: c.user_id === me,
+        ...(c.reply_to && c.r_username ? { replyTo: userOut(c.reply_to, c.r_username, c.r_display) } : {}) }));
+    return { likes, liked: likes.some((u) => u.id === me), comments };
+  }
   function postOut(p, me, friends) {
     const seen = (u) => u === me || u === p.user_id || friends.has(u);
     const likes = db.prepare('SELECT l.user_id, u.username, u.display_name FROM post_likes l JOIN users u ON u.id = l.user_id WHERE l.post_id = ? ORDER BY l.created_at').all(p.id)
@@ -1331,9 +1358,9 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       const who = (r) => userOut(r.user_id, r.username, r.display_name);
       const items = [
         ...posts.map((p) => postOut(p, me.id, friends)),
-        ...notes.map((n) => ({ kind: 'note', id: `n${n.id}`, user: who(n), createdAt: n.created_at,
+        ...notes.map((n) => ({ kind: 'note', id: `n${n.id}`, user: who(n), createdAt: n.created_at, ...reactionsOut(`n${n.id}`, n.user_id, me.id, friends),
           note: { book: n.book, chapter: n.chapter, verseStart: n.verse_start, verseEnd: n.verse_end, quote: n.quote, body: n.body, color: n.color, version: n.version } })),
-        ...acts.map((a) => ({ kind: a.kind, id: `a${a.id}`, user: who(a), createdAt: a.created_at, data: JSON.parse(a.data), mine: a.user_id === me.id })),
+        ...acts.map((a) => ({ kind: a.kind, id: `a${a.id}`, user: who(a), createdAt: a.created_at, data: JSON.parse(a.data), mine: a.user_id === me.id, ...reactionsOut(`a${a.id}`, a.user_id, me.id, friends) })),
       ].sort((a, b) => b.createdAt - a.createdAt);
       const more = posts.length === N || notes.length === N || acts.length === N;
       // (Cut where the first of the full lists runs out, so a page never skips anything.)
@@ -1397,6 +1424,27 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       db.prepare('INSERT INTO post_comments (post_id, user_id, body, reply_to, created_at) VALUES (?, ?, ?, ?, ?)').run(p.id, me.id, text, to && to !== me.id ? to : null, now());
       return { status: 201, body: { post: postOut(postRow(p.id), me.id, friendIds(me.id)) } };
     }, true],
+    // Like and comment on a note or activity line in Moments (item: 'n…' or 'a…', as the feed gives its id).
+    ['PUT', /^\/api\/moment-items\/([na][\w-]{1,64})\/like$/, ({ me, params: [item], body }) => {
+      const it = seeItem(me.id, item);
+      if (body.on === false) db.prepare('DELETE FROM item_likes WHERE item = ? AND user_id = ?').run(item, me.id);
+      else db.prepare('INSERT OR IGNORE INTO item_likes (item, user_id, created_at, owner_id) VALUES (?, ?, ?, ?)').run(item, me.id, now(), it.owner);
+      return { item, ...reactionsOut(item, it.owner, me.id, friendIds(me.id)) };
+    }, true],
+    ['POST', /^\/api\/moment-items\/([na][\w-]{1,64})\/comments$/, ({ me, params: [item], body }) => {
+      const it = seeItem(me.id, item);
+      const text = messageText(body.body).slice(0, 1000);
+      if (!text.trim()) throw new HttpError(400, 'Write a comment first');
+      const to = Number(body.replyTo) || null;
+      db.prepare('INSERT INTO item_comments (item, owner_id, user_id, body, reply_to, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(item, it.owner, me.id, text, to && to !== me.id ? to : null, now());
+      return { status: 201, body: { item, ...reactionsOut(item, it.owner, me.id, friendIds(me.id)) } };
+    }, true],
+    ['DELETE', /^\/api\/moment-item-comments\/(\d+)$/, ({ me, params: [id] }) => {
+      const cm = db.prepare('SELECT * FROM item_comments WHERE id = ?').get(Number(id));
+      if (!cm || (cm.user_id !== me.id && cm.owner_id !== me.id)) throw new HttpError(404, 'Comment not found');
+      db.prepare('DELETE FROM item_comments WHERE id = ?').run(cm.id);
+      return { item: cm.item, ...reactionsOut(cm.item, cm.owner_id, me.id, friendIds(me.id)) };
+    }, true],
     ['DELETE', /^\/api\/moment-comments\/(\d+)$/, ({ me, params: [id] }) => {
       const cm = db.prepare('SELECT * FROM post_comments WHERE id = ?').get(Number(id));
       const p = cm && postRow(cm.post_id);
@@ -1410,7 +1458,9 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       const friends = [...friendIds(me.id)];
       const posts = friends.length ? db.prepare(`SELECT COUNT(*) AS n FROM posts WHERE user_id IN (${friends.join(',')}) AND deleted_at IS NULL AND pending = 0 AND created_at > ?`).get(since).n : 0;
       const replies = db.prepare(`SELECT (SELECT COUNT(*) FROM post_likes l JOIN posts p ON p.id = l.post_id WHERE p.user_id = :me AND l.user_id != :me AND l.created_at > :since AND p.deleted_at IS NULL)
-        + (SELECT COUNT(*) FROM post_comments c JOIN posts p ON p.id = c.post_id WHERE (p.user_id = :me OR c.reply_to = :me) AND c.user_id != :me AND c.created_at > :since AND p.deleted_at IS NULL) AS n`).get({ me: me.id, since }).n;
+        + (SELECT COUNT(*) FROM post_comments c JOIN posts p ON p.id = c.post_id WHERE (p.user_id = :me OR c.reply_to = :me) AND c.user_id != :me AND c.created_at > :since AND p.deleted_at IS NULL)
+        + (SELECT COUNT(*) FROM item_likes WHERE owner_id = :me AND user_id != :me AND created_at > :since)
+        + (SELECT COUNT(*) FROM item_comments WHERE (owner_id = :me OR reply_to = :me) AND user_id != :me AND created_at > :since) AS n`).get({ me: me.id, since }).n;
       return { posts, replies };
     }, true],
     ['GET', /^\/api\/moments\/settings$/, ({ me }) => ({ activity: !!db.prepare('SELECT activity_on FROM users WHERE id = ?').get(me.id).activity_on }), true],

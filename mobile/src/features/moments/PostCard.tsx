@@ -13,9 +13,9 @@ import { bookName } from '../../lib/bible';
 import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
-import { dropPost, oops, putPost } from './store';
+import { dropPost, oops, putItem, putPost } from './store';
 import { postWithoutRest, retryPostUploads, usePostJob } from './uploads';
-import type { FeedItem, NoteItem, PlanItem, Post } from './types';
+import type { Comment, FeedItem, NoteItem, PlanItem, Post, Reactions } from './types';
 
 const zh = () => getLang() === 'zh';
 export function timeAgo(at: number) {
@@ -46,29 +46,9 @@ function PostCard({ p }: { p: Post }) {
   const count = p.files.length + local.length;
   const textW = Math.min(width, 680) - 32 - 44 - 12;
   const one = count === 1, tile = one ? Math.min(220, textW * 0.7) : Math.min(100, (textW - 8) / 3);
-  const like = async () => {
-    try {
-      putPost((await api<{ post: Post }>('PUT', `/api/moments/${p.id}/like`, { on: !p.liked })).post);
-    } catch (e) { oops(e); }
-  };
-  const comment = (to?: ChatUser) => openSheet((close) => <CommentSheet post={p} to={to} onDone={close} />, { label: 'Comment' });
   const remove = async () => {
     if (!(await confirmSheet({ title: t('Delete this post?') }))) return;
     try { await api('DELETE', `/api/moments/${p.id}`); dropPost(p.id); } catch (e) { oops(e); }
-  };
-  const tapComment = async (cm: Post['comments'][number]) => {
-    // (Tap: reply to them, or delete my own. Hold: delete — mine, or any on my post.)
-    if (cm.mine) {
-      if (!(await confirmSheet({ title: t('Delete this comment?') }))) return;
-      try { putPost((await api<{ post: Post }>('DELETE', `/api/moment-comments/${cm.id}`)).post); } catch (e) { oops(e); }
-      return;
-    }
-    comment(cm.user);
-  };
-  const holdComment = async (cm: Post['comments'][number]) => {
-    if (!cm.mine && !p.mine) return;
-    if (!(await confirmSheet({ title: t('Delete this comment?') }))) return;
-    try { putPost((await api<{ post: Post }>('DELETE', `/api/moment-comments/${cm.id}`)).post); } catch (e) { oops(e); }
   };
   return (
     <View testID="moment-post" style={[styles.item, { borderBottomColor: c.border }]}>
@@ -105,35 +85,8 @@ function PostCard({ p }: { p: Post }) {
         ) : null}
         {p.mine && p.pending ? <Pending p={p} /> : null}
         {p.ref ? <View style={{ maxWidth: textW }}><VerseCard v={p.ref} /></View> : null}
-        <View style={styles.meta}>
-          <T style={{ color: c.muted, fontSize: 13, flex: 1 }}>{timeAgo(p.createdAt)}</T>
-          {p.mine ? <TextBtn small label={t('Delete')} onPress={remove} /> : null}
-          <Pressable testID="moment-like" accessibilityRole="button" accessibilityLabel={t(p.liked ? 'Unlike' : 'Like')} onPress={like} style={styles.act}>
-            <Icon name="heart" size={20} color={p.liked ? c.danger : c.muted} />
-          </Pressable>
-          <Pressable testID="moment-comment" accessibilityRole="button" accessibilityLabel={t('Comment')} onPress={() => comment()} style={styles.act}>
-            <Icon name="messageCircle" size={20} color={c.muted} />
-          </Pressable>
-        </View>
-        {p.likes.length || p.comments.length ? (
-          <View style={[styles.replies, { backgroundColor: c.surface }]}>
-            {p.likes.length ? (
-              <View style={[styles.likes, p.comments.length ? { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border, paddingBottom: 6 } : null]}>
-                <Icon name="heart" size={15} color={c.primary} />
-                <T style={{ flex: 1, color: c.primary, fontSize: 14, fontWeight: '500' }}>{p.likes.map(who).join(zh() ? '，' : ', ')}</T>
-              </View>
-            ) : null}
-            {p.comments.map((cm) => (
-              <Pressable key={cm.id} testID="moment-comment-line" onPress={() => tapComment(cm)} onLongPress={() => holdComment(cm)} delayLongPress={450} style={{ paddingVertical: 2 }}>
-                <T style={{ color: c.text, fontSize: 14, lineHeight: 20 }}>
-                  <T style={{ color: c.primary, fontWeight: '500' }}>{who(cm.user)}</T>
-                  {cm.replyTo ? <>{zh() ? '回复' : ' → '}<T style={{ color: c.primary, fontWeight: '500' }}>{who(cm.replyTo)}</T></> : null}
-                  {`${zh() ? '：' : ': '}${cm.body}`}
-                </T>
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
+        <ReactionsBlock target={{ kind: 'post', id: p.id }} r={p} owner={p.mine} at={p.createdAt}
+          extra={p.mine ? <TextBtn small label={t('Delete')} onPress={remove} /> : null} />
       </View>
       {preview ? <FilePreview f={preview} onClose={() => setPreview(null)} /> : null}
     </View>
@@ -166,7 +119,66 @@ function Pending({ p }: { p: Post }) {
   );
 }
 
-function CommentSheet({ post, to, onDone }: { post: Post; to?: ChatUser; onDone: () => void }) {
+/** What's liked and commented on: a post (by its number) or another thing in Moments (by its id: 'n…', 'a…'). */
+type Target = { kind: 'post'; id: number } | { kind: 'item'; id: string };
+const reactPath = (x: Target, what: 'like' | 'comments') => (x.kind === 'post' ? `/api/moments/${x.id}/${what}` : `/api/moment-items/${x.id}/${what}`);
+/** The server's answer put in the feed. */
+function applyAnswer(x: Target, r: any) {
+  if (x.kind === 'post') { if (r.post) putPost(r.post); }
+  else putItem(x.id, r);
+}
+
+/**
+ * Under each thing in Moments (as in WeChat): when, then like (♡) and comment; under that, who liked it and the
+ * comments. Tap a comment: reply to them (or delete one's own); hold: its owner deletes any.
+ */
+function ReactionsBlock({ target, r, owner, at, extra }: { target: Target; r: Reactions; owner: boolean; at: number; extra?: React.ReactNode }) {
+  const c = useColors();
+  const { api } = useApp();
+  const like = async () => {
+    try { applyAnswer(target, await api('PUT', reactPath(target, 'like'), { on: !r.liked })); } catch (e) { oops(e); }
+  };
+  const comment = (to?: ChatUser) => openSheet((close) => <CommentSheet target={target} to={to} onDone={close} />, { label: 'Comment' });
+  const del = async (cm: Comment) => {
+    if (!(await confirmSheet({ title: t('Delete this comment?') }))) return;
+    try { applyAnswer(target, await api('DELETE', target.kind === 'post' ? `/api/moment-comments/${cm.id}` : `/api/moment-item-comments/${cm.id}`)); } catch (e) { oops(e); }
+  };
+  return (
+    <>
+      <View style={styles.meta}>
+        <T style={{ color: c.muted, fontSize: 13, flex: 1 }}>{timeAgo(at)}</T>
+        {extra}
+        <Pressable testID="moment-like" accessibilityRole="button" accessibilityLabel={t(r.liked ? 'Unlike' : 'Like')} onPress={like} style={styles.act}>
+          <Icon name="heart" size={20} color={r.liked ? c.danger : c.muted} />
+        </Pressable>
+        <Pressable testID="moment-comment" accessibilityRole="button" accessibilityLabel={t('Comment')} onPress={() => comment()} style={styles.act}>
+          <Icon name="messageCircle" size={20} color={c.muted} />
+        </Pressable>
+      </View>
+      {r.likes.length || r.comments.length ? (
+        <View style={[styles.replies, { backgroundColor: c.surface }]}>
+          {r.likes.length ? (
+            <View style={[styles.likes, r.comments.length ? { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border, paddingBottom: 6 } : null]}>
+              <Icon name="heart" size={15} color={c.primary} />
+              <T style={{ flex: 1, color: c.primary, fontSize: 14, fontWeight: '500' }}>{r.likes.map(who).join(zh() ? '，' : ', ')}</T>
+            </View>
+          ) : null}
+          {r.comments.map((cm) => (
+            <Pressable key={cm.id} testID="moment-comment-line" onPress={() => (cm.mine ? del(cm) : comment(cm.user))} onLongPress={() => (cm.mine || owner) && del(cm)} delayLongPress={450} style={{ paddingVertical: 2 }}>
+              <T style={{ color: c.text, fontSize: 14, lineHeight: 20 }}>
+                <T style={{ color: c.primary, fontWeight: '500' }}>{who(cm.user)}</T>
+                {cm.replyTo ? <>{zh() ? '回复' : ' → '}<T style={{ color: c.primary, fontWeight: '500' }}>{who(cm.replyTo)}</T></> : null}
+                {`${zh() ? '：' : ': '}${cm.body}`}
+              </T>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+function CommentSheet({ target, to, onDone }: { target: Target; to?: ChatUser; onDone: () => void }) {
   const { api } = useApp();
   const [v, setV] = useState('');
   const [busy, setBusy] = useState(false);
@@ -174,7 +186,7 @@ function CommentSheet({ post, to, onDone }: { post: Post; to?: ChatUser; onDone:
     if (!v.trim()) return;
     setBusy(true);
     try {
-      putPost((await api<{ post: Post }>('POST', `/api/moments/${post.id}/comments`, { body: v.trim(), ...(to ? { replyTo: to.id } : {}) })).post);
+      applyAnswer(target, await api('POST', reactPath(target, 'comments'), { body: v.trim(), ...(to ? { replyTo: to.id } : {}) }));
       onDone();
     } catch (e) { oops(e); } finally { setBusy(false); }
   };
@@ -199,20 +211,20 @@ function NoteRow({ n }: { n: NoteItem }) {
   const where = `${bookName(x.book, zh())} ${x.chapter}:${x.verseStart}${x.verseEnd !== x.verseStart ? `–${x.verseEnd}` : ''}`;
   const open = () => goToBible(goTo, { book: x.book, chapter: x.chapter, verse: x.verseStart });
   return (
-    <Pressable testID="moment-note" onPress={open} style={[styles.item, { borderBottomColor: c.border }]}>
+    <View testID="moment-note" style={[styles.item, { borderBottomColor: c.border }]}>
       <Avatar name={who(n.user)} size={44} photo={n.user.avatar} />
       <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
         <T style={{ color: c.text, fontSize: 15 }}>
           <T style={[styles.name, { color: c.primary }]}>{who(n.user)}</T>
           {zh() ? (x.body ? ` 在 ${where} 写了笔记` : ` 标记了 ${where}`) : (x.body ? ` wrote a note on ${where}` : ` highlighted ${where}`)}
         </T>
-        <View style={[styles.quote, { backgroundColor: c.surface, borderLeftColor: x.color || c.primary }]}>
+        <Pressable accessibilityRole="link" onPress={open} style={[styles.quote, { backgroundColor: c.surface, borderLeftColor: x.color || c.primary }]}>
           <T style={{ color: c.text, fontSize: 15, lineHeight: 22 }} numberOfLines={4}>{x.quote}</T>
-        </View>
+        </Pressable>
         {x.body ? <T style={{ color: c.text, fontSize: 15, lineHeight: 22 }} numberOfLines={6}>{x.body}</T> : null}
-        <T style={{ color: c.muted, fontSize: 13 }}>{timeAgo(n.createdAt)}</T>
+        <ReactionsBlock target={{ kind: 'item', id: n.id }} r={n} owner={false} at={n.createdAt} />
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -224,11 +236,14 @@ function PlanRow({ a }: { a: PlanItem }) {
     ? (zh() ? ` 完成了「${d.title}」🎉` : ` finished “${d.title}” 🎉`)
     : (zh() ? ` 读了「${d.title}」（${d.done}/${d.total}）` : ` read in “${d.title}” (${d.done} of ${d.total} days)`);
   return (
-    <View testID="moment-plan" style={[styles.item, styles.small, { borderBottomColor: c.border }]}>
-      <View style={[styles.planIcon, { backgroundColor: c.pill }]}><Icon name={a.kind === 'plan_done' ? 'check' : 'calendarCheck'} size={20} color={c.primary} /></View>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <T style={{ color: c.text, fontSize: 15, lineHeight: 21 }}><T style={[styles.name, { color: c.primary }]}>{a.mine ? (zh() ? '我' : 'You') : who(a.user)}</T>{line}</T>
-        <T style={{ color: c.muted, fontSize: 13, marginTop: 2 }}>{timeAgo(a.createdAt)}</T>
+    <View testID="moment-plan" style={[styles.item, { borderBottomColor: c.border }]}>
+      <Avatar name={who(a.user)} size={44} photo={a.user.avatar} />
+      <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+          <View style={[styles.planIcon, { backgroundColor: c.pill }]}><Icon name={a.kind === 'plan_done' ? 'check' : 'calendarCheck'} size={16} color={c.primary} /></View>
+          <T style={{ flex: 1, color: c.text, fontSize: 15, lineHeight: 21 }}><T style={[styles.name, { color: c.primary }]}>{a.mine ? (zh() ? '我' : 'You') : who(a.user)}</T>{line}</T>
+        </View>
+        <ReactionsBlock target={{ kind: 'item', id: a.id }} r={a} owner={a.mine} at={a.createdAt} />
       </View>
     </View>
   );
@@ -251,5 +266,5 @@ const styles = StyleSheet.create({
   likes: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   veil: { position: 'absolute', top: 0, left: 0, borderRadius: 6, backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center' },
   quote: { borderLeftWidth: 3, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6 },
-  planIcon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  planIcon: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: -1 },
 });

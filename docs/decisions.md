@@ -126,6 +126,10 @@ Bible, Plan, Shelf, Moments, Chat (`app/(tabs)/_layout.tsx`, icons in `component
   last arrives the post is dated then, so friends see it as new.
 - Phone uploads (`features/chat/platform/bgUpload.ts`): the native upload task is stopped after 25 s without progress
   while the app is in front and the file is sent in pieces instead (the owner's photo stuck at "Uploading 1 of 1").
+- **Every item can be liked and commented on (v390)**: notes/highlights and plan lines too (`item_likes`,
+  `item_comments`, keyed 'n'+note id / 'a'+activity id; `/api/moment-items/:item/like|comments`,
+  `/api/moment-item-comments/:id`), same visibility rules as posts (a note only by those it's shared with), counted in
+  the tab's number. `ReactionsBlock` in `features/moments/PostCard.tsx` is the one like/comment UI for all of them.
 - Not done yet: sharing a verse from the reader to Moments (posts already carry `ref`), a person's own Moments page.
 
 ## Draggable sheets (v388)
@@ -138,6 +142,12 @@ finger, closes when let go far (> 30% / 140) or fast, else springs back. Up: gro
 the full screen height; from there down 60+ shrinks it back, and past its size + 100 closes it. The content still pulls
 down from its top (PanResponder). Spacing unchanged (31 from the top edge to the content). A new sheet kind should use
 the hook too.
+- **Smooth (v390)**, after "not smooth": a sheet is now laid out once at the full height of the screen and only slid
+  (translateY) — its size never changes while it moves — and the bar's pan drives the slide on the UI thread
+  (`usePanGesture` with `useAnimated` + `Animated.event` on `handlerData.translationY`, native driver); JS only picks
+  where it settles on release. Resting at its own size it's slid down by `C` = full − its height (measured from the
+  scroll content), and the content gets `C` more room at the bottom so it all scrolls into view; a pinned footer
+  follows the visible bottom (`bottomOf`). (No Reanimated: it isn't a direct dependency, so not in the APK.)
 
 ## Profile and group photos (v389)
 

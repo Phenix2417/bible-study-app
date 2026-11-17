@@ -45,6 +45,10 @@ export function putPost(p: Post) {
   const items = state.items || [];
   set({ items: items.some((x) => x.kind === 'post' && x.id === p.id) ? items.map((x) => (x.kind === 'post' && x.id === p.id ? p : x)) : [p, ...items] });
 }
+/** A note's or activity line's likes and comments as the server has them now. */
+export function putItem(id: string, r: { likes: any[]; liked: boolean; comments: any[] }) {
+  set({ items: (state.items || []).map((x) => (x.kind !== 'post' && x.id === id ? ({ ...x, likes: r.likes, liked: r.liked, comments: r.comments } as FeedItem) : x)) });
+}
 export function dropPost(id: number) {
   set({ items: (state.items || []).filter((x) => !(x.kind === 'post' && x.id === id)) });
 }

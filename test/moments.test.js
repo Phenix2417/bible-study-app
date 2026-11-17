@@ -100,3 +100,37 @@ test('moments: post first, pictures after (friends see it once they are in)', as
   assert.equal((await api('PUT', `/api/moments/${empty.id}/files`, { token: a.token, body: { pending: 0 } })).data.post, null);
   assert.ok(!(await api('GET', '/api/moments', { token: a.token })).data.items.some((x) => x.id === empty.id));
 });
+
+test('moments: activity lines can be liked and commented on too', async () => {
+  const a = await reg('mi_a'), b = await reg('mi_b'), s = await reg('mi_s');
+  await friends(a, b);
+  const plan = (await api('POST', '/api/plans', { token: a.token, body: { template: 'gospels-30', title: 'Gospels', total: 30 } })).data.plan;
+  await api('PUT', `/api/plans/${plan.id}`, { token: a.token, body: { done: ['0'] } });
+  const act = (await api('GET', '/api/moments', { token: b.token })).data.items.find((x) => x.kind === 'plan_day');
+  assert.deepEqual([act.likes, act.comments, act.liked], [[], [], false]);
+  let r = (await api('PUT', `/api/moment-items/${act.id}/like`, { token: b.token, body: { on: true } })).data;
+  assert.equal(r.liked, true);
+  r = (await api('POST', `/api/moment-items/${act.id}/comments`, { token: b.token, body: { body: 'Keep going!' } })).data;
+  assert.deepEqual(r.comments.map((c) => c.body), ['Keep going!']);
+  assert.equal((await api('PUT', `/api/moment-items/${act.id}/like`, { token: s.token, body: {} })).status, 404);
+  const forA = (await api('GET', '/api/moments', { token: a.token })).data.items.find((x) => x.id === act.id);
+  assert.equal(forA.likes.length, 1); assert.equal(forA.comments.length, 1);
+  assert.equal((await api('GET', '/api/moments/news?since=0', { token: a.token })).data.replies, 2);
+  // the owner deletes the comment; a stranger can't
+  const cid = forA.comments[0].id;
+  assert.equal((await api('DELETE', `/api/moment-item-comments/${cid}`, { token: s.token })).status, 404);
+  assert.equal((await api('DELETE', `/api/moment-item-comments/${cid}`, { token: a.token })).data.comments.length, 0);
+});
+
+test('moments: a shared note can be liked and commented on; not by someone it is not shared with', async () => {
+  const a = await reg('mn_a'), b = await reg('mn_b'), c = await reg('mn_c');
+  await friends(a, b); await friends(a, c);
+  await api('PUT', `/api/friends/${b.user.id}/sharing`, { token: a.token, body: { enabled: true } }); // (shared with b only)
+  const note = { book: 'john', chapter: 1, start: { verse: 1, word: 0 }, end: { verse: 1, word: 3 }, color: 'yellow', quote: 'In the beginning was', body: 'Creation echo' };
+  assert.equal((await api('PUT', '/api/notes/note-mn-a-1', { token: a.token, body: note })).status, 200);
+  const it = (await api('GET', '/api/moments', { token: b.token })).data.items.find((x) => x.kind === 'note');
+  assert.equal(it.id, 'nnote-mn-a-1');
+  assert.equal((await api('PUT', `/api/moment-items/${it.id}/like`, { token: b.token, body: { on: true } })).data.liked, true);
+  assert.equal((await api('PUT', `/api/moment-items/${it.id}/like`, { token: c.token, body: { on: true } })).status, 404);
+  assert.equal((await api('POST', `/api/moment-items/${it.id}/comments`, { token: c.token, body: { body: 'hi' } })).status, 404);
+});

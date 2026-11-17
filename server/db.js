@@ -311,6 +311,25 @@ export function openDb(file) {
     );
     CREATE INDEX IF NOT EXISTS activity_by_time ON activity (created_at);`);
   // Whether a person's activity (notes they share, plan progress) shows in their friends' Moments.
+  // Likes and comments on the other things in Moments: a friend's note or highlight ('n' + note id) or what they did
+  // ('a' + activity id). (Posts have their own: post_likes, post_comments.)
+  db.exec(`CREATE TABLE IF NOT EXISTS item_likes (
+      item TEXT NOT NULL,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (item, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS item_comments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      item TEXT NOT NULL,
+      owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL,
+      reply_to INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS item_comments_by_item ON item_comments (item);`);
+  if (!db.prepare('PRAGMA table_info(item_likes)').all().some((c) => c.name === 'owner_id')) db.exec('ALTER TABLE item_likes ADD COLUMN owner_id INTEGER');
   // Profile photos: a person's (users.avatar) and a group's (chat_groups.avatar), each a chat file kept while in use.
   if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'avatar')) db.exec('ALTER TABLE users ADD COLUMN avatar TEXT');
   if (!db.prepare('PRAGMA table_info(chat_groups)').all().some((c) => c.name === 'avatar')) db.exec('ALTER TABLE chat_groups ADD COLUMN avatar TEXT');
