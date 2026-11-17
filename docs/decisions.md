@@ -185,7 +185,7 @@ in and only then makes it the chapter:
 - `app/(tabs)/index.tsx` (Bible): the same, with `gi` = the chapter's place in the whole Bible (`globalIndex`); the
   neighbours are read ahead 400 ms after a chapter shows (both versions) into `peeks` and drawn by `ChapterPeek`
   (same words and layout, no notes). `verses`/`alt` are derived from `loaded` or `peeks`.
-- Peeks don't show highlights, notes or dictionary counts; those appear when the page lands.
+- Peeks don't show highlights or notes; those appear when the page lands. (Dictionary counts: since v407 they do.)
 
 **Moments without pop-up panels (v398)**: on the owner's Android phone the New post and Comment panels never showed
 (sheets whose box brings up the keyboard; sheets without one, e.g. Group notice, work). v397's delayed focus
@@ -260,6 +260,14 @@ nativeID`). `wordPress.byTarget` (`PageView.tsx`) starts false (words keep onPre
 `e.target.id` is `w-…` sets it, and from then on words are drawn without handlers (it's in the parts' `sig`, so pages
 redraw). If a long press finds no word while it's on, it turns itself off again and the page is redrawn with handlers.
 Not checked on a device: if selecting by holding a word in a book stops working on the phone, look here first.
+
+**Dictionary numbers ready before a turn (v407)**, "the numbers on the top of words should be rendered before the page
+loaded so it won't lower the tapping on the page for turning": the counts (`features/words/marks.ts`) were worked out
+only after a chapter landed, and their arrival redrew the chapter just when the next tap came. Now `chapterMarks`
+keeps each chapter's numbers (a WeakMap keyed by its verse list — the cached object, the same for the peek and the
+reader); the Bible's read-ahead works them out before adding a chapter to `peeks`; `ChapterPeek` draws them; and
+`useWordMarks(tokens, on, source)` returns ones already worked out from the first render. A chapter opened directly
+(not by a turn) still gets them a moment after it shows.
 
 ## Draggable sheets (v388)
 

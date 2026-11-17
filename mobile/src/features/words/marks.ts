@@ -63,21 +63,43 @@ export async function wordMarks(ctx: WordCtx, tokens: Token[][]): Promise<Map<st
   return out;
 }
 
-/** The marks for a chapter's words (empty while loading, when off, or for Chinese text: pass enabled = false). */
-export function useWordMarks(tokens: Token[][], enabled: boolean) {
+// Each chapter's numbers, worked out once and kept with its text (keyed by the chapter's verse list, the same object
+// for as long as the chapter is cached): the reader works them out while a chapter is still read ahead, beside the
+// page, so it lands with its numbers already drawn — nothing to redraw (and no tap held up) just after a turn.
+const EMPTY: Map<string, number> = new Map();
+const done = new WeakMap<object, Map<string, number>>();
+const working = new WeakMap<object, Promise<Map<string, number>>>();
+
+/** The numbers for a chapter (`source`: its verse list, the key it's kept under), worked out once. */
+export function chapterMarks(ctx: WordCtx, source: object, tokens: Token[][]): Promise<Map<string, number>> {
+  const have = done.get(source);
+  if (have) return Promise.resolve(have);
+  let p = working.get(source);
+  if (!p) {
+    p = wordMarks(ctx, tokens).then((m) => { done.set(source, m); return m; });
+    p.catch(() => working.delete(source));
+    working.set(source, p);
+  }
+  return p;
+}
+/** A chapter's numbers if they're worked out already. */
+export const marksDone = (source: object | null | undefined) => (source ? done.get(source) : undefined);
+
+/** The marks for a chapter's words (empty while loading, when off, or for Chinese text: pass enabled = false). Those
+ *  worked out ahead show from the first render. */
+export function useWordMarks(tokens: Token[][], enabled: boolean, source?: object | null) {
   const { server, api } = useApp();
-  const [marks, setMarks] = useState<Map<string, number>>(new Map());
+  const [got, setGot] = useState<{ source: object | null; marks: Map<string, number> }>({ source: null, marks: EMPTY });
   useEffect(() => {
-    setMarks(new Map());
-    if (!enabled || !tokens.length) return;
+    if (!enabled || !tokens.length || !source || done.get(source)) return;
     let live = true;
-    wordMarks({ server, api }, tokens).then((m) => live && setMarks(m)).catch(() => {});
+    chapterMarks({ server, api }, source, tokens).then((m) => live && setGot({ source, marks: m })).catch(() => {});
     return () => {
       live = false;
     };
-  }, [tokens, enabled, server, api]);
-  return marks;
+  }, [tokens, enabled, source, server, api]);
+  if (!enabled || !source) return EMPTY;
+  return done.get(source) || (got.source === source ? got.marks : EMPTY);
 }
-
 /** The small raised number for a word: ¹ ² ³ (as plain characters, so it can sit inside the verse's Text). */
 export const markText = (n: number) => String(n).replace(/\d/g, (d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[+d]);

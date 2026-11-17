@@ -4,7 +4,7 @@ export { openDictionary, closeDictionary, selectionWords, doubleTap, type Dictio
 export { DictBox, DictionaryOverlay, dictionaryOpen, type Anchor, type Area } from './bubble';
 export { openStrongs } from './Strongs';
 export { editDictSources } from './WordPanel';
-export { useWordMarks, wordMarks, markText } from './marks';
+export { chapterMarks, marksDone, useWordMarks, wordMarks, markText } from './marks';
 export { dictKey, strongsEntries, STRONGS_RE, type StrongsWord, type WordCtx } from './data';
 export { StrongsEntry } from './sections';
 export type { Ref as BibleRef } from './refs';

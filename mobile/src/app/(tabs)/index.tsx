@@ -40,7 +40,7 @@ import { AltArrow, NoteCard, noteActions, openFriendNote, openNoteEditor, openNo
 import { closeAll, openSheet, SheetTitle, toast, type IconName, type MenuItem } from '../../components/overlay';
 import { menuEnd, TextSize } from '../../components/settings';
 import { Button, IconButton, InfoRows, MoreButton, Swatch, useTip } from '../../components/ui';
-import { useWordMarks } from '../../features/words';
+import { chapterMarks, marksDone, useWordMarks } from '../../features/words';
 import { BADGE, BOOKS, COLORS, UNDERLINE, bookName, cmpPlace, inRange, newId, versionYear, verseTokens, type Color, type Note, type Place, type Verse } from '../../lib/bible';
 import { dn, firstChar, partOfWhole, ref, uiBookName } from '../../lib/format';
 import { hooks, type SharedVerse } from '../../lib/hooks';
@@ -320,6 +320,7 @@ export default function Reader() {
   // lands with its text already there.
   const [loaded, setLoaded] = useState<{ key: string; verses: Verse[]; alt: Verse[] | null } | null>(null);
   const peeks = useRef(new Map<string, { verses: Verse[]; alt: Verse[] | null }>());
+  const marksOn = useRef(true); // (dictionary numbers on: then the chapters read ahead get theirs worked out too)
   const [, peeksReady] = useState(0);
   const [error, setError] = useState<{ text: string; own?: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -382,6 +383,17 @@ export default function Reader() {
             const k = `${version}/${altVersion}/${n.book}/${n.chapter}`;
             if (peeks.current.has(k)) continue;
             Promise.all([loadChapter(version, n.book, n.chapter), altVersion ? loadChapter(altVersion, n.book, n.chapter).catch(() => null) : null])
+              // (its dictionary numbers too, so it lands with them drawn: nothing to redraw just after a turn)
+              .then(async ([nv, na]) => {
+                if (marksOn.current) {
+                  const ctx = { server: app.server, api: app.api };
+                  await Promise.all([
+                    !isChinese(version) ? chapterMarks(ctx, nv, nv.map(([s]) => verseTokens(s, false))).catch(() => null) : null,
+                    na && altVersion && !isChinese(altVersion) ? chapterMarks(ctx, na, na.map(([s]) => verseTokens(s, false))).catch(() => null) : null,
+                  ]);
+                }
+                return [nv, na] as const;
+              })
               .then(([nv, na]) => {
                 peeks.current.set(k, { verses: nv, alt: na });
                 for (const old of [...peeks.current.keys()].slice(0, -6)) peeks.current.delete(old);
@@ -417,8 +429,9 @@ export default function Reader() {
   const words = useMemo(() => readerWords(tokens, altTokens), [tokens, altTokens]);
   // Dictionary counts (Read ⋯ → Dictionary counts, as the web app's markBibleWords): English text only, each version's.
   const markWords = app.settings.markWords !== false;
-  const mainCounts = useWordMarks(tokens, markWords && !chinese && !!verses);
-  const altCounts = useWordMarks(altTokens || NO_TOKENS, markWords && !!altTokens && !altChinese);
+  marksOn.current = markWords;
+  const mainCounts = useWordMarks(tokens, markWords && !chinese && !!verses, verses);
+  const altCounts = useWordMarks(altTokens || NO_TOKENS, markWords && !!altTokens && !altChinese, alt);
   const counts = (v: number, w: number) => (v % 1 ? altCounts.get(`${Math.floor(v)}:${w}`) : mainCounts.get(`${v}:${w}`));
 
   // ---- the notes on this page (as pageNotes in the web app) ----
@@ -1309,7 +1322,8 @@ export default function Reader() {
           const pk = n && peeks.current.get(`${version}/${altVersion}/${n.book}/${n.chapter}`);
           return pk ? (
             <View key={`${n!.book}/${n!.chapter}`} pointerEvents="none" style={[styles.strip, { left: (1 + d) * screenW, width: screenW }]}>
-              <ChapterPeek verses={pk.verses} alt={pk.alt} chinese={chinese} altChinese={altChinese} fontSize={fontSize} text={c.text} muted={c.muted}
+              <ChapterPeek verses={pk.verses} alt={pk.alt} chinese={chinese} altChinese={altChinese}
+                counts={markWords && !chinese ? marksDone(pk.verses) : undefined} altCounts={markWords && pk.alt && !altChinese ? marksDone(pk.alt) : undefined} fontSize={fontSize} text={c.text} muted={c.muted}
                 padTop={padTop} padBottom={110 + insets.bottom} padLeft={18 + insets.left} padRight={18 + insets.right}
                 credit={version !== 'web' ? versionInfo(version).credit || versionInfo(version).name : null} />
             </View>
@@ -1419,8 +1433,9 @@ function SwipeArea({ gesture, children }: { gesture: ReturnType<typeof usePanGes
 const noBox = () => {};
 /** A chapter lying beside the one being read, drawn as it will show when turned to (from its top): its words as the
  *  reader draws them, without notes, selection or anything to tap. */
-const ChapterPeek = memo(function ChapterPeek({ verses, alt, chinese, altChinese, fontSize, text, muted, padTop, padBottom, padLeft, padRight, credit }: {
+const ChapterPeek = memo(function ChapterPeek({ verses, alt, chinese, altChinese, fontSize, text, muted, padTop, padBottom, padLeft, padRight, credit, counts, altCounts }: {
   verses: Verse[]; alt: Verse[] | null; chinese: boolean; altChinese: boolean; fontSize: number; text: string; muted: string;
+  counts?: Map<string, number>; altCounts?: Map<string, number>;
   padTop: number; padBottom: number; padLeft: number; padRight: number; credit: string | null;
 }) {
   const lh = fontSize * 1.9;
@@ -1429,7 +1444,8 @@ const ChapterPeek = memo(function ChapterPeek({ verses, alt, chinese, altChinese
   const row = (v: number, s: string, zh: boolean, f: TextStyle, children?: ReactNode) => (
     <View style={[styles.row, { marginRight: zh ? 0 : -fontSize * 0.26 }]}>
       {children}
-      {verseTokens(s, zh).map((tok, w) => <Word key={w} id={`${v}:${w}`} t={tok.t} gap={tok.gap} look={undefined} font={f} onBox={noBox} />)}
+      {verseTokens(s, zh).map((tok, w) => <Word key={w} id={`${v}:${w}`} t={tok.t} gap={tok.gap} look={undefined} font={f} onBox={noBox}
+        count={(v % 1 ? altCounts : counts)?.get(`${Math.floor(v)}:${w}`)} />)}
     </View>
   );
   return (
