@@ -140,7 +140,7 @@ export default function ChatTab() {
     <Row
       key={`in-${u.id}`}
       testID="request-row"
-      left={<Avatar name={displayName(u)} />}
+      left={<Avatar name={displayName(u)} photo={u.avatar} />}
       title={displayName(u)}
       sub={t(`@${u.username} · wants to be friends`)}
       right={
@@ -296,7 +296,7 @@ export default function ChatTab() {
           {chats.outgoing.map((u) => (
             <Row
               key={`out-${u.id}`}
-              left={<Avatar name={displayName(u)} />}
+              left={<Avatar name={displayName(u)} photo={u.avatar} />}
               title={displayName(u)}
               sub={`@${u.username}`}
               right={<TextBtn label={t('Cancel')} onPress={() => act('DELETE', `/api/friends/${u.id}`)} />}

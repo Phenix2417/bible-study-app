@@ -14,7 +14,7 @@ import type { ChatSummary, Group } from './types';
 import { Avatar, FONT, Field, FilledBtn, LH, T, TextBtn, Icon, type IconName, PLACEHOLDER } from './ui';
 
 export { Avatar } from './ui';
-export const chatAvatar = (x: ChatSummary) => (x.kind === 'group' ? <Avatar name={x.name} group /> : <Avatar name={displayName(x.user)} />);
+export const chatAvatar = (x: ChatSummary) => (x.kind === 'group' ? <Avatar name={x.name} group photo={x.avatar} faces={x.faces} /> : <Avatar name={displayName(x.user)} photo={x.user.avatar} />);
 
 /** .chat-row: avatar, name (and what's under it), and what's at its right. */
 export function Row({ left, title, sub, right, onPress, onLongPress, shaded, testID }: { left?: ReactNode; title: ReactNode; sub?: ReactNode; right?: ReactNode; onPress?: () => void; onLongPress?: () => void; shaded?: boolean; testID?: string }) {
@@ -128,7 +128,7 @@ function GroupMembers({ api, friends, group, onDone, onCancel }: { api: Api; fri
               else n.add(u.id);
               return n;
             });
-          return <Row key={u.id} left={<Avatar name={displayName(u)} />} title={displayName(u)} sub={`@${u.username}`} onPress={toggle} right={<Check on={on} />} />;
+          return <Row key={u.id} left={<Avatar name={displayName(u)} photo={u.avatar} />} title={displayName(u)} sub={`@${u.username}`} onPress={toggle} right={<Check on={on} />} />;
         })
       ) : (
         <Muted>{t(group ? 'All your friends are already in this group.' : 'Add friends first, then start a group with them.')}</Muted>

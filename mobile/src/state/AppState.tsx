@@ -7,7 +7,7 @@ import { hooks } from '../lib/hooks';
 import { getLang, hasSavedLang, onLangChange, setLang } from '../lib/i18n';
 import { getJson, getToken, getValue, removeKey, setJson, setToken } from '../lib/storage';
 
-export type User = { id: number; username: string; displayName: string; settings?: Settings | null; commentaries?: string[] | null };
+export type User = { id: number; username: string; displayName: string; settings?: Settings | null; commentaries?: string[] | null; /** profile photo (a chat file's id) */ avatar?: string };
 export type Position = { book: string; chapter: number; version: string; verse?: number };
 export type Prefs = { fontSize: number };
 export type Friend = User & { sharing: boolean; sharesWithMe: boolean; unread: number };

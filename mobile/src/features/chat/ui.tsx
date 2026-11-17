@@ -2,7 +2,7 @@
 // buttons (.text-btn, .filled-btn, .tonal-btn), fields (.field), round avatars (.avatar), the ⋯ button (.more-btn) and
 // the title bar of a page you go into (.title-bar). Sizes are the web app's CSS pixels, the same on phones.
 import { forwardRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewInstance, type PressableProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewInstance, type PressableProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SvgXml } from 'react-native-svg';
@@ -10,6 +10,7 @@ import { SvgXml } from 'react-native-svg';
 import { Icon as LineIcon, type IconName } from '../../components/Icon';
 import { ICONS } from '../../components/icons';
 import { t } from '../../lib/i18n';
+import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
 import { avatarColor } from './format';
 
@@ -101,10 +102,44 @@ export const Field = forwardRef<any, TextInputProps & { label?: string }>(functi
   );
 });
 
-/** .avatar: the person's first letter on their colour (always the same for the same name), or a group's icon. */
-export function Avatar({ name, group, size = 48 }: { name: string; group?: boolean; size?: number }) {
+/**
+ * .avatar: the person's profile photo, else their first letter on their colour (always the same for the same name).
+ * A group: its photo, else (as WeChat) a grid of its members' pictures (faces), else the group icon.
+ */
+export function Avatar({ name, group, size = 48, photo, faces }: { name: string; group?: boolean; size?: number; photo?: string | null; faces?: { name: string; avatar?: string }[] }) {
   const c = useColors();
+  const { server } = useApp();
   const big = size >= 48;
+  const radius = group ? Math.round(size * 0.29) : size / 2;
+  if (photo) {
+    return <Image accessibilityElementsHidden source={{ uri: `${server}/api/chat-file/${photo}` }} style={{ width: size, height: size, borderRadius: radius, backgroundColor: c.surface, flexShrink: 0 }} resizeMode="cover" />;
+  }
+  if (group && faces?.length) {
+    // (WeChat's: 2 across for up to 4, 3 across for more; centred rows, a little gap.)
+    const n = Math.min(9, faces.length), per = n <= 4 ? 2 : 3, gap = Math.max(1, size * 0.04);
+    const cell = (size - gap * (per + 1)) / per;
+    const rows: (typeof faces)[] = [];
+    const list = faces.slice(0, n);
+    const first = n % per || per;
+    rows.push(list.slice(0, first));
+    for (let i = first; i < n; i += per) rows.push(list.slice(i, i + per));
+    return (
+      <View accessibilityElementsHidden importantForAccessibility="no"
+        style={{ width: size, height: size, borderRadius: radius, backgroundColor: c.surface, overflow: 'hidden', justifyContent: 'center', gap, padding: gap, flexShrink: 0 }}>
+        {rows.map((r, i) => (
+          <View key={i} style={{ flexDirection: 'row', justifyContent: 'center', gap }}>
+            {r.map((f, j) => f.avatar ? (
+              <Image key={j} source={{ uri: `${server}/api/chat-file/${f.avatar}` }} style={{ width: cell, height: cell, borderRadius: 2 }} resizeMode="cover" />
+            ) : (
+              <View key={j} style={{ width: cell, height: cell, borderRadius: 2, backgroundColor: avatarColor(f.name || '?', c.scheme), alignItems: 'center', justifyContent: 'center' }}>
+                <T style={{ color: c.text, fontSize: Math.max(8, cell * 0.5), fontWeight: '600', lineHeight: cell }}>{([...(f.name || '?')][0] || '?').toUpperCase()}</T>
+              </View>
+            ))}
+          </View>
+        ))}
+      </View>
+    );
+  }
   return (
     <View
       accessibilityElementsHidden

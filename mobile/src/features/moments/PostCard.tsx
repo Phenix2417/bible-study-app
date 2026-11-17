@@ -72,7 +72,7 @@ function PostCard({ p }: { p: Post }) {
   };
   return (
     <View testID="moment-post" style={[styles.item, { borderBottomColor: c.border }]}>
-      <Avatar name={who(p.user)} size={44} />
+      <Avatar name={who(p.user)} size={44} photo={p.user.avatar} />
       <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
         <T style={[styles.name, { color: c.primary }]}>{who(p.user)}</T>
         {p.body.trim() ? <T style={[styles.body, { color: c.text }]} selectable>{p.body}</T> : null}
@@ -200,7 +200,7 @@ function NoteRow({ n }: { n: NoteItem }) {
   const open = () => goToBible(goTo, { book: x.book, chapter: x.chapter, verse: x.verseStart });
   return (
     <Pressable testID="moment-note" onPress={open} style={[styles.item, { borderBottomColor: c.border }]}>
-      <Avatar name={who(n.user)} size={44} />
+      <Avatar name={who(n.user)} size={44} photo={n.user.avatar} />
       <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
         <T style={{ color: c.text, fontSize: 15 }}>
           <T style={[styles.name, { color: c.primary }]}>{who(n.user)}</T>

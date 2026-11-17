@@ -46,7 +46,12 @@ function cleanDisplayName(v) {
   if ([...s].length > MAX_DISPLAY_NAME) throw new HttpError(400, `Display name can be at most ${MAX_DISPLAY_NAME} characters`);
   return s;
 }
-const userOut = (id, username, displayName) => ({ id, username, displayName: displayName || username });
+// (avatar: their profile photo, a chat file's id — looked up by the server that's running, see createServer.)
+let avatarOf = (_id) => null;
+const userOut = (id, username, displayName) => {
+  const avatar = avatarOf(id);
+  return { id, username, displayName: displayName || username, ...(avatar ? { avatar } : {}) };
+};
 // The commentaries a person keeps in their list, in their order. null = never customised (the app picks defaults).
 // (Built-in commentaries by name; a person's own as "u-" and 12 hex digits.)
 const OWN_COMMENTARY = /^u-[0-9a-f]{12}$/;
@@ -146,6 +151,7 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     chatFile: q('SELECT * FROM chat_files WHERE id = ?'),
     // A month after it's sent, a chat file goes, a book's cover too (the one copy of a book's bytes stays while a shelf has it).
     oldChatFiles: q(`SELECT id FROM chat_files cf WHERE created_at < ?
+      AND NOT EXISTS (SELECT 1 FROM users u WHERE u.avatar = cf.id) AND NOT EXISTS (SELECT 1 FROM chat_groups g2 WHERE g2.avatar = cf.id)
       AND NOT EXISTS (SELECT 1 FROM posts p, json_each(p.files) j WHERE p.files IS NOT NULL AND p.deleted_at IS NULL AND json_extract(j.value, '$.id') = cf.id) LIMIT 500`),
     deleteChatFile: q('DELETE FROM chat_files WHERE id = ?'),
     setChatFileMeta: q('UPDATE chat_files SET meta = ? WHERE id = ?'),
@@ -156,6 +162,7 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.file IS NOT NULL AND json_extract(m.file, '$.id') = cf.id)
       AND NOT EXISTS (SELECT 1 FROM chat_group_messages g WHERE g.file IS NOT NULL AND json_extract(g.file, '$.id') = cf.id)
       AND NOT EXISTS (SELECT 1 FROM chat_files b WHERE b.meta IS NOT NULL AND json_extract(b.meta, '$.cover') = cf.id)
+      AND NOT EXISTS (SELECT 1 FROM users u WHERE u.avatar = cf.id) AND NOT EXISTS (SELECT 1 FROM chat_groups g2 WHERE g2.avatar = cf.id)
       AND NOT EXISTS (SELECT 1 FROM posts p, json_each(p.files) j WHERE p.files IS NOT NULL AND p.deleted_at IS NULL AND json_extract(j.value, '$.id') = cf.id) LIMIT 500`),
     chatBytes: q('SELECT COALESCE(SUM(size), 0) AS total FROM chat_files WHERE user_id = ?'),
     lastMessage: q(`SELECT * FROM messages WHERE (from_id = :me AND to_id = :other) OR (from_id = :other AND to_id = :me) ORDER BY id DESC LIMIT 1`),
@@ -445,6 +452,16 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     return meta.title || meta.cover ? JSON.stringify(meta) : null;
   }
 
+  // Whose profile photo is which file (for userOut, everywhere a person is shown).
+  const avatarRow = db.prepare('SELECT avatar FROM users WHERE id = ?');
+  avatarOf = (id) => avatarRow.get(id)?.avatar || null;
+  // A picture to use as a profile or group photo: one this person uploaded (null/absent: none).
+  function avatarFile(file, me) {
+    if (!file) return null;
+    const f = /^[0-9a-f]{32}$/.test(file.id || '') && stmt.chatFile.get(file.id);
+    if (!f || f.kind !== 'image' || f.user_id !== me || !chatFileAlive(f)) throw new HttpError(400, 'Choose a photo');
+    return f.id;
+  }
   /* Plans and Moments helpers. */
   const friendIds = (me) => new Set(friendsPayload(me).friends.map((u) => u.id));
   const planOf = (me, id) => {
@@ -546,7 +563,7 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     if (!g || !stmt.member.get(g.id, me)) throw new HttpError(404, 'Group not found');
     return g;
   }
-  const groupOut = (g) => ({ id: g.id, name: g.name, ownerId: g.created_by ?? null, notice: g.notice || '', noticeAt: g.notice_at || null,
+  const groupOut = (g) => ({ id: g.id, name: g.name, ownerId: g.created_by ?? null, notice: g.notice || '', noticeAt: g.notice_at || null, ...(g.avatar ? { avatar: g.avatar } : {}),
     members: stmt.members.all(g.id).map((u) => userOut(u.id, u.username, u.display_name)) });
   // The group's owner (群主): who made it; once they've left, anyone in it can do what the owner does.
   const ownsGroup = (g, me) => g.created_by === me || !g.created_by || !stmt.member.get(g.id, g.created_by);
@@ -1222,6 +1239,18 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       return { settings: s };
     }],
     // Change any of: displayName, commentaries. Fields left out stay as they are.
+    // My profile photo (a picture I uploaded to chat; null takes it away).
+    ['PUT', /^\/api\/me\/avatar$/, ({ me, body }) => {
+      db.prepare('UPDATE users SET avatar = ? WHERE id = ?').run(avatarFile(body.file, me.id), me.id);
+      return { user: meOut(stmt.meRow.get(me.id)) };
+    }, true],
+    // A group's photo (its owner sets it; null: back to its members' pictures).
+    ['PUT', /^\/api\/groups\/(\d+)\/avatar$/, ({ me, params: [id], body }) => {
+      const g = groupFor(me.id, id);
+      if (!ownsGroup(g, me.id)) throw new HttpError(403, 'Only the group owner can change the group photo');
+      db.prepare('UPDATE chat_groups SET avatar = ? WHERE id = ?').run(avatarFile(body.file, me.id), g.id);
+      return { group: groupOut(stmt.group.get(g.id)) };
+    }, true],
     ['PUT', /^\/api\/me$/, ({ me, body }) => {
       if ('displayName' in body) stmt.setDisplayName.run(cleanDisplayName(body.displayName), me.id);
       if ('commentaries' in body) stmt.setCommentaryPrefs.run(JSON.stringify(cleanCommentaryList(body.commentaries)), me.id);
@@ -1621,7 +1650,8 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       const f = stmt.chatFile.get(id), disk = f && chatFiles && await chatFiles.read(id);
       if (!disk) throw new HttpError(404, 'File not found');
       // (A picture or video in a Moments post is kept as long as the post is.)
-      if (!chatFileAlive(f) && !db.prepare(`SELECT 1 FROM posts p, json_each(p.files) j WHERE p.files IS NOT NULL AND p.deleted_at IS NULL AND json_extract(j.value, '$.id') = ? LIMIT 1`).get(f.id)) throw new HttpError(404, 'This file has expired');
+      if (!chatFileAlive(f) && !db.prepare(`SELECT 1 FROM posts p, json_each(p.files) j WHERE p.files IS NOT NULL AND p.deleted_at IS NULL AND json_extract(j.value, '$.id') = ? LIMIT 1`).get(f.id)
+        && !db.prepare('SELECT 1 FROM users WHERE avatar = ? UNION SELECT 1 FROM chat_groups WHERE avatar = ? LIMIT 1').get(f.id, f.id)) throw new HttpError(404, 'This file has expired');
       const show = f.kind !== 'file';
       return { file: disk.file, size: disk.size, ranges: true, headers: { 'Content-Type': f.type, 'Cache-Control': 'private, max-age=31536000, immutable',
         'Content-Disposition': `${show ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
@@ -1651,7 +1681,8 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
         from: m.username && m.from_id !== me.id ? userOut(m.from_id, m.username, m.display_name) : null } : null);
       const prefs = new Map(stmt.myPrefs.all(me.id).map((p) => [`${p.kind}-${p.chat_id}`, p]));
       // (A cleared chat leaves the list until a newer message comes.)
-      const shown = (p, m) => (!p?.hidden_before ? m : m && m.id > p.hidden_before ? m : undefined);
+      // (undefined: hidden; null: shown with no messages yet — a new group, a friend not written to.)
+      const shown = (p, m) => (!p?.hidden_before ? m || null : m && m.id > p.hidden_before ? m : undefined);
       const extra = (p) => ({ pinned: !!p?.pinned_at, pinnedAt: p?.pinned_at || 0, muted: !!p?.muted, markedUnread: !!p?.marked_unread });
       const chats = [
         ...f.friends.map((u) => {
@@ -1660,7 +1691,9 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
         }),
         ...stmt.myGroups.all({ me: me.id }).map((g) => {
           const p = prefs.get(`group-${g.id}`), m = shown(p, stmt.lastGroupMessage.get(g.id));
+          // (Its photo, else WeChat's picture of its members: the first nine's photos or letters.)
           return m === undefined ? null : { kind: 'group', id: g.id, name: g.name, members: g.member_count, unread: g.unread,
+            ...(g.avatar ? { avatar: g.avatar } : { faces: stmt.members.all(g.id).slice(0, 9).map((u) => ({ name: u.display_name || u.username, ...(avatarOf(u.id) ? { avatar: avatarOf(u.id) } : {}) })) }),
             last: preview(m), createdAt: g.created_at, ...extra(p),
             ...(g.unread && stmt.mentionedSince.get({ group: g.id, after: g.last_read, me: me.id }) ? { mentioned: true } : {}) };
         }),

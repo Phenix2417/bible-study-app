@@ -55,6 +55,19 @@ export function useLang(): Lang {
 
 // Exact strings (from public/i18n.js).
 const ZH: Record<string, string> = {
+  // (Profile and group photos.)
+  "Profile photo": "头像",
+  "Uploading…": "正在上传…",
+  "Change photo": "更换头像",
+  "Choose a photo": "选择头像",
+  "Profile photo saved": "头像已保存",
+  "Profile photo removed": "头像已移除",
+  "Group photo": "群头像",
+  "Choose a new photo": "选择新照片",
+  "Use members' pictures": "使用群成员头像",
+  "Group photo saved": "群头像已保存",
+  "Group photo removed": "群头像已移除",
+
   "Retry": "重试",
   // (Plan and Moments tabs.)
   "Plan": "计划",

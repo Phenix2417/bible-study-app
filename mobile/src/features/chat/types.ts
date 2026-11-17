@@ -75,12 +75,14 @@ export type LastMessage = {
 
 export type ChatSummary =
   | ({ kind: 'friend'; id: number; user: FriendUser; name: string; unread: number; last: LastMessage | null } & ChatPrefs)
-  | ({ kind: 'group'; id: number; name: string; members: number; unread: number; last: LastMessage | null; createdAt?: number } & ChatPrefs);
+  | ({ kind: 'group'; id: number; name: string; members: number; unread: number; last: LastMessage | null; createdAt?: number; avatar?: string; faces?: Face[] } & ChatPrefs);
+/** A group member as its picture shows them (WeChat's grid of members, when the group has no photo of its own). */
+export type Face = { name: string; avatar?: string };
 
 export type ChatsPayload = { chats: ChatSummary[]; incoming: ChatUser[]; outgoing: ChatUser[] };
 
 /** A group: its owner (群主, who made it) and notice (群公告). */
-export type Group = { id: number; name: string; members: ChatUser[]; ownerId?: number | null; notice?: string; noticeAt?: number | null };
+export type Group = { id: number; name: string; members: ChatUser[]; ownerId?: number | null; notice?: string; noticeAt?: number | null; avatar?: string };
 /** A message found by searching chat history, and the chat it's in. */
 export type SearchHit = { chat: ChatTarget; message: Message };
 

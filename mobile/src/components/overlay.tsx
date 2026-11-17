@@ -239,10 +239,11 @@ export function FilledButton({ label, onPress, danger, disabled, style, textStyl
   );
 }
 /** .tonal-btn: the pill colour, the text's colour; 22 round, 10px 18px. */
-export function TonalButton({ label, onPress, disabled, style, textStyle, raw, children }: { label: string; onPress: () => void; disabled?: boolean; style?: ViewStyle; textStyle?: TextStyle; raw?: boolean; children?: ReactNode }) {
+export function TonalButton({ label, onPress, disabled, style, textStyle, raw, children, testID }: { label: string; onPress: () => void; disabled?: boolean; style?: ViewStyle; textStyle?: TextStyle; raw?: boolean; children?: ReactNode; testID?: string }) {
   const c = useColors();
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
       onPress={onPress}
       disabled={disabled}

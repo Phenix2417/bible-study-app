@@ -139,6 +139,17 @@ the full screen height; from there down 60+ shrinks it back, and past its size +
 down from its top (PanResponder). Spacing unchanged (31 from the top edge to the content). A new sheet kind should use
 the hook too.
 
+## Profile and group photos (v389)
+
+The owner asked for chat to have its own avatars, groups too. `users.avatar` / `chat_groups.avatar` (a chat file id,
+uploaded like a Moments photo and kept — never purged or swept, still served — while in use). Every `userOut` carries
+`avatar` (looked up in `avatarOf`, set by createServer), so a person's photo shows wherever they do. Set: Account →
+Profile photo (`PUT /api/me/avatar`); a group's: ⋯ → Group photo, owner only (`PUT /api/groups/:id/avatar`). A group
+without its own photo shows WeChat's grid of its first nine members' pictures (`faces` in `/api/chats`).
+`Avatar` (`features/chat/ui.tsx`) takes `photo` and `faces`. Tests in `test/wechat.test.js` (with a chat file store).
+Also fixed then: since v384 a chat with no messages yet (a new group, a friend never written to) was missing from
+the chat list (`shown` in `/api/chats` took "no last message" for "cleared").
+
 ## Gotchas learned
 
 - Agent worktrees whose `mobile/node_modules` is a symlink to the main repo's bundle the **main** repo's source

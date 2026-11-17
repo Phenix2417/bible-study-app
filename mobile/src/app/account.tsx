@@ -8,6 +8,8 @@ import { FilledButton, RouteSheet, SheetActions, SheetTitle, TextButton, toast, 
 import { Card, NO_RING } from '../components/ui';
 import { t, useLang } from '../lib/i18n';
 import { useApp, type User } from '../state/AppState';
+import { Avatar } from '../features/chat/ui';
+import { choosePhoto } from '../features/chat/photo';
 import { useColors } from '../theme';
 
 const SIZE_MIN = 16;
@@ -36,12 +38,39 @@ export default function Account() {
     }
     setBusy(false);
   };
+  // The profile photo (shown to friends in chat, Moments and members' lists).
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const setPhoto = async (file: string | null) => {
+    try {
+      const r = await api<{ user: User }>('PUT', '/api/me/avatar', { file: file ? { id: file } : null });
+      updateUser({ id: r.user.id, username: r.user.username, displayName: r.user.displayName, avatar: r.user.avatar });
+      toast(file ? 'Profile photo saved' : 'Profile photo removed');
+    } catch (e: any) {
+      toast(app.offline ? "You're offline. Try again when connected." : e?.message || "Couldn't save.");
+    }
+  };
+  const changePhoto = async () => {
+    const id = await choosePhoto(app.server, api, setPhotoBusy);
+    if (id) await setPhoto(id);
+  };
   const size = prefs.fontSize;
   const setSize = (d: number) => app.setPrefs({ fontSize: Math.max(SIZE_MIN, Math.min(SIZE_MAX, size + d)) });
 
   return (
     <RouteSheet label="Account">
       <SheetTitle>{t('Account')}</SheetTitle>
+      <Card style={styles.card}>
+        <View testID="profile-photo" style={styles.photoRow}>
+          <Avatar name={user?.displayName || user?.username || '?'} photo={user?.avatar} size={64} />
+          <View style={{ flex: 1, gap: 6, alignItems: 'flex-start' }}>
+            <Text style={[styles.rowLabel, { color: c.text }]}>{t('Profile photo')}</Text>
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+              <TonalButton testID="photo-change" label={photoBusy ? 'Uploading…' : user?.avatar ? 'Change photo' : 'Choose a photo'} onPress={changePhoto} disabled={photoBusy} />
+              {user?.avatar ? <TextButton label="Remove" onPress={() => setPhoto(null)} /> : null}
+            </View>
+          </View>
+        </View>
+      </Card>
       <Card style={styles.card}>
         {/* .field (margin 0): its name, then .inline-field — the box and Save */}
         <Text style={[styles.label, { color: c.muted }]}>{t('Display name (any language)')}</Text>
@@ -91,6 +120,7 @@ export default function Account() {
 }
 
 const styles = StyleSheet.create({
+  photoRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   // .card { surface; 24 round; 18px; margin-bottom 14px } (in a sheet)
   card: { gap: 0, marginBottom: 14 },
   label: { fontSize: 14, lineHeight: 20.3, marginBottom: 6 },

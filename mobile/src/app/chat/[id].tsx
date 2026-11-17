@@ -38,8 +38,9 @@ import { KEYBOARD_BEHAVIOR, useKeyboard } from '../../lib/keyboard';
 import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
-import { Avatar, Row, chooseChat, groupMembersSheet } from '../../features/chat/components';
+import { Avatar, Row, chooseChat, groupMembersSheet, menuSheet } from '../../features/chat/components';
 import { EmojiPanel, backspace } from '../../features/chat/emoji';
+import { choosePhoto } from '../../features/chat/photo';
 import { HoldToTalk, TalkOverlay, type TalkState } from '../../features/chat/holdToTalk';
 import { ExpiryLine, FileView, LinkEmbeds, VerseCard, fileActions } from '../../features/chat/content';
 import { avatarColor, convKey, dayLine, displayName, fileLabel, linkParts, noteVerse, splitQuote, verseRef } from '../../features/chat/format';
@@ -344,7 +345,7 @@ export default function Conversation() {
           />
         ) : null}
         {others.map((u) => (
-          <Row key={u.id} testID="mention-row" onPress={() => { close(); addMention(u.id, displayName(u), typed.endsWith('@')); }} left={<Avatar name={displayName(u)} />} title={displayName(u)} sub={`@${u.username}`} />
+          <Row key={u.id} testID="mention-row" onPress={() => { close(); addMention(u.id, displayName(u), typed.endsWith('@')); }} left={<Avatar name={displayName(u)} photo={u.avatar} />} title={displayName(u)} sub={`@${u.username}`} />
         ))}
       </>
     ), { label: 'Choose who to mention' });
@@ -566,6 +567,7 @@ export default function Conversation() {
             ? [
                 { id: 'group-members', label: 'Members', icon: 'friends' as IconName, run: groupMembers },
                 { id: 'group-notice', label: 'Group notice', icon: 'megaphone' as IconName, run: editNotice },
+                ...(iOwn ? [{ id: 'group-photo', label: 'Group photo', icon: 'image' as IconName, run: groupPhoto }] : []),
                 { id: 'group-rename', label: 'Rename group', icon: 'pencil' as IconName, run: renameGroup },
               ]
             : [{ id: 'friend-share', label: 'Can see my notes', icon: 'notes' as IconName, toggle: { get: () => !!friendUser?.sharing, set: setSharing } }]),
@@ -628,6 +630,25 @@ export default function Conversation() {
       />
     ), { label: 'Group notice' });
   }
+  // The group's photo (its owner): a new one, or back to its members' pictures.
+  async function setGroupPhoto(file: string | null) {
+    try {
+      const r = await api<{ group: Group }>('PUT', `/api/groups/${chat!.id}/avatar`, { file: file ? { id: file } : null });
+      setGroup(r.group);
+      refreshChats(api);
+      toast(file ? 'Group photo saved' : 'Group photo removed');
+    } catch (e: any) {
+      toast(e?.message || 'Something went wrong.');
+    }
+  }
+  function groupPhoto() {
+    const choose = async () => { const id = await choosePhoto(server, api); if (id) setGroupPhoto(id); };
+    if (!group?.avatar) return choose();
+    menuSheet(t('Group photo'), [
+      { label: 'Choose a new photo', icon: 'image', run: choose },
+      { label: "Use members' pictures", icon: 'friends', run: () => setGroupPhoto(null) },
+    ]);
+  }
   async function removeMember(u: { id: number; displayName?: string; username?: string }) {
     const ok = await confirmSheet({ title: `${t('Remove')} ${displayName(u)}?`, message: t('They will leave this group.'), action: 'Remove' });
     if (!ok) return;
@@ -676,7 +697,7 @@ export default function Conversation() {
         {(group?.members || []).map((u) => (
           <Row
             key={u.id}
-            left={<Avatar name={displayName(u)} />}
+            left={<Avatar name={displayName(u)} photo={u.avatar} />}
             title={displayName(u)}
             sub={`@${u.username}${u.id === group?.ownerId ? ` · ${t('Owner')}` : ''}`}
             right={iOwn && u.id !== user?.id ? <TextBtn label={t('Remove')} danger onPress={() => { close(); removeMember(u); }} /> : null}
@@ -1174,7 +1195,7 @@ function MessageLine({
   atNames?: string[] | null;
   onAvatarHold?: () => void;
   m: Message;
-  from: { displayName?: string; username?: string } | null;
+  from: { displayName?: string; username?: string; avatar?: string } | null;
   group: boolean;
   here: string;
   flash: boolean;
@@ -1290,10 +1311,10 @@ function MessageLine({
         <>
           {onAvatarHold ? (
             <Pressable accessibilityRole="button" accessibilityLabel={`@${displayName(from)}`} onLongPress={onAvatarHold} delayLongPress={450}>
-              <Avatar name={displayName(from) || '?'} size={36} />
+              <Avatar name={displayName(from) || '?'} size={36} photo={from?.avatar} />
             </Pressable>
           ) : (
-            <Avatar name={displayName(from) || '?'} size={36} />
+            <Avatar name={displayName(from) || '?'} size={36} photo={from?.avatar} />
           )}
           <View style={styles.col}>
             {group ? <T style={{ color: c.muted, fontSize: 12 }}>{from ? displayName(from) : '—'}</T> : null}

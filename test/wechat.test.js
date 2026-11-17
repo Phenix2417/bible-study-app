@@ -4,10 +4,16 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../server/db.js';
 import { createServer } from '../server/app.js';
+import { createChatFileStore } from '../server/chatfiles.js';
+import { createBlobStore } from '../server/blobs.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 let server, base;
 before(async () => {
-  server = createServer(openDb(':memory:'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wx-'));
+  server = createServer(openDb(':memory:'), { chatFiles: createChatFileStore({ dir: path.join(root, 'chat'), blobs: createBlobStore({ dir: path.join(root, 'blobs') }) }) });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -101,4 +107,27 @@ test('search history and page back through older messages', async () => {
   assert.equal(hits[0].message.from.username, 'ws_a');
   assert.equal((await api('GET', `/api/chat-search?q=100%25&chat=group-1`, { token: b.token })).data.results.length, 0);
   assert.equal((await api('GET', `/api/chat-search?q=${encodeURIComponent('%')}`, { token: b.token })).data.results.length, 1); // (% is literal)
+});
+
+test('profile and group photos', async () => {
+  const a = await reg('av_a'), b = await reg('av_b');
+  await friends(a, b);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const up = await fetch(`${base}/api/chat-files?name=me.png&type=image/png`, { method: 'POST', headers: { Authorization: `Bearer ${a.token}` }, body: png });
+  const file = (await up.json()).file;
+  assert.equal(file.kind, 'image');
+  const me = (await api('PUT', '/api/me/avatar', { token: a.token, body: { file: { id: file.id } } })).data.user;
+  assert.equal(me.avatar, file.id);
+  // friends see it on me
+  assert.equal((await api('GET', '/api/friends', { token: b.token })).data.friends.find((u) => u.id === a.user.id).avatar, file.id);
+  // b can't use a's file
+  assert.equal((await api('PUT', '/api/me/avatar', { token: b.token, body: { file: { id: file.id } } })).status, 400);
+  const g = (await api('POST', '/api/groups', { token: a.token, body: { name: 'G', members: [b.user.id] } })).data.group;
+  let chat = (await api('GET', '/api/chats', { token: b.token })).data.chats.find((x) => x.kind === 'group');
+  assert.ok(chat.faces.some((f) => f.avatar === file.id)); assert.equal(chat.avatar, undefined);
+  assert.equal((await api('PUT', `/api/groups/${g.id}/avatar`, { token: b.token, body: { file: { id: file.id } } })).status, 403);
+  assert.equal((await api('PUT', `/api/groups/${g.id}/avatar`, { token: a.token, body: { file: { id: file.id } } })).data.group.avatar, file.id);
+  chat = (await api('GET', '/api/chats', { token: b.token })).data.chats.find((x) => x.kind === 'group');
+  assert.equal(chat.avatar, file.id);
+  assert.equal((await api('PUT', '/api/me/avatar', { token: a.token, body: { file: null } })).data.user.avatar, undefined);
 });
