@@ -28,7 +28,7 @@ import { shelfHooks } from './hooks';
 import { useLiveFriendNotes } from './liveNotes';
 import { libraryApi } from './local';
 import { BookNoteCard, noteTime } from './noteCards';
-import { PageView, partOfAnchor, partRanges } from './PageView';
+import { PageView, partOfAnchor, partRanges, wordPress } from './PageView';
 import {
   BottomBar, ContentsList, EASE, GesturesSheet, GoToSheet, Handle, ProgressLine, ReaderPage, RunningHead, SelectionBubble, SizePanel, TopBarSlide,
   pctText, useBarsAnim, type BubblePlace,
@@ -468,11 +468,19 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
       const mark = web ? (target?.closest?.('[data-note]') as HTMLElement | null)?.dataset.note : null;
       if (mark) { const [v, w] = mark.split(':').map(Number); press.current = null; setTimeout(() => setNotesAt({ verse: v, word: w }), 0); return false; }
       nativeWord.current = null;
+      if (!web) {
+        // (The word pressed, from what the press landed on — see `wordPress` in PageView.)
+        const m = /^w-(\d+)-(\d+)$/.exec(String((e.target as unknown as { id?: unknown } | null)?.id ?? ''));
+        if (m) { wordPress.byTarget = true; nativeWord.current = { verse: +m[1], word: +m[2] }; }
+      }
       const p: Press = { x, y, t: touchTime(e), word, link, sliding: false, moved: false, horiz: null, dx: 0, timer: null, lastX: x, lastY: y };
       press.current = p;
       p.timer = setTimeout(() => {
         p.timer = null;
         const w = p.word || nativeWord.current;
+        // (Held, and no word found while words have no press handler of their own: this phone doesn't say what a press
+        // landed on after all — words get their handlers back, and the page is drawn again with them.)
+        if (!w && !web && wordPress.byTarget && press.current === p && !p.moved) { wordPress.byTarget = false; pagesReady((n) => n + 1); return; }
         if (press.current !== p || p.moved || !w) return;
         p.sliding = true;
         p.word = w;

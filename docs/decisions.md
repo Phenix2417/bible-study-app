@@ -252,6 +252,15 @@ after a turn the app is busy drawing the new page and runs a tap's start and end
 quick tap looked long (> 350 / 600 ms) and was dropped — both readers now time a tap by the touch events' own
 `timestamp` (`touchTime`).
 
+**Book reader as fast as the Bible (v406)**, "Bible reader is way faster than text reader": on phones every word of a
+book was a `<Text onPressIn>` (to know which word a press was on) — a pressable Text runs its own pressability hooks,
+thousands per chapter; the Bible's words have none. Now a press's own target tells the word: Fabric's touch lands on
+the nested word Text, whose element's `id` is its nativeID `w-blk-word` (ReactNativeElement `id` = `props.id ??
+nativeID`). `wordPress.byTarget` (`PageView.tsx`) starts false (words keep onPressIn); the first press whose
+`e.target.id` is `w-…` sets it, and from then on words are drawn without handlers (it's in the parts' `sig`, so pages
+redraw). If a long press finds no word while it's on, it turns itself off again and the page is redrawn with handlers.
+Not checked on a device: if selecting by holding a word in a book stops working on the phone, look here first.
+
 ## Draggable sheets (v388)
 
 The owner asked for every pop-up panel to be draggable. `components/sheetDrag.tsx` (`useSheetDrag` + `DragBar`) is

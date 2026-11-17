@@ -85,6 +85,14 @@ function blockLook(tag: string, d: Draw): { text: TextStyle; mt: number; mb: num
   return { text: base, mt: 0, mb: 0 };
 }
 
+/**
+ * Phones: which word a press is on. At first each word tells it itself (its own onPressIn) — but that makes every word
+ * a pressable element of its own, thousands a chapter, and the book reader slow. A press also says what it landed on
+ * (the touched word's element, whose id is its nativeID `w-…`): once a press has shown that it does on this phone
+ * (BookReader sets `byTarget`), words are drawn without a handler of their own.
+ */
+export const wordPress = { byTarget: false };
+
 function drawText(n: PText, d: Draw, inLink: boolean, key: string): ReactNode {
   const w = d.ix.tokensOf.get(n);
   if (!w) return n.s.replace(/\s+/g, ' ');
@@ -101,7 +109,7 @@ function drawText(n: PText, d: Draw, inLink: boolean, key: string): ReactNode {
     const ww = tok.w;
     const word = (
       <Text key={`${key}w${i}`} nativeID={`w-${blk}-${ww}`} style={d.wordStyle(blk, ww, d.fs || d.fontSize)}
-        {...(!web && !inLink && d.onWordIn ? { onPressIn: () => d.onWordIn!(blk, ww) } : {})}>
+        {...(!web && !inLink && d.onWordIn && !wordPress.byTarget ? { onPressIn: () => d.onWordIn!(blk, ww) } : {})}>
         {tok.s}
       </Text>
     );
@@ -260,7 +268,7 @@ export function PageView({ root, ranges, sigOf, onPartLayout, firstChars, onlyCh
   }, [upTo, total, root, onlyChars]);
   // (Each part drawn afresh when its look changes; its margins collapse with the parts beside it, the first's top kept.)
   const parts = upTo >= total ? root.children : root.children.slice(0, upTo);
-  const sigs = parts.map((_, k) => `${sigOf(ranges[k])}|${d.fontSize}|${d.c.scheme}|${d.zh}`);
+  const sigs = parts.map((_, k) => `${sigOf(ranges[k])}|${d.fontSize}|${d.c.scheme}|${d.zh}|${wordPress.byTarget}`);
   // A part is laid out (drawPart) only when its look changed — the same rule `Part` redraws by — so the reader's other
   // renders (the bars, the selection's handles, the progress) don't lay out the whole chapter again for nothing.
   const cache = useRef<{ root: PEl | null; parts: Map<number, { sig: string; drawn: Drawn | null }> }>({ root: null, parts: new Map() });
