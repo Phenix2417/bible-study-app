@@ -145,7 +145,8 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     addChatFile: q('INSERT INTO chat_files (id, user_id, name, type, kind, size, duration, created_at, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
     chatFile: q('SELECT * FROM chat_files WHERE id = ?'),
     // A month after it's sent, a chat file goes, a book's cover too (the one copy of a book's bytes stays while a shelf has it).
-    oldChatFiles: q('SELECT id FROM chat_files WHERE created_at < ? LIMIT 500'),
+    oldChatFiles: q(`SELECT id FROM chat_files cf WHERE created_at < ?
+      AND NOT EXISTS (SELECT 1 FROM posts p, json_each(p.files) j WHERE p.files IS NOT NULL AND p.deleted_at IS NULL AND json_extract(j.value, '$.id') = cf.id) LIMIT 500`),
     deleteChatFile: q('DELETE FROM chat_files WHERE id = ?'),
     setChatFileMeta: q('UPDATE chat_files SET meta = ? WHERE id = ?'),
     myChatFileBySha: q('SELECT * FROM chat_files WHERE user_id = ? AND sha256 = ? AND size = ? ORDER BY created_at DESC LIMIT 1'),
@@ -154,7 +155,8 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     unusedChatFiles: q(`SELECT id FROM chat_files cf WHERE created_at < ?
       AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.file IS NOT NULL AND json_extract(m.file, '$.id') = cf.id)
       AND NOT EXISTS (SELECT 1 FROM chat_group_messages g WHERE g.file IS NOT NULL AND json_extract(g.file, '$.id') = cf.id)
-      AND NOT EXISTS (SELECT 1 FROM chat_files b WHERE b.meta IS NOT NULL AND json_extract(b.meta, '$.cover') = cf.id) LIMIT 500`),
+      AND NOT EXISTS (SELECT 1 FROM chat_files b WHERE b.meta IS NOT NULL AND json_extract(b.meta, '$.cover') = cf.id)
+      AND NOT EXISTS (SELECT 1 FROM posts p, json_each(p.files) j WHERE p.files IS NOT NULL AND p.deleted_at IS NULL AND json_extract(j.value, '$.id') = cf.id) LIMIT 500`),
     chatBytes: q('SELECT COALESCE(SUM(size), 0) AS total FROM chat_files WHERE user_id = ?'),
     lastMessage: q(`SELECT * FROM messages WHERE (from_id = :me AND to_id = :other) OR (from_id = :other AND to_id = :me) ORDER BY id DESC LIMIT 1`),
     // Group chats
@@ -441,6 +443,57 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     const c = /^[0-9a-f]{32}$/.test(cover || '') && stmt.chatFile.get(cover);
     const meta = { title: cleanText(title, 200), author: cleanText(author, 120), ...(c && c.kind === 'image' && c.user_id === me ? { cover: c.id } : {}), ...(bible !== undefined ? { bible: bible === true || bible === 'true' } : {}) };
     return meta.title || meta.cover ? JSON.stringify(meta) : null;
+  }
+
+  /* Plans and Moments helpers. */
+  const friendIds = (me) => new Set(friendsPayload(me).friends.map((u) => u.id));
+  const planOf = (me, id) => {
+    const p = db.prepare('SELECT * FROM reading_plans WHERE id = ? AND user_id = ?').get(Number(id), me);
+    if (!p) throw new HttpError(404, 'Plan not found');
+    return p;
+  };
+  const planOut = (p) => ({ id: p.id, template: p.template || null, title: p.title, startDay: p.start_day, total: p.total,
+    ...(p.items ? { items: JSON.parse(p.items) } : {}), done: JSON.parse(p.done || '[]'), createdAt: p.created_at, finishedAt: p.finished_at || null });
+  const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+  function cleanPlan(b, old) {
+    const title = cleanText(b.title, 80);
+    if (!title) throw new HttpError(400, 'Give the plan a name');
+    const startDay = DAY_RE.test(b.startDay || '') ? b.startDay : new Date().toISOString().slice(0, 10);
+    const template = old ? old.template : (/^[\w-]{2,40}$/.test(b.template || '') ? b.template : null);
+    if (template) {
+      const total = Number.isInteger(b.total) && b.total >= 1 && b.total <= 2000 ? b.total : old?.total;
+      if (!total) throw new HttpError(400, 'Invalid plan');
+      return { template, title, startDay, total, items: null };
+    }
+    const raw = Array.isArray(b.items) ? b.items.slice(0, 1000) : [];
+    const items = raw.map((x, i) => {
+      const r = x?.ref && BOOK_IDS.has(x.ref.book) && Number.isInteger(x.ref.chapter) && x.ref.chapter >= 1 && x.ref.chapter <= 150
+        ? { book: x.ref.book, chapter: x.ref.chapter, ...(Number.isInteger(x.ref.toChapter) && x.ref.toChapter > x.ref.chapter && x.ref.toChapter <= 150 ? { toChapter: x.ref.toChapter } : {}) } : null;
+      return { id: /^[\w-]{1,40}$/.test(x?.id || '') ? x.id : `i${i}`, text: cleanText(x?.text, 200), ...(r ? { ref: r } : {}), ...(DAY_RE.test(x?.date || '') ? { date: x.date } : {}) };
+    }).filter((x) => x.text || x.ref);
+    if (!items.length) throw new HttpError(400, 'Add at least one thing to read');
+    return { template: null, title, startDay, total: items.length, items };
+  }
+  const postRow = (id) => db.prepare('SELECT p.*, u.username, u.display_name FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?').get(Number(id));
+  // A post I can see: mine or a friend's, not deleted.
+  function seePost(me, id) {
+    const p = postRow(id);
+    if (!p || p.deleted_at || (p.user_id !== me && !friendIds(me).has(p.user_id))) throw new HttpError(404, 'Post not found');
+    return p;
+  }
+  // A post as I see it: likes and comments only from me, the author and my friends (as in WeChat Moments).
+  function postOut(p, me, friends) {
+    const seen = (u) => u === me || u === p.user_id || friends.has(u);
+    const likes = db.prepare('SELECT l.user_id, u.username, u.display_name FROM post_likes l JOIN users u ON u.id = l.user_id WHERE l.post_id = ? ORDER BY l.created_at').all(p.id)
+      .filter((l) => seen(l.user_id)).map((l) => userOut(l.user_id, l.username, l.display_name));
+    const comments = db.prepare(`SELECT c.*, u.username, u.display_name, r.username AS r_username, r.display_name AS r_display FROM post_comments c
+      JOIN users u ON u.id = c.user_id LEFT JOIN users r ON r.id = c.reply_to WHERE c.post_id = ? ORDER BY c.created_at`).all(p.id)
+      .filter((c) => seen(c.user_id) && (!c.reply_to || seen(c.reply_to)))
+      .map((c) => ({ id: c.id, user: userOut(c.user_id, c.username, c.display_name), body: c.body, createdAt: c.created_at, mine: c.user_id === me,
+        ...(c.reply_to && c.r_username ? { replyTo: userOut(c.reply_to, c.r_username, c.r_display) } : {}) }));
+    const files = p.files ? JSON.parse(p.files).map((f) => { const row = stmt.chatFile.get(f.id); return row ? { ...fileOut(row), expiresAt: undefined } : { ...f, expired: true }; }) : [];
+    return { kind: 'post', id: p.id, user: userOut(p.user_id, p.username, p.display_name), body: p.body, createdAt: p.created_at, mine: p.user_id === me,
+      ...(p.ref ? { ref: JSON.parse(p.ref) } : {}), files, likes, liked: likes.some((u) => u.id === me), comments };
   }
   // A message's file, marked expired once it's been deleted (a month after it was sent).
   const fingerprintFile = async (file) => { const h = crypto.createHash('sha256'); for await (const c of fs.createReadStream(file)) h.update(c); return h.digest('hex'); };
@@ -1196,6 +1249,122 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       return { ok: true };
     }, true],
 
+    /* ---------- Plan tab: reading plans (ready-made and one's own) ---------- */
+    ['GET', /^\/api\/plans$/, ({ me }) => ({ plans: db.prepare('SELECT * FROM reading_plans WHERE user_id = ? ORDER BY finished_at IS NOT NULL, created_at DESC').all(me.id).map(planOut) }), true],
+    ['POST', /^\/api\/plans$/, ({ me, body }) => {
+      const p = cleanPlan(body, null);
+      const id = Number(db.prepare('INSERT INTO reading_plans (user_id, template, title, start_day, total, items, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(me.id, p.template, p.title, p.startDay, p.total, p.items ? JSON.stringify(p.items) : null, now()).lastInsertRowid);
+      return { status: 201, body: { plan: planOut(planOf(me.id, id)) } };
+    }, true],
+    ['PUT', /^\/api\/plans\/(\d+)$/, ({ me, params: [id], body }) => {
+      const old = planOf(me.id, id);
+      const p = cleanPlan({ ...planOut(old), ...body, template: old.template }, old);
+      const before = new Set(JSON.parse(old.done));
+      const done = Array.isArray(body.done) ? [...new Set(body.done.map(String))].slice(0, 2000) : [...before];
+      const finished = done.length >= p.total && p.total > 0;
+      db.prepare('UPDATE reading_plans SET title = ?, start_day = ?, total = ?, items = ?, done = ?, finished_at = ? WHERE id = ?')
+        .run(p.title, p.startDay, p.total, p.items ? JSON.stringify(p.items) : null, JSON.stringify(done), finished ? old.finished_at || now() : null, old.id);
+      // Friends see a day ticked off (one line per plan per day), and a plan finished.
+      const fresh = done.filter((d) => !before.has(d));
+      if (fresh.length) {
+        const today = new Date().toISOString().slice(0, 10);
+        db.prepare("DELETE FROM activity WHERE user_id = ? AND kind = 'plan_day' AND json_extract(data, '$.plan') = ? AND json_extract(data, '$.day') = ?").run(me.id, old.id, today);
+        db.prepare("INSERT INTO activity (user_id, kind, data, created_at) VALUES (?, 'plan_day', ?, ?)").run(me.id, JSON.stringify({ plan: old.id, title: p.title, done: done.length, total: p.total, day: today, template: old.template }), now());
+      }
+      if (finished && !old.finished_at) db.prepare("INSERT INTO activity (user_id, kind, data, created_at) VALUES (?, 'plan_done', ?, ?)").run(me.id, JSON.stringify({ plan: old.id, title: p.title, total: p.total, template: old.template }), now());
+      return { plan: planOut(planOf(me.id, id)) };
+    }, true],
+    ['DELETE', /^\/api\/plans\/(\d+)$/, ({ me, params: [id] }) => {
+      const p = planOf(me.id, id);
+      db.prepare('DELETE FROM reading_plans WHERE id = ?').run(p.id);
+      db.prepare("DELETE FROM activity WHERE user_id = ? AND kind IN ('plan_day', 'plan_done') AND json_extract(data, '$.plan') = ?").run(me.id, p.id);
+      return { ok: true };
+    }, true],
+
+    /* ---------- Moments (动态): friends' posts and activity ---------- */
+    ['GET', /^\/api\/moments$/, ({ me, query }) => {
+      const before = Number(query.get('before')) > 0 ? Number(query.get('before')) : Number.MAX_SAFE_INTEGER;
+      const only = Number(query.get('user')) || 0; // (one person's: their page)
+      const friends = friendIds(me.id), people = only ? (only === me.id || friends.has(only) ? [only] : []) : [me.id, ...friends];
+      if (!people.length) return { items: [], more: false };
+      const list = people.join(',');
+      const N = 30;
+      const posts = db.prepare(`SELECT p.*, u.username, u.display_name FROM posts p JOIN users u ON u.id = p.user_id
+        WHERE p.user_id IN (${list}) AND p.deleted_at IS NULL AND p.created_at < ? ORDER BY p.created_at DESC LIMIT ${N}`).all(before);
+      // Notes and highlights from friends who share their notes with me (and haven't turned their activity off).
+      const notes = db.prepare(`SELECT n.*, u.username, u.display_name FROM notes n JOIN users u ON u.id = n.user_id
+        JOIN shares s ON s.owner_id = n.user_id AND s.viewer_id = ? WHERE n.user_id IN (${list}) AND n.user_id != ? AND u.activity_on = 1
+        AND n.created_at < ? ORDER BY n.created_at DESC LIMIT ${N}`).all(me.id, me.id, before);
+      const acts = db.prepare(`SELECT a.*, u.username, u.display_name FROM activity a JOIN users u ON u.id = a.user_id
+        WHERE a.user_id IN (${list}) AND (u.activity_on = 1 OR a.user_id = ?) AND a.created_at < ? ORDER BY a.created_at DESC LIMIT ${N}`).all(me.id, before);
+      const who = (r) => userOut(r.user_id, r.username, r.display_name);
+      const items = [
+        ...posts.map((p) => postOut(p, me.id, friends)),
+        ...notes.map((n) => ({ kind: 'note', id: `n${n.id}`, user: who(n), createdAt: n.created_at,
+          note: { book: n.book, chapter: n.chapter, verseStart: n.verse_start, verseEnd: n.verse_end, quote: n.quote, body: n.body, color: n.color, version: n.version } })),
+        ...acts.map((a) => ({ kind: a.kind, id: `a${a.id}`, user: who(a), createdAt: a.created_at, data: JSON.parse(a.data), mine: a.user_id === me.id })),
+      ].sort((a, b) => b.createdAt - a.createdAt);
+      const more = posts.length === N || notes.length === N || acts.length === N;
+      // (Cut where the first of the full lists runs out, so a page never skips anything.)
+      const cutAt = Math.max(...[posts, notes, acts].filter((l) => l.length === N).map((l) => l[l.length - 1].created_at), 0);
+      return { items: items.filter((x) => x.createdAt >= cutAt).slice(0, 60), more };
+    }, true],
+    ['POST', /^\/api\/moments$/, ({ me, body }) => {
+      const text = messageText(body.body).slice(0, 5000);
+      const ref = cleanRef(body.ref);
+      const files = (Array.isArray(body.files) ? body.files : []).slice(0, 9).map((f) => {
+        const out = cleanFile(f);
+        if (!['image', 'video'].includes(out.kind)) throw new HttpError(400, 'Only photos and videos can be posted');
+        return out;
+      });
+      if (!text.trim() && !ref && !files.length) throw new HttpError(400, 'Write something or add a photo first');
+      const id = Number(db.prepare('INSERT INTO posts (user_id, body, ref, files, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(me.id, text, ref ? JSON.stringify(ref) : null, files.length ? JSON.stringify(files) : null, now()).lastInsertRowid);
+      return { status: 201, body: { post: postOut(postRow(id), me.id, friendIds(me.id)) } };
+    }, true],
+    ['DELETE', /^\/api\/moments\/(\d+)$/, ({ me, params: [id] }) => {
+      const p = postRow(id);
+      if (!p || p.user_id !== me.id) throw new HttpError(404, 'Post not found');
+      db.prepare('UPDATE posts SET deleted_at = ? WHERE id = ?').run(now(), p.id);
+      return { ok: true };
+    }, true],
+    ['PUT', /^\/api\/moments\/(\d+)\/like$/, ({ me, params: [id], body }) => {
+      const p = seePost(me.id, id);
+      if (body.on === false) db.prepare('DELETE FROM post_likes WHERE post_id = ? AND user_id = ?').run(p.id, me.id);
+      else db.prepare('INSERT OR IGNORE INTO post_likes (post_id, user_id, created_at) VALUES (?, ?, ?)').run(p.id, me.id, now());
+      return { post: postOut(postRow(p.id), me.id, friendIds(me.id)) };
+    }, true],
+    ['POST', /^\/api\/moments\/(\d+)\/comments$/, ({ me, params: [id], body }) => {
+      const p = seePost(me.id, id);
+      const text = messageText(body.body).slice(0, 1000);
+      if (!text.trim()) throw new HttpError(400, 'Write a comment first');
+      const to = Number(body.replyTo) || null;
+      db.prepare('INSERT INTO post_comments (post_id, user_id, body, reply_to, created_at) VALUES (?, ?, ?, ?, ?)').run(p.id, me.id, text, to && to !== me.id ? to : null, now());
+      return { status: 201, body: { post: postOut(postRow(p.id), me.id, friendIds(me.id)) } };
+    }, true],
+    ['DELETE', /^\/api\/moment-comments\/(\d+)$/, ({ me, params: [id] }) => {
+      const cm = db.prepare('SELECT * FROM post_comments WHERE id = ?').get(Number(id));
+      const p = cm && postRow(cm.post_id);
+      if (!cm || !p || (cm.user_id !== me.id && p.user_id !== me.id)) throw new HttpError(404, 'Comment not found');
+      db.prepare('DELETE FROM post_comments WHERE id = ?').run(cm.id);
+      return { post: postOut(postRow(p.id), me.id, friendIds(me.id)) };
+    }, true],
+    // What's new since a time: friends' posts, and likes and comments on mine (the dot on the tab).
+    ['GET', /^\/api\/moments\/news$/, ({ me, query }) => {
+      const since = Number(query.get('since')) || 0;
+      const friends = [...friendIds(me.id)];
+      const posts = friends.length ? db.prepare(`SELECT COUNT(*) AS n FROM posts WHERE user_id IN (${friends.join(',')}) AND deleted_at IS NULL AND created_at > ?`).get(since).n : 0;
+      const replies = db.prepare(`SELECT (SELECT COUNT(*) FROM post_likes l JOIN posts p ON p.id = l.post_id WHERE p.user_id = :me AND l.user_id != :me AND l.created_at > :since AND p.deleted_at IS NULL)
+        + (SELECT COUNT(*) FROM post_comments c JOIN posts p ON p.id = c.post_id WHERE (p.user_id = :me OR c.reply_to = :me) AND c.user_id != :me AND c.created_at > :since AND p.deleted_at IS NULL) AS n`).get({ me: me.id, since }).n;
+      return { posts, replies };
+    }, true],
+    ['GET', /^\/api\/moments\/settings$/, ({ me }) => ({ activity: !!db.prepare('SELECT activity_on FROM users WHERE id = ?').get(me.id).activity_on }), true],
+    ['PUT', /^\/api\/moments\/settings$/, ({ me, body }) => {
+      if (typeof body.activity === 'boolean') db.prepare('UPDATE users SET activity_on = ? WHERE id = ?').run(body.activity ? 1 : 0, me.id);
+      return { activity: !!db.prepare('SELECT activity_on FROM users WHERE id = ?').get(me.id).activity_on };
+    }, true],
+
     ['GET', /^\/api\/friends$/, ({ me }) => friendsPayload(me.id), true],
 
     // Messages between friends: the conversation (the friend's messages are then marked read), and sending one.
@@ -1426,7 +1595,8 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     ['GET', /^\/api\/chat-file\/([0-9a-f]{32})$/, async ({ params: [id] }) => {
       const f = stmt.chatFile.get(id), disk = f && chatFiles && await chatFiles.read(id);
       if (!disk) throw new HttpError(404, 'File not found');
-      if (!chatFileAlive(f)) throw new HttpError(404, 'This file has expired');
+      // (A picture or video in a Moments post is kept as long as the post is.)
+      if (!chatFileAlive(f) && !db.prepare(`SELECT 1 FROM posts p, json_each(p.files) j WHERE p.files IS NOT NULL AND p.deleted_at IS NULL AND json_extract(j.value, '$.id') = ? LIMIT 1`).get(f.id)) throw new HttpError(404, 'This file has expired');
       const show = f.kind !== 'file';
       return { file: disk.file, size: disk.size, ranges: true, headers: { 'Content-Type': f.type, 'Cache-Control': 'private, max-age=31536000, immutable',
         'Content-Disposition': `${show ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,

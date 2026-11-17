@@ -260,5 +260,57 @@ export function openDb(file) {
   { const cols = db.prepare('PRAGMA table_info(chat_groups)').all().map((c) => c.name);
     if (!cols.includes('notice')) db.exec("ALTER TABLE chat_groups ADD COLUMN notice TEXT NOT NULL DEFAULT ''");
     if (!cols.includes('notice_at')) db.exec('ALTER TABLE chat_groups ADD COLUMN notice_at INTEGER'); }
+  // Reading plans (the Plan tab): a ready-made one (template: its id, the days worked out in the app from the start day)
+  // or one of the person's own (items: [{ id, text, ref?, date? }]). done: the days (or item ids) ticked off.
+  db.exec(`CREATE TABLE IF NOT EXISTS reading_plans (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      template TEXT,
+      title TEXT NOT NULL,
+      start_day TEXT NOT NULL,
+      total INTEGER NOT NULL,
+      items TEXT,
+      done TEXT NOT NULL DEFAULT '[]',
+      created_at INTEGER NOT NULL,
+      finished_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS reading_plans_by_user ON reading_plans (user_id);
+    -- Moments (动态): posts friends see, with pictures (chat files kept while the post is), likes and comments.
+    CREATE TABLE IF NOT EXISTS posts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL DEFAULT '',
+      ref TEXT,
+      files TEXT,
+      created_at INTEGER NOT NULL,
+      deleted_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS posts_by_time ON posts (created_at);
+    CREATE TABLE IF NOT EXISTS post_likes (
+      post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (post_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS post_comments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL,
+      reply_to INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS post_comments_by_post ON post_comments (post_id);
+    -- What people do that shows in friends' Moments (plan days and plans finished; notes come from the notes table).
+    CREATE TABLE IF NOT EXISTS activity (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      data TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS activity_by_time ON activity (created_at);`);
+  // Whether a person's activity (notes they share, plan progress) shows in their friends' Moments.
+  if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'activity_on')) db.exec('ALTER TABLE users ADD COLUMN activity_on INTEGER NOT NULL DEFAULT 1');
   return db;
 }

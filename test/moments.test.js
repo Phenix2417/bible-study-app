@@ -1,0 +1,82 @@
+// Plan tab (reading plans) and Moments (posts, likes, comments, friends' activity).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { openDb } from '../server/db.js';
+import { createServer } from '../server/app.js';
+
+let server, base;
+before(async () => {
+  server = createServer(openDb(':memory:'));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => server.close());
+async function api(method, path, { token, body } = {}) {
+  const res = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  return { status: res.status, data: await res.json() };
+}
+const reg = async (n) => (await api('POST', '/api/register', { body: { username: n, password: 'password1' } })).data;
+async function friends(a, b) {
+  await api('POST', '/api/friends/requests', { token: a.token, body: { username: b.user.username } });
+  await api('POST', `/api/friends/${a.user.id}/accept`, { token: b.token });
+}
+
+test('reading plans: ready-made and own, ticking off, finishing', async () => {
+  const a = await reg('pl_a');
+  const r = await api('POST', '/api/plans', { token: a.token, body: { template: 'gospels-30', title: 'Gospels in 30 days', startDay: '2026-11-01', total: 2 } });
+  assert.equal(r.status, 201);
+  const id = r.data.plan.id;
+  let p = (await api('PUT', `/api/plans/${id}`, { token: a.token, body: { done: ['0'] } })).data.plan;
+  assert.deepEqual(p.done, ['0']); assert.equal(p.finishedAt, null);
+  p = (await api('PUT', `/api/plans/${id}`, { token: a.token, body: { done: ['0', '1'] } })).data.plan;
+  assert.ok(p.finishedAt);
+  const own = await api('POST', '/api/plans', { token: a.token, body: { title: 'Romans slowly', items: [{ id: 'x', text: 'Romans 1', ref: { book: 'romans', chapter: 1 }, date: '2026-11-20' }, { text: '' }] } });
+  assert.equal(own.data.plan.total, 1);
+  assert.equal((await api('POST', '/api/plans', { token: a.token, body: { title: 'Empty', items: [] } })).status, 400);
+  assert.equal((await api('GET', '/api/plans', { token: a.token })).data.plans.length, 2);
+  const b = await reg('pl_b');
+  assert.equal((await api('PUT', `/api/plans/${id}`, { token: b.token, body: { done: [] } })).status, 404);
+  assert.equal((await api('DELETE', `/api/plans/${id}`, { token: a.token })).status, 200);
+});
+
+test('moments: friends see posts, likes and comments from friends only, activity, news', async () => {
+  const a = await reg('mo_a'), b = await reg('mo_b'), c = await reg('mo_c'), stranger = await reg('mo_s');
+  await friends(a, b); await friends(a, c); // (b and c aren't friends)
+  const post = (await api('POST', '/api/moments', { token: a.token, body: { body: 'Grace to you' } })).data.post;
+  assert.equal(post.mine, true);
+  assert.equal((await api('POST', '/api/moments', { token: a.token, body: { body: '  ' } })).status, 400);
+  // b and c see it; a stranger doesn't
+  assert.ok((await api('GET', '/api/moments', { token: b.token })).data.items.some((x) => x.id === post.id));
+  assert.ok(!(await api('GET', '/api/moments', { token: stranger.token })).data.items.some((x) => x.kind === 'post'));
+  assert.equal((await api('PUT', `/api/moments/${post.id}/like`, { token: stranger.token, body: {} })).status, 404);
+  await api('PUT', `/api/moments/${post.id}/like`, { token: b.token, body: { on: true } });
+  await api('POST', `/api/moments/${post.id}/comments`, { token: b.token, body: { body: 'Amen' } });
+  await api('POST', `/api/moments/${post.id}/comments`, { token: c.token, body: { body: 'Thanks', replyTo: a.user.id } });
+  // a sees both; b doesn't see c's comment (not friends), c doesn't see b's like
+  const forA = (await api('GET', '/api/moments', { token: a.token })).data.items.find((x) => x.id === post.id);
+  assert.equal(forA.comments.length, 2); assert.equal(forA.likes.length, 1);
+  const forB = (await api('GET', '/api/moments', { token: b.token })).data.items.find((x) => x.id === post.id);
+  assert.deepEqual(forB.comments.map((x) => x.body), ['Amen']); assert.equal(forB.liked, true);
+  const forC = (await api('GET', '/api/moments', { token: c.token })).data.items.find((x) => x.id === post.id);
+  assert.deepEqual(forC.comments.map((x) => x.body), ['Thanks']); assert.equal(forC.likes.length, 0);
+  assert.deepEqual((await api('GET', '/api/moments/news?since=0', { token: a.token })).data, { posts: 0, replies: 3 });
+  assert.equal((await api('GET', '/api/moments/news?since=0', { token: b.token })).data.posts, 1);
+  // a deletes c's comment on their own post
+  const cid = forA.comments.find((x) => x.body === 'Thanks').id;
+  assert.equal((await api('DELETE', `/api/moment-comments/${cid}`, { token: b.token })).status, 404);
+  assert.equal((await api('DELETE', `/api/moment-comments/${cid}`, { token: a.token })).data.post.comments.length, 1);
+
+  // activity: plan progress shows to friends; turned off, it doesn't
+  const plan = (await api('POST', '/api/plans', { token: a.token, body: { template: 'nt-90', title: 'NT in 90 days', total: 90 } })).data.plan;
+  await api('PUT', `/api/plans/${plan.id}`, { token: a.token, body: { done: ['0'] } });
+  await api('PUT', `/api/plans/${plan.id}`, { token: a.token, body: { done: ['0', '1'] } }); // (same day: one line)
+  let acts = (await api('GET', '/api/moments', { token: b.token })).data.items.filter((x) => x.kind === 'plan_day');
+  assert.equal(acts.length, 1); assert.equal(acts[0].data.done, 2);
+  assert.equal((await api('PUT', '/api/moments/settings', { token: a.token, body: { activity: false } })).data.activity, false);
+  acts = (await api('GET', '/api/moments', { token: b.token })).data.items.filter((x) => x.kind === 'plan_day');
+  assert.equal(acts.length, 0);
+  // deleting a post
+  assert.equal((await api('DELETE', `/api/moments/${post.id}`, { token: b.token })).status, 404);
+  await api('DELETE', `/api/moments/${post.id}`, { token: a.token });
+  assert.ok(!(await api('GET', '/api/moments', { token: b.token })).data.items.some((x) => x.id === post.id));
+});
