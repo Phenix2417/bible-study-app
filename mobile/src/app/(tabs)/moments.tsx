@@ -10,6 +10,7 @@ import { openMoreMenu } from '../../features/chat/overlay';
 import { Icon, RoundBtn, T } from '../../features/chat/ui';
 import { openCompose } from '../../features/moments/Compose';
 import { CommentBar, useReplying } from '../../features/moments/PostCard';
+import { VideoMenuLayer } from '../../features/moments/videoMenu';
 import { FeedRow, hasVideo } from '../../features/moments/PostCard';
 import { loadMoments, loadMore, markMomentsSeen, oops, useMoments } from '../../features/moments/store';
 import { t, useLang } from '../../lib/i18n';
@@ -111,6 +112,8 @@ export default function MomentsTab() {
     </ScrollView>
     {/* Commenting and replying: a box at the bottom, just above the keyboard (as in WeChat), not a pop-up panel. */}
     {focused ? <CommentBar scrollBy={scrollBy} /> : null}
+    {/* A held video's options, over the feed. */}
+    {focused ? <VideoMenuLayer /> : null}
     </View>
   );
 }

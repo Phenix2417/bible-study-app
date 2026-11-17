@@ -1,12 +1,13 @@
-// Holding a video in Moments: WeChat's options — Forward To (recent chats, one tap sends it), Send to Chat (choose
-// any chat), Save Video, Cancel. A panel with nothing to type in (those show fine on Android).
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+// Holding a video in Moments (in the feed or full screen): WeChat's options — Forward To (recent chats, one tap sends
+// it), Send to Chat (choose any chat), Save Video, Cancel. Drawn inside the screen (`VideoMenuLayer`, put in the
+// Moments tab and the full-screen video page), not in a pop-up window: those didn't show on the owner's Android phone.
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { chooseChat } from '../chat/components';
 import { chatFileUrl } from '../chat/content';
 import { displayName } from '../chat/format';
-import { openSheet } from '../chat/overlay';
 import { saveFile } from '../chat/platform/save';
 import { refreshChats, sendToChat, toast } from '../chat/store';
 import type { ChatFile, ChatSummary } from '../chat/types';
@@ -18,8 +19,35 @@ import { useColors } from '../../theme';
 
 const zh = () => getLang() === 'zh';
 
-export function videoMenu(api: Api, server: string, f: ChatFile) {
-  openSheet((close) => <VideoMenu api={api} server={server} f={f} close={close} />, { label: 'Video' });
+// The video whose options are open (one at a time), for whichever VideoMenuLayer is on screen.
+let open: { api: Api; server: string; f: ChatFile } | null = null;
+const subs = new Set<() => void>();
+const setOpen = (v: typeof open) => { open = v; subs.forEach((f) => f()); };
+export function videoMenu(api: Api, server: string, f: ChatFile) { setOpen({ api, server, f }); }
+
+/** Where the options show: over the screen it's put in, sliding up from the bottom over a dimmed backdrop. */
+export function VideoMenuLayer() {
+  const cur = useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => open, () => open);
+  useEffect(() => () => setOpen(null), []);
+  return cur ? <Layer key={cur.f.id} {...cur} /> : null;
+}
+
+function Layer({ api, server, f }: { api: Api; server: string; f: ChatFile }) {
+  const c = useColors();
+  const insets = useSafeAreaInsets();
+  const show = useRef(new Animated.Value(0)).current;
+  useEffect(() => { Animated.timing(show, { toValue: 1, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }, [show]);
+  const close = () => Animated.timing(show, { toValue: 0, duration: 160, useNativeDriver: true }).start(() => setOpen(null));
+  return (
+    <View style={StyleSheet.absoluteFill} testID="video-menu-layer">
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.45)', opacity: show }]}>
+        <Pressable style={{ flex: 1 }} onPress={close} accessibilityLabel="Close" />
+      </Animated.View>
+      <Animated.View style={[styles.panel, { backgroundColor: c.card, paddingBottom: 8 + insets.bottom, transform: [{ translateY: show.interpolate({ inputRange: [0, 1], outputRange: [400, 0] }) }] }]}>
+        <VideoMenu api={api} server={server} f={f} close={close} />
+      </Animated.View>
+    </View>
+  );
 }
 
 function VideoMenu({ api, server, f, close }: { api: Api; server: string; f: ChatFile; close: () => void }) {
@@ -67,6 +95,7 @@ function VideoMenu({ api, server, f, close }: { api: Api; server: string; f: Cha
 }
 
 const styles = StyleSheet.create({
+  panel: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: 14, borderTopRightRadius: 14, paddingTop: 18, paddingHorizontal: 16 },
   h: { fontSize: 17, fontWeight: '600', marginBottom: 12 },
   cell: { width: 76, alignItems: 'center', gap: 6, paddingHorizontal: 4 },
   tile: { width: 60, height: 60, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },

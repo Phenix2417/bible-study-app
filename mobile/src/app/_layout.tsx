@@ -53,6 +53,8 @@ function Navigator() {
         <Stack.Screen name="plan/edit" options={{ headerShown: false }} />
         {/* Writing a Moments post (a page, as WeChat's — a panel with a box didn't show on Android with the keyboard up). */}
         <Stack.Screen name="moments/compose" options={{ headerShown: false }} />
+        {/* A Moments video full screen: the app's own player, so holding it opens its options. */}
+        <Stack.Screen name="moments/video" options={{ headerShown: false, animation: 'fade' }} />
         {/* The shelf's books, folders, notes and bookmarks (features/shelf). */}
         <Stack.Screen name="library/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="library/folder/[id]" options={{ title: '' }} />

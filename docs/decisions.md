@@ -269,6 +269,19 @@ reader); the Bible's read-ahead works them out before adding a chapter to `peeks
 `useWordMarks(tokens, on, source)` returns ones already worked out from the first render. A chapter opened directly
 (not by a turn) still gets them a moment after it shows.
 
+**Holding a Moments video, in the feed and full screen (v408)**, "long press should work on video preview and full
+screen, didn't work so far":
+- Feed (`features/moments/MomentVideo.tsx`): the hold is a gesture-handler `LongPress` (450 ms, light haptic) around the
+  Pressable, as chat's video bubbles — the Pressable's own onLongPress never fired on Android over the video's native
+  view.
+- Full screen is now the app's own page, `app/moments/video.tsx` (params `file` = the ChatFile as JSON): expo-video with
+  native controls, from the start with sound, ✕ to close, and the same LongPress for the options. Before, a tap used
+  expo-video's `enterFullscreen` (the phone's own player), which can't take a hold. The web keeps `<video>`
+  `requestFullscreen` (`MomentVideo.web.tsx`).
+- The options (`features/moments/videoMenu.tsx`) are drawn inside the screen by `VideoMenuLayer` (in the Moments tab
+  and the video page; `videoMenu(api, server, f)` opens it), not in a sheet/Modal — those didn't show on that phone.
+  "Send to Chat" still opens the chat chooser, a sheet.
+
 ## Draggable sheets (v388)
 
 The owner asked for every pop-up panel to be draggable. `components/sheetDrag.tsx` (`useSheetDrag` + `DragBar`) is

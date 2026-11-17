@@ -6,7 +6,7 @@ import { Icon } from '../chat/ui';
 
 /** onLongPress: WeChat's options for it (features/moments/videoMenu.tsx). boxRef: its box, to tell whether it's fully on
  *  screen (only then does it play by itself). */
-export function MomentVideo({ uri, size, active, onLongPress, boxRef }: { uri: string; size: number; active: boolean; onLongPress?: () => void; boxRef?: (v: ViewInstance | null) => void }) {
+export function MomentVideo({ uri, size, active, onLongPress, boxRef }: { uri: string; size: number; active: boolean; onOpen?: () => void; onLongPress?: () => void; boxRef?: (v: ViewInstance | null) => void }) {
   const el = useRef<HTMLVideoElement | null>(null);
   const full = useRef(false);
   const activeRef = useRef(active);
