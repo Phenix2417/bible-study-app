@@ -88,6 +88,17 @@ on Android too (the app is edge to edge, so Android doesn't shrink the window). 
 resizes-content` in `public/index.html` (Chrome shrinks the page), else `visualViewport` padding (Safari). The bottom tab
 bar hides while the keyboard is up; the chat keeps its newest messages in view when the keyboard opens.
 
+## Book reader swipe and tab bar height (v386)
+
+- **Swiping in books** (`features/shelf/BookReader.tsx`): on phones the chapter swipe is now a gesture-handler pan
+  gesture on a gesture-handler ScrollView, exactly as the Bible reader's (`app/(tabs)/index.tsx`): it takes over once
+  the finger has gone 14 points sideways before 12 up or down, so it doesn't lose to the scrolling; a quick flick
+  (> 700 pt/s, > 30 pt) turns too. The web keeps the touch handling (responder) path.
+- **Tab bar height** (`components/BottomNav.tsx`): the owner asked for the height of a tab bar in a screenshot from
+  their phone (84 dp with the gesture strip): now 60 points above the system's bottom inset (5 + 32 pill + 2 + 14 label
+  line at 11 sp + 5 = 58, plus the item spacing), icons centred ~22 below the top, a hairline border on top. This departs from the old web
+  app's bar (12/14/14 sp, ~108 with the strip) on purpose.
+
 ## Gotchas learned
 
 - Agent worktrees whose `mobile/node_modules` is a symlink to the main repo's bundle the **main** repo's source
@@ -105,6 +116,7 @@ bar hides while the keyboard is up; the chat keeps its newest messages in view w
 - Chat video and voice playback on phones: fixed in v382 but not yet confirmed by the owner on a device; if a voice
   message says it can't play, find where it was recorded (format) and make it play everywhere.
 - Phone title bar height (v383, dark status bar): waiting for the owner's confirmation.
+- Book swipe on phones and the new tab bar height (v386): waiting for the owner's confirmation on a device.
 - iPhone app: needs an Apple Developer account.
 - Optional: the old web app at `/web/` can be removed once the owner no longer needs it.
 - Chat notifications when the **phone app is closed or in the background**: needs real push (expo-notifications +

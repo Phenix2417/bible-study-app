@@ -11,6 +11,7 @@ import {
   ActivityIndicator, Animated, Easing, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View,
   type GestureResponderEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance, type TextStyle, type ViewInstance,
 } from 'react-native';
+import { GestureDetector, ScrollView as GHScrollView, usePanGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { cmpPlace, inRange, newId, type Color, type Place } from '../../lib/bible';
@@ -37,6 +38,15 @@ import { deleteBookNote, forgetCover, loadCover, loadBookNotes, loadFriendBookNo
 import { t } from './strings';
 import { BarBtn, BarMoreBtn, confirmSheet, font, mix, MoreBtn, Sheet, TextBtn, TitleBar, toast, UI_FONT, type MenuEntry } from './ui';
 import { Icon } from '../../components/Icon';
+
+// The text's scroller: on phones the gesture handler's, so the sideways swipe (a pan gesture) and the scrolling each
+// win when they start their way (as in the Bible reader).
+const Scroller = (Platform.OS === 'web' ? ScrollView : GHScrollView) as typeof ScrollView;
+/** The text, with the sideways swipe on it (phones; on the web the reader's own touch handling does it). */
+function SwipeArea({ gesture, children }: { gesture: ReturnType<typeof usePanGesture>; children: React.ReactNode }) {
+  if (Platform.OS === 'web') return <>{children}</>;
+  return <GestureDetector gesture={gesture}>{children}</GestureDetector>;
+}
 
 const web = Platform.OS === 'web';
 const native = !web;
@@ -418,8 +428,9 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
       const p = press.current;
       if (!p) return false;
       if (p.sliding) return web;
+      // (Phones: a sideways swipe is the pan gesture's — `swipe` below — so it never fights the scrolling.)
       const dx = e.nativeEvent.pageX - p.x, dy = e.nativeEvent.pageY - p.y;
-      return !selRef.current && Math.hypot(dx, dy) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3;
+      return web && !selRef.current && Math.hypot(dx, dy) > 10 && Math.abs(dx) > Math.abs(dy) * 1.3;
     },
     onResponderTerminationRequest: () => !(press.current?.horiz || press.current?.sliding),
     onResponderMove: (e: GestureResponderEvent) => {
@@ -429,7 +440,7 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
       p.lastX = x; p.lastY = y;
       if (p.sliding) { extendTo(x, y, p.word!); autoScrollFor(y, () => press.current && extendTo(press.current.lastX, press.current.lastY, p.word!)); return; }
       const dx = x - p.x, dy = y - p.y;
-      if (!p.moved && Math.hypot(dx, dy) > 10) { p.moved = true; cancelHold(); p.horiz = Math.abs(dx) > Math.abs(dy) * 1.3 && !selRef.current; }
+      if (!p.moved && Math.hypot(dx, dy) > 10) { p.moved = true; cancelHold(); p.horiz = web && Math.abs(dx) > Math.abs(dy) * 1.3 && !selRef.current; }
       if (p.horiz) { p.dx = dx; slideX.setValue(dx * 0.5); }
     },
     onResponderRelease: (e: GestureResponderEvent) => {
@@ -455,6 +466,29 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
       if (p?.sliding) setDragging(false);
     },
   };
+  // Phones: the sideways swipe is a pan gesture (as the Bible reader's). It takes over only once the finger has gone 14
+  // points sideways before 12 up or down, so it never fights the scrolling and the scrolling never cuts it short (the
+  // touch handling above lost it to the scroller whenever the finger drifted up or down a little). A quick flick
+  // turns too. (Not while text is selected or being selected.)
+  const turnRef = useRef(turn);
+  turnRef.current = turn;
+  const swipe = usePanGesture({
+    enabled: native && !sel && !dragging,
+    activeOffsetX: [-14, 14],
+    failOffsetY: [-12, 12],
+    runOnJS: true,
+    disableReanimated: true,
+    onActivate: () => { cancelHold(); press.current = null; },
+    onUpdate: (e) => slideX.setValue(e.translationX * 0.5),
+    onDeactivate: (e) => {
+      Animated.timing(slideX, { toValue: 0, duration: 180, easing: EASE, useNativeDriver: native }).start();
+      const fling = Math.abs(e.velocityX) > 700 && Math.abs(e.translationX) > 30;
+      if (!e.canceled && (Math.abs(e.translationX) > 75 || fling)) turnRef.current(e.translationX < 0 ? 1 : -1);
+    },
+    onFinalize: (e) => {
+      if (e.canceled) Animated.timing(slideX, { toValue: 0, duration: 180, easing: EASE, useNativeDriver: native }).start();
+    },
+  });
   const extendTo = (x: number, y: number, from: Pt) => {
     const w = wordAtPoint(x, y, rootEl(), true);
     if (!w) return;
@@ -596,7 +630,7 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
       <RunningHead text={running} />
       {/* (the whole page, margins too, takes the taps, holds and swipes) */}
       <View {...gestures} style={[{ flex: 1 }, web ? ({ touchAction: 'pan-y', userSelect: 'none' } as object) : null]}>
-        <ScrollView ref={scroll} key={chapter} style={{ flex: 1 }} contentContainerStyle={[styles.scroll, { paddingTop: 48 + (native ? insets.top : 0), paddingBottom: 56 + insets.bottom }]}
+        <Scroller ref={scroll} key={chapter} style={{ flex: 1 }} contentContainerStyle={[styles.scroll, { paddingTop: 48 + (native ? insets.top : 0), paddingBottom: 56 + insets.bottom }]}
           onScroll={onScroll} scrollEventThrottle={16}
           onScrollBeginDrag={() => { touched.current = true; target.current = null; }}
           onLayout={(e) => { geo.current.viewH = e.nativeEvent.layout.height; }}
@@ -604,6 +638,7 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
           {error ? <Text style={[font(16), { color: c.danger, marginBottom: 16 }]}>{error}</Text> : null}
           {!page && !error ? <ActivityIndicator color={c.primary} style={{ marginTop: 40 }} /> : null}
           {page && ix && book ? (
+            <SwipeArea gesture={swipe}>
             <Animated.View ref={content} style={{ paddingHorizontal: 2, opacity: fadeIn, transform: [{ translateX: slideX }] }}>
               <PageView root={page} ix={ix} ebook={book} c={c} fontSize={fontSize} zh={zh} wordStyle={wordStyle} gapStyle={gapStyle}
                 onWordIn={onWordIn} afterWord={afterWord} onLink={(file, anchor) => { const i = book.chapters.findIndex((ch) => ch.href === file); if (i >= 0) show(i, { anchor }); }}
@@ -620,8 +655,9 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
                 </>
               ) : null}
             </Animated.View>
+            </SwipeArea>
           ) : null}
-        </ScrollView>
+        </Scroller>
       </View>
       <ProgressLine at={n ? t(`Chapter ${chapter + 1} of ${n}`) : ''} pct={pctText(progress)} />
 

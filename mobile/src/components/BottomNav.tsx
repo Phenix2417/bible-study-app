@@ -46,7 +46,7 @@ export function BottomNav({ state, descriptors, emitter, navigateToTab, navigati
       pointerEvents={away ? 'none' : 'auto'}
       style={[
         styles.nav,
-        { backgroundColor: c.card, paddingBottom: 14 + insets.bottom },
+        { backgroundColor: c.card, borderTopColor: c.border, paddingBottom: 5 + insets.bottom },
         over && styles.over,
         over && { transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [0, h] }) }] },
       ]}>
@@ -80,15 +80,17 @@ export function BottomNav({ state, descriptors, emitter, navigateToTab, navigati
   );
 }
 
+// The height the owner asked for (v386), measured from their phone's screenshot of a tab bar they like: 60 points
+// above the system's gesture strip (84 with it on their Pixel) — the icons centred 22 below the top, small labels under
+// them, a hairline on top. (It was the old web app's: 12 above, 14 sp labels, 14 below — about 108 with the strip.)
 const styles = StyleSheet.create({
-  // .bottom-nav { padding: 12px 8px calc(14px + safe area); grid of equal columns }
-  nav: { flexDirection: 'row', paddingTop: 12, paddingHorizontal: 8 },
+  nav: { flexDirection: 'row', paddingTop: 6, paddingHorizontal: 8, borderTopWidth: StyleSheet.hairlineWidth },
   over: { position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10 },
   // .bottom-nav button { gap: 4px; font-size: 14px; font-weight: 500; padding 1px 6px }
-  item: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: 1, paddingHorizontal: 6 },
+  item: { flex: 1, alignItems: 'center', gap: 2, paddingHorizontal: 6 },
   // .bottom-nav .icon { 64×32, radius 16 }
   icon: { width: 64, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  label: { fontSize: 14, fontWeight: '500', lineHeight: 20.3 },
+  label: { fontSize: 11, fontWeight: '500', lineHeight: 14 },
   // .badge[data-count]::after { top: -2px; right: 8px; min-width 16; height 16; radius 8; font-size 11px; colour #000 }
   badge: { position: 'absolute', top: -2, right: 8, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: '#000', fontSize: 11 },
