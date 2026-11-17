@@ -282,6 +282,14 @@ screen, didn't work so far":
   and the video page; `videoMenu(api, server, f)` opens it), not in a sheet/Modal — those didn't show on that phone.
   "Send to Chat" still opens the chat chooser, a sheet.
 
+**No going back from the screen's edges (v409)**, "delete the function that long press the left and right edges to go
+back or go to android launcher" (`components/shell.tsx`): the web app's own edge swipes (from the left 24 px: back /
+the tab to the left; from the right: the next tab) are removed. On Android the system back gesture (a swipe in from
+either edge) can't be turned off without a native change, so `BackHandler` swallows it where it only took the owner
+out of what they were doing: the tabs (`/`, `/plan`, `/shelf`, `/moments`, `/chat` — it left the app for the launcher)
+and a book being read (`/library/<id>`); `STAY` lists them. Elsewhere back works as before, and pop-up panels (Modals)
+still close with it.
+
 ## Draggable sheets (v388)
 
 The owner asked for every pop-up panel to be draggable. `components/sheetDrag.tsx` (`useSheetDrag` + `DragBar`) is
