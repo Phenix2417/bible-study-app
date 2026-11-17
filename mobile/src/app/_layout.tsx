@@ -1,4 +1,3 @@
-import { noteTouch } from '../components/shell';
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
 import Stack from 'expo-router/stack';
 import { ActivityIndicator, View } from 'react-native';
@@ -81,8 +80,7 @@ function Themed({ children }: { children: React.ReactNode }) {
 
 export default function RootLayout() {
   return (
-    // (Every touch is seen here first, to tell Android's back from a finger held at the screen's edge: shell.tsx.)
-    <GestureHandlerRootView style={{ flex: 1 }} onTouchStart={noteTouch}>
+    <GestureHandlerRootView style={{ flex: 1 }}>
     <Themed>
       <AppProvider>
         {/* (Every screen's boxes to type in stay above the keyboard.) */}

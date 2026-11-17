@@ -282,16 +282,16 @@ screen, didn't work so far":
   and the video page; `videoMenu(api, server, f)` opens it), not in a sheet/Modal — those didn't show on that phone.
   "Send to Chat" still opens the chat chooser, a sheet.
 
-**No back from a finger held at the edge (v410)**: the owner asked to "delete the function that long press the left and
-right edges to go back or go to android launcher" — in the phone app, holding a finger at either edge brought up
-Android's back arrow and went back (or out to the launcher). v409 read it as swipes and removed the web app's edge
-swipes and swallowed Android's back on the tabs and in books; the owner: "not swiping, only for long press throughout
-the app" — so v410 puts all that back as it was, and instead (`components/shell.tsx`): the app's root view sees every
-touch start (`noteTouch`, `onTouchStart` on the GestureHandlerRootView); a back that comes 450 ms or more after a
-touch went down within 32 points of either edge was a hold, and the back listener (`useEdgeHoldGuard`, added 500 ms
-after mount so it's asked before the navigation's own) swallows it. Quick edge swipes go back as before. The arrow
-itself still shows (Android draws it; turning that off would need a native change and a new APK). Not checked on a
-device.
+**No Android back in the app (v411)**: the owner asked that holding a finger at the left/right edge do nothing (it
+brought up Android's back arrow and went back, or out to the launcher). v409 (swallow back on tabs/books, remove the
+web app's edge swipes) and v410 (swallow a back that came ≥ 450 ms after a touch at an edge) didn't do it — Android
+doesn't tell an app a hold from a swipe, and the app may never see a touch the system takes at the edge. Asked, the
+owner chose "no Android back at all": `useNoSystemBack` (`components/shell.tsx`, in WebApp) adds a `BackHandler`
+listener that returns true — re-added on every screen change (300 ms after), so it's the last added and asked before
+the navigation's own. So Android's edge gesture (hold or swipe) and back button do nothing; the app's own back arrows
+and ✕ buttons are the way back; Modals still close with back (Android gives a Modal the press first). The web app's
+own edge swipes are unchanged (kept, as the owner asked). The other choice offered: a new APK with native gesture
+exclusion (`setSystemGestureExclusionRects`), which Android caps at ~200 dp of each edge's height.
 
 ## Draggable sheets (v388)
 

@@ -6,7 +6,7 @@
 //   screen inside a tab to the tab, a tab to the one on its left); from the right, on to the tab on the right.
 import { router, useGlobalSearchParams, usePathname, useSegments } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Dimensions, Platform, type GestureResponderEvent } from 'react-native';
+import { BackHandler, Platform } from 'react-native';
 
 import { uploadsBusy } from '../features/chat/upload';
 import { startPwa } from '../lib/pwa';
@@ -16,33 +16,19 @@ import { anyOpen } from './overlay';
 
 const SCREEN_KEY = 'app.screen';
 
-// Android's back from a finger *held* at the screen's edge does nothing (the owner: "only for long press throughout the
-// app" — a hold there brought up the back arrow and went back, or out to the launcher; swipes stay as they were).
-// Android sends the same back for both, but the touch began here first: a back that comes 450 ms or more after a touch
-// went down within 32 points of either edge was a hold, and is swallowed. (The app can't stop the arrow itself.)
-let edgeDown = 0;
-/** Every touch, as it starts (the app's root view). */
-export function noteTouch(e: GestureResponderEvent) {
-  if (Platform.OS !== 'android') return;
-  const x = e.nativeEvent.pageX;
-  const w = Dimensions.get('window').width;
-  edgeDown = x <= 32 || x >= w - 32 ? Date.now() : 0;
-}
-const heldAtEdge = () => edgeDown > 0 && Date.now() - edgeDown >= 450 && Date.now() - edgeDown < 15000;
-/** The back listener — added after the navigation's own (the last added is asked first), so it can swallow a hold. */
-function useEdgeHoldGuard() {
+// Android's back does nothing in the app — its edge gesture (a hold or a swipe at either side) and the back button —
+// as the owner chose: "long press at the side edges trigger the android system going back gesture … long press do
+// nothing at the edges"; Android doesn't tell an app a hold from a swipe, nor let it turn the gesture off. The app's
+// own back arrows and ✕ buttons are the way back. (A pop-up panel, a Modal, still closes with it: Android gives the
+// Modal the back press first.) The listener is added again after every change of screen, so it's always the last
+// added — the one Android asks first, before the navigation's own.
+function useNoSystemBack(path: string) {
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     let sub: { remove: () => void } | null = null;
-    const id = setTimeout(() => {
-      sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        const held = heldAtEdge();
-        edgeDown = 0;
-        return held;
-      });
-    }, 500);
+    const id = setTimeout(() => { sub = BackHandler.addEventListener('hardwareBackPress', () => true); }, 300);
     return () => { clearTimeout(id); sub?.remove(); };
-  }, []);
+  }, [path]);
 }
 /** The tabs, left to right (as their paths), and where each screen inside one goes back up to. */
 export const TAB_PATHS = ['/', '/shelf', '/chat'];
@@ -104,7 +90,7 @@ export function RouteMemory() {
 }
 
 export function WebApp() {
-  useEdgeHoldGuard();
+  useNoSystemBack(usePathname());
   const path = usePathname();
   const pathRef = useRef(path);
   pathRef.current = path;
