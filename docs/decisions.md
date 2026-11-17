@@ -282,13 +282,16 @@ screen, didn't work so far":
   and the video page; `videoMenu(api, server, f)` opens it), not in a sheet/Modal — those didn't show on that phone.
   "Send to Chat" still opens the chat chooser, a sheet.
 
-**No going back from the screen's edges (v409)**, "delete the function that long press the left and right edges to go
-back or go to android launcher" (`components/shell.tsx`): the web app's own edge swipes (from the left 24 px: back /
-the tab to the left; from the right: the next tab) are removed. On Android the system back gesture (a swipe in from
-either edge) can't be turned off without a native change, so `BackHandler` swallows it where it only took the owner
-out of what they were doing: the tabs (`/`, `/plan`, `/shelf`, `/moments`, `/chat` — it left the app for the launcher)
-and a book being read (`/library/<id>`); `STAY` lists them. Elsewhere back works as before, and pop-up panels (Modals)
-still close with it.
+**No back from a finger held at the edge (v410)**: the owner asked to "delete the function that long press the left and
+right edges to go back or go to android launcher" — in the phone app, holding a finger at either edge brought up
+Android's back arrow and went back (or out to the launcher). v409 read it as swipes and removed the web app's edge
+swipes and swallowed Android's back on the tabs and in books; the owner: "not swiping, only for long press throughout
+the app" — so v410 puts all that back as it was, and instead (`components/shell.tsx`): the app's root view sees every
+touch start (`noteTouch`, `onTouchStart` on the GestureHandlerRootView); a back that comes 450 ms or more after a
+touch went down within 32 points of either edge was a hold, and the back listener (`useEdgeHoldGuard`, added 500 ms
+after mount so it's asked before the navigation's own) swallows it. Quick edge swipes go back as before. The arrow
+itself still shows (Android draws it; turning that off would need a native change and a new APK). Not checked on a
+device.
 
 ## Draggable sheets (v388)
 

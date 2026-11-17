@@ -2,11 +2,11 @@
 // - RouteMemory: the screen shown (a tab, a conversation, a book, the commentary…) is kept on the device, so opening
 //   the app again comes back to it (the web app's saveScreen / restoreScreen);
 // - WebApp (web only): the service worker — installable, offline, new versions, files sent in the background
-//   (src/lib/pwa.web.ts);
-// - (Android) back from the screen's edges does nothing on the main tabs and in the readers (STAY).
+//   (src/lib/pwa.web.ts) — and the slides in from the very edges of the screen: from the left, back (up a step: a
+//   screen inside a tab to the tab, a tab to the one on its left); from the right, on to the tab on the right.
 import { router, useGlobalSearchParams, usePathname, useSegments } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Platform } from 'react-native';
+import { BackHandler, Dimensions, Platform, type GestureResponderEvent } from 'react-native';
 
 import { uploadsBusy } from '../features/chat/upload';
 import { startPwa } from '../lib/pwa';
@@ -15,12 +15,39 @@ import { useApp } from '../state/AppState';
 import { anyOpen } from './overlay';
 
 const SCREEN_KEY = 'app.screen';
-/** The tabs (as their paths), and where each screen inside one goes back up to (for coming back to a saved screen). */
-const TAB_PATHS = ['/', '/plan', '/shelf', '/moments', '/chat'];
+
+// Android's back from a finger *held* at the screen's edge does nothing (the owner: "only for long press throughout the
+// app" — a hold there brought up the back arrow and went back, or out to the launcher; swipes stay as they were).
+// Android sends the same back for both, but the touch began here first: a back that comes 450 ms or more after a touch
+// went down within 32 points of either edge was a hold, and is swallowed. (The app can't stop the arrow itself.)
+let edgeDown = 0;
+/** Every touch, as it starts (the app's root view). */
+export function noteTouch(e: GestureResponderEvent) {
+  if (Platform.OS !== 'android') return;
+  const x = e.nativeEvent.pageX;
+  const w = Dimensions.get('window').width;
+  edgeDown = x <= 32 || x >= w - 32 ? Date.now() : 0;
+}
+const heldAtEdge = () => edgeDown > 0 && Date.now() - edgeDown >= 450 && Date.now() - edgeDown < 15000;
+/** The back listener — added after the navigation's own (the last added is asked first), so it can swallow a hold. */
+function useEdgeHoldGuard() {
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    let sub: { remove: () => void } | null = null;
+    const id = setTimeout(() => {
+      sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        const held = heldAtEdge();
+        edgeDown = 0;
+        return held;
+      });
+    }, 500);
+    return () => { clearTimeout(id); sub?.remove(); };
+  }, []);
+}
+/** The tabs, left to right (as their paths), and where each screen inside one goes back up to. */
+export const TAB_PATHS = ['/', '/shelf', '/chat'];
 const parentOf = (path: string) =>
   TAB_PATHS.includes(path) ? path : path === '/notes' ? '/' : path === '/account' ? '/chat' : path.startsWith('/chat/') ? '/chat' : path.startsWith('/library/') ? '/shelf' : path === '/commentary' || path === '/bookmarks' ? '/' : null;
-/** Where Android's back does nothing: the tabs (it would leave the app) and a book being read. */
-const STAY = /^\/(plan|shelf|moments|chat)?$|^\/library\/(?!add-|bookmarks$|notes$|folder)[^/]+(\/[^/]+)?$/;
 // Screens worth coming back to (not the sheets over them: choosing a book, editing a note, a dictionary entry…).
 const KEPT = /^\/(notes|shelf|chat|bookmarks|commentary)?$|^\/chat\/[^/]+$|^\/library\/(?!add-bible$)[^/]+(\/[^/]+)?$/;
 // Screens that may hold something not saved yet (a reload for a new version waits until they're closed).
@@ -77,6 +104,7 @@ export function RouteMemory() {
 }
 
 export function WebApp() {
+  useEdgeHoldGuard();
   const path = usePathname();
   const pathRef = useRef(path);
   pathRef.current = path;
@@ -88,15 +116,43 @@ export function WebApp() {
     startPwa({ canReload: () => !anyOpen() && !uploadsBusy() && !UNSAVED.test(pathRef.current) });
   }, []);
 
-  // No going back (or out of the app) from the screen's edges, as the owner asked ("delete the function that long press
-  // the left and right edges to go back or go to android launcher"). The web app's own edge swipes (left: back, right:
-  // the next tab) are gone; on phones, Android's back gesture (a swipe in from either edge) is ignored on the main tabs
-  // and in the readers — there it only left the app for the launcher, or a book. (Pop-up panels still close with it:
-  // a Modal takes the back press before this does.)
+  // Slides in from the very edges (24px), as the web app: from the left, back; from the right, the next tab.
   useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => STAY.test(pathRef.current));
-    return () => sub.remove();
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const EDGE = 24;
+    let start: { side: 'left' | 'right'; x: number; y: number; time: number } | null = null;
+    const down = (e: TouchEvent) => {
+      start = null;
+      if (e.touches.length !== 1 || !userRef.current) return;
+      const t = e.touches[0];
+      const side = t.clientX <= EDGE ? 'left' : t.clientX >= window.innerWidth - EDGE ? 'right' : null;
+      if (side) start = { side, x: t.clientX, y: t.clientY, time: Date.now() };
+    };
+    const up = (e: TouchEvent) => {
+      if (!start) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      const { side } = start;
+      const ok = Math.abs(dx) > 80 && Math.abs(dy) < Math.abs(dx) * 0.5 && Date.now() - start.time < 700;
+      start = null;
+      if (!ok || anyOpen()) return;
+      const p = pathRef.current;
+      const tab = TAB_PATHS.indexOf(p);
+      if (side === 'left' && dx > 0) {
+        if (tab < 0) {
+          if (router.canGoBack()) router.back();
+          else router.navigate((parentOf(p) || '/') as any);
+        } else if (tab > 0) router.navigate(TAB_PATHS[tab - 1] as any);
+      }
+      if (side === 'right' && dx < 0 && tab >= 0 && tab < TAB_PATHS.length - 1) router.navigate(TAB_PATHS[tab + 1] as any);
+    };
+    document.addEventListener('touchstart', down, { passive: true });
+    document.addEventListener('touchend', up, { passive: true });
+    return () => {
+      document.removeEventListener('touchstart', down);
+      document.removeEventListener('touchend', up);
+    };
   }, []);
   return null;
 }
