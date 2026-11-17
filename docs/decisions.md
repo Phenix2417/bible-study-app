@@ -92,8 +92,10 @@ bar hides while the keyboard is up; the chat keeps its newest messages in view w
 
 - **Swiping in books** (`features/shelf/BookReader.tsx`): on phones the chapter swipe is now a gesture-handler pan
   gesture on a gesture-handler ScrollView, exactly as the Bible reader's (`app/(tabs)/index.tsx`): it takes over once
-  the finger has gone 14 points sideways before 12 up or down, so it doesn't lose to the scrolling; a quick flick
-  (> 700 pt/s, > 30 pt) turns too. The web keeps the touch handling (responder) path.
+  the finger has gone 14 points sideways before 12 up or down, so it doesn't lose to the scrolling; it turns when let
+  go 75+ sideways and clearly more sideways than up or down (×1.5). v386 also had "a quick flick (> 700 pt/s, > 30 pt)
+  turns" — it turned chapters while scrolling (the owner: swiping in books doesn't work right), removed in v392. The
+  web keeps the touch handling (responder) path.
 - **Tab bar height** (`components/BottomNav.tsx`): the owner asked for the height of a tab bar in a screenshot from
   their phone (84 dp with the gesture strip): now 60 points above the system's bottom inset (5 + 32 pill + 2 + 14 label
   line at 11 sp + 5 = 58, plus the item spacing), icons centred ~22 below the top, a hairline border on top. This departs from the old web

@@ -468,8 +468,8 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
   };
   // Phones: the sideways swipe is a pan gesture (as the Bible reader's). It takes over only once the finger has gone 14
   // points sideways before 12 up or down, so it never fights the scrolling and the scrolling never cuts it short (the
-  // touch handling above lost it to the scroller whenever the finger drifted up or down a little). A quick flick
-  // turns too. (Not while text is selected or being selected.)
+  // touch handling above lost it to the scroller whenever the finger drifted up or down a little). (Not while text is
+  // selected or being selected.)
   const turnRef = useRef(turn);
   turnRef.current = turn;
   const swipe = usePanGesture({
@@ -482,8 +482,10 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     onUpdate: (e) => slideX.setValue(e.translationX * 0.5),
     onDeactivate: (e) => {
       Animated.timing(slideX, { toValue: 0, duration: 180, easing: EASE, useNativeDriver: native }).start();
-      const fling = Math.abs(e.velocityX) > 700 && Math.abs(e.translationX) > 30;
-      if (!e.canceled && (Math.abs(e.translationX) > 75 || fling)) turnRef.current(e.translationX < 0 ? 1 : -1);
+      // (As the Bible reader: 75 sideways, and clearly more sideways than up or down. A "quick flick" rule (v386) turned
+      // chapters when a thumb only meant to scroll — removed.)
+      const dx = e.translationX, dy = e.translationY;
+      if (!e.canceled && Math.abs(dx) > 75 && Math.abs(dx) > Math.abs(dy) * 1.5) turnRef.current(dx < 0 ? 1 : -1);
     },
     onFinalize: (e) => {
       if (e.canceled) Animated.timing(slideX, { toValue: 0, duration: 180, easing: EASE, useNativeDriver: native }).start();
