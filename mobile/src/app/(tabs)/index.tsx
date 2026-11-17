@@ -12,7 +12,7 @@
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { router, useFocusEffect, useNavigation } from 'expo-router';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -55,6 +55,12 @@ const NO_TOKENS: ReturnType<typeof verseTokens>[] = [];
 const EDGE = 24;
 const WEB = Platform.OS === 'web';
 const NATIVE = !WEB;
+/** A chapter's place in the whole Bible (Genesis 1 is 0). */
+function globalIndex(book: string, chapter: number) {
+  let n = 0;
+  for (const b of BOOKS) { if (b.id === book) return n + chapter - 1; n += b.chapters; }
+  return chapter - 1;
+}
 /** The chapter before (dir -1) or after (1) a book's chapter, across books; null past the Bible's ends. */
 function neighbourOf(book: string, chapter: number, dir: number) {
   let b = BOOKS.findIndex((x) => x.id === book);
@@ -296,8 +302,11 @@ export default function Reader() {
   const { book, chapter, version } = position;
   const chinese = isChinese(version);
 
-  const [verses, setVerses] = useState<Verse[] | null>(null);
-  const [alt, setAlt] = useState<Verse[] | null>(null);
+  // The chapter's text (and the second version's): the one read for it, else the one read ahead beside it — so a turn
+  // lands with its text already there.
+  const [loaded, setLoaded] = useState<{ key: string; verses: Verse[]; alt: Verse[] | null } | null>(null);
+  const peeks = useRef(new Map<string, { verses: Verse[]; alt: Verse[] | null }>());
+  const [, peeksReady] = useState(0);
   const [error, setError] = useState<{ text: string; own?: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [sel, setSelState] = useState<Sel | null>(null);
@@ -315,7 +324,6 @@ export default function Reader() {
   const placeRef = useRef<() => ReturnType<SelectionContext['place']>>(() => null);
   const rowRef = useRef<(active?: string) => ReactNode>(() => null);
   const flashAnim = useRef(new Animated.Value(0)).current;
-  const slideX = useRef(new Animated.Value(0)).current;
   const barsY = useRef(new Animated.Value(0)).current;
   const scroll = useRef<ScrollViewInstance>(null);
   const selRef = useRef<Sel | null>(null);
@@ -326,48 +334,51 @@ export default function Reader() {
   };
 
   const altVersion = parallel && parallel !== version ? parallel : null;
+  const curKey = `${version}/${altVersion}/${book}/${chapter}`;
+  const shown = loaded?.key === curKey ? loaded : peeks.current.get(curKey);
+  const verses = shown?.verses ?? null;
+  const alt = shown?.alt ?? null;
   const fontSize = prefs.fontSize;
   // (.reader-body: var(--verse-size)/1.9; .verse { padding-left: 1.5em })
   const lh = fontSize * 1.9;
   const gutter = fontSize * 1.5;
 
   // ---- the chapter (and the second version's) ----
-  const slideFrom = useRef(0);
-  const pageW = () => viewport.current.w || screenW;
+  useLayoutEffect(() => {
+    setSel(null);
+    boxes.current = { verse: new Map(), row: new Map(), word: new Map() };
+  }, [curKey]);
   useEffect(() => {
     let live = true;
     let prefetch: ReturnType<typeof setTimeout> | undefined;
-    setVerses(null);
-    setAlt(null);
+    const key = curKey;
     setError(null);
-    setSel(null);
-    boxes.current = { verse: new Map(), row: new Map(), word: new Map() };
     loadChapter(version, book, chapter)
       .then(async (v) => {
         if (!live) return;
         const second = altVersion ? await loadChapter(altVersion, book, chapter).catch(() => null) : null;
         if (!live) return;
-        setAlt(second);
-        setVerses(v);
-        if (slideFrom.current) {
-          // A turn: the new chapter slides in from the side it was pulled from, a screen width away (as the books do).
-          slideX.setValue(slideFrom.current * pageW());
-          Animated.timing(slideX, { toValue: 0, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: NATIVE }).start();
-          slideFrom.current = 0;
-        }
-        // The chapters either side are read ahead (from the phone's copy or the server), so a turn shows them at once.
+        setLoaded({ key, verses: v, alt: second });
+        // The chapters either side are read ahead (from the phone's copy or the server) and laid beside this one, off
+        // screen, so a turn slides them in already drawn.
         prefetch = setTimeout(() => {
           for (const d of [1, -1]) {
             const n = neighbourOf(book, chapter, d);
             if (!n) continue;
-            loadChapter(version, n.book, n.chapter).catch(() => {});
-            if (altVersion) loadChapter(altVersion, n.book, n.chapter).catch(() => {});
+            const k = `${version}/${altVersion}/${n.book}/${n.chapter}`;
+            if (peeks.current.has(k)) continue;
+            Promise.all([loadChapter(version, n.book, n.chapter), altVersion ? loadChapter(altVersion, n.book, n.chapter).catch(() => null) : null])
+              .then(([nv, na]) => {
+                peeks.current.set(k, { verses: nv, alt: na });
+                for (const old of [...peeks.current.keys()].slice(0, -6)) peeks.current.delete(old);
+                if (live) peeksReady((x) => x + 1);
+              })
+              .catch(() => {});
           }
         }, 400);
       })
       .catch((e) => {
         if (!live) return;
-        if (slideFrom.current) { slideX.setValue(0); slideFrom.current = 0; } // (the message where it can be read)
         const vi = versionInfo(version);
         const own = !!vi.mine && e?.status === 404;
         // Say which version and why (no connection, the server restarting…), with a button to try again.
@@ -621,6 +632,12 @@ export default function Reader() {
   );
 
   // ---- turning the page ----
+  const gi = globalIndex(book, chapter);
+  const giRef = useRef(gi);
+  giRef.current = gi;
+  const offset = useRef(new Animated.Value(-gi * screenW)).current;
+  const sliding = useRef(false);
+  useLayoutEffect(() => { if (!sliding.current) offset.setValue(-gi * screenW); }, [gi, screenW]);
   const neighbour = (dir: number) => neighbourOf(book, chapter, dir);
   const goChapter = (dir: number) => {
     const to = neighbour(dir);
@@ -629,22 +646,23 @@ export default function Reader() {
       toast(dir > 0 ? 'This is the last chapter of the Bible.' : 'This is the first chapter of the Bible.');
       return;
     }
-    slideFrom.current = dir;
     scrollY.current = 0;
     app.setPosition(to);
   };
   // Turning slides, as in the books (features/shelf/BookReader.tsx): the chapter follows the finger 1:1 (held back at
   // the Bible's first and last), and a turn — swipe or side tap — slides it out to that side, then the next one in.
-  const settle = () => Animated.timing(slideX, { toValue: 0, duration: 180, easing: Easing.out(Easing.ease), useNativeDriver: NATIVE }).start();
-  const follow = (dx: number) => slideX.setValue(neighbour(dx < 0 ? 1 : -1) ? dx : dx * 0.3);
-  const turning = useRef(false);
+  // Like a book's pages: the chapters before and after lie beside this one, a screen width away, on one strip that the
+  // finger moves (`offset`: -gi × width at rest, gi the chapter's place in the whole Bible). A turn slides the next one
+  // fully in and only then makes it the chapter — it's drawn there already, so nothing is blank and nothing jumps.
+  const settle = () => { if (!sliding.current) Animated.timing(offset, { toValue: -giRef.current * screenW, duration: 180, easing: Easing.out(Easing.ease), useNativeDriver: NATIVE }).start(); };
+  const follow = (dx: number) => { if (!sliding.current) offset.setValue(-giRef.current * screenW + (neighbour(dx < 0 ? 1 : -1) ? dx : dx * 0.3)); };
   const slideTurn = (dir: number) => {
-    if (turning.current) return;
+    if (sliding.current) return;
     if (!neighbour(dir)) { settle(); return goChapter(dir); } // (says it's the first / last chapter)
-    turning.current = true;
+    sliding.current = true;
     setBars(false);
-    Animated.timing(slideX, { toValue: dir > 0 ? -pageW() : pageW(), duration: 170, easing: Easing.in(Easing.ease), useNativeDriver: NATIVE }).start(() => {
-      turning.current = false;
+    Animated.timing(offset, { toValue: -(gi + dir) * screenW, duration: 240, easing: Easing.bezier(0, 0, 0.58, 1), useNativeDriver: NATIVE }).start(() => {
+      sliding.current = false;
       goChapter(dir);
     });
   };
@@ -1180,8 +1198,11 @@ export default function Reader() {
     <View style={{ flex: 1, backgroundColor: c.background, overflow: 'hidden' }} onLayout={(e) => setRootH(e.nativeEvent.layout.height)}>
       {/* The text, the whole screen: the bars lie over it (.r-scroll { padding: 60px 18px 110px }). */}
       <View ref={scrollerRef} style={StyleSheet.absoluteFill} onLayout={(e) => ((viewport.current.h = e.nativeEvent.layout.height), measureScroller())}>
+        {/* The strip of chapters: the one before, this one, the next, side by side (see `offset`). */}
+        <Animated.View style={[styles.strip, { left: (gi - 1) * screenW, width: 3 * screenW, transform: [{ translateX: offset }] }]}>
+        <View style={[styles.strip, { left: screenW, width: screenW }]}>
         <Scroller
-          key={`${version}/${altVersion}/${book}/${chapter}`}
+          key={curKey}
           ref={scroll}
           scrollEnabled={scrollOk}
           scrollEventThrottle={16}
@@ -1190,7 +1211,7 @@ export default function Reader() {
           onContentSizeChange={(_w, h) => (contentH.current = h)}
           contentContainerStyle={[styles.page, { paddingTop: padTop, paddingBottom: 110 + insets.bottom, paddingLeft: 18 + insets.left, paddingRight: 18 + insets.right }]}>
           <SwipeArea gesture={swipe}>
-          <Animated.View style={{ paddingTop: 5.6 /* (.reader-body's 6px, less the .4px a line of inline text sits higher than a block's) */, transform: [{ translateX: slideX }] }}>
+          <View style={{ paddingTop: 5.6 /* (.reader-body's 6px, less the .4px a line of inline text sits higher than a block's) */ }}>
             {error ? (
               <View>
                 {/* .error { colour: error; margin: 0 0 16px } then .row-actions with Try again (.tonal-btn) */}
@@ -1250,9 +1271,22 @@ export default function Reader() {
 
             {/* .version-credit { muted; 12px/1.4; margin-top 20px } */}
             {verses && version !== 'web' ? <Text style={[styles.credit, { color: c.muted }]}>{versionInfo(version).credit || versionInfo(version).name}</Text> : null}
-          </Animated.View>
+          </View>
           </SwipeArea>
         </Scroller>
+        </View>
+        {[-1, 1].map((d) => {
+          const n = neighbourOf(book, chapter, d);
+          const pk = n && peeks.current.get(`${version}/${altVersion}/${n.book}/${n.chapter}`);
+          return pk ? (
+            <View key={`${n!.book}/${n!.chapter}`} pointerEvents="none" style={[styles.strip, { left: (1 + d) * screenW, width: screenW }]}>
+              <ChapterPeek verses={pk.verses} alt={pk.alt} chinese={chinese} altChinese={altChinese} fontSize={fontSize} text={c.text} muted={c.muted}
+                padTop={padTop} padBottom={110 + insets.bottom} padLeft={18 + insets.left} padRight={18 + insets.right}
+                credit={version !== 'web' ? versionInfo(version).credit || versionInfo(version).name : null} />
+            </View>
+          ) : null;
+        })}
+        </Animated.View>
       </View>
 
       {/* What's being read, above the text, and where in the Bible, below it (.b-running, .b-progress): the bars slide over them. */}
@@ -1352,6 +1386,47 @@ function SwipeArea({ gesture, children }: { gesture: ReturnType<typeof usePanGes
   if (WEB) return <>{children}</>;
   return <GestureDetector gesture={gesture}>{children}</GestureDetector>;
 }
+
+const noBox = () => {};
+/** A chapter lying beside the one being read, drawn as it will show when turned to (from its top): its words as the
+ *  reader draws them, without notes, selection or anything to tap. */
+const ChapterPeek = memo(function ChapterPeek({ verses, alt, chinese, altChinese, fontSize, text, muted, padTop, padBottom, padLeft, padRight, credit }: {
+  verses: Verse[]; alt: Verse[] | null; chinese: boolean; altChinese: boolean; fontSize: number; text: string; muted: string;
+  padTop: number; padBottom: number; padLeft: number; padRight: number; credit: string | null;
+}) {
+  const lh = fontSize * 1.9;
+  const font = useMemo<TextStyle>(() => ({ fontSize, lineHeight: lh, color: text, ...(chinese ? {} : { fontFamily: SERIF }) }), [fontSize, lh, text, chinese]);
+  const altFont = useMemo<TextStyle>(() => ({ fontSize, lineHeight: lh, color: text, ...(altChinese ? { letterSpacing: fontSize * 0.02 } : { fontFamily: SERIF }) }), [fontSize, lh, text, altChinese]);
+  const row = (v: number, s: string, zh: boolean, f: TextStyle, children?: ReactNode) => (
+    <View style={[styles.row, { marginRight: zh ? 0 : -fontSize * 0.26 }]}>
+      {children}
+      {verseTokens(s, zh).map((tok, w) => <Word key={w} id={`${v}:${w}`} t={tok.t} gap={tok.gap} look={undefined} font={f} onBox={noBox} />)}
+    </View>
+  );
+  return (
+    <ScrollView scrollEnabled={false} showsVerticalScrollIndicator={false} contentContainerStyle={[styles.page, { paddingTop: padTop, paddingBottom: padBottom, paddingLeft: padLeft, paddingRight: padRight }]}>
+      <View style={{ paddingTop: 5.6 }}>
+        <View>
+          {verses.map(([s], vi) => {
+            const v = vi + 1;
+            const a = alt?.[vi]?.[0];
+            return (
+              <View key={v} style={{ paddingLeft: fontSize * 1.5 }}>
+                <Text style={[styles.vnum, { color: muted, fontSize: fontSize * 0.62, lineHeight: lh, width: fontSize * 1.4, fontFamily: SERIF }]}>{v}</Text>
+                {row(v, s, chinese, font)}
+                {a ? row(v + 0.5, a, altChinese, altFont,
+                  <View pointerEvents="none" style={[styles.altMark, { left: -fontSize * 1.2, top: fontSize * 0.475 }]}>
+                    <AltArrow size={fontSize * 0.75} color={muted} />
+                  </View>) : null}
+              </View>
+            );
+          })}
+        </View>
+        {credit ? <Text style={[styles.credit, { color: muted }]}>{credit}</Text> : null}
+      </View>
+    </ScrollView>
+  );
+});
 
 function WordAndMarks({
   id, tok, look, font, onBox, marks, onMark, count,
@@ -1471,6 +1546,7 @@ const styles = StyleSheet.create({
   versionText: { fontSize: 13, fontWeight: '500', lineHeight: 18.85 },
   page: { maxWidth: 680, width: '100%', alignSelf: 'center' },
   row: { flexDirection: 'row', flexWrap: 'wrap', position: 'relative' },
+  strip: { position: 'absolute', top: 0, bottom: 0 },
   cell: { flexDirection: 'row' },
   underline: { position: 'absolute', left: 0, right: 0, height: 3 },
   cap: { position: 'absolute', top: 0 },

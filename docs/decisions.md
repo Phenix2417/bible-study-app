@@ -161,15 +161,36 @@ The owner asked whether books are kept locally ("looks slow when sliding"). Now:
 ## Bible turning slides, reader efficiency, Moments buttons (v396)
 
 - **Bible reader** (`app/(tabs)/index.tsx`), as the owner asked ("Bible should be animation too"): turns slide like the
-  books' (v395) — the chapter follows the finger 1:1 (×0.3 at Genesis 1 / Revelation 22), a turn (swipe, or a tap in
-  the side 12% of the text) slides it out (170 ms, `slideTurn`) and the next in from a screen width (260 ms). The old
-  40 px fade-in is gone.
+  books' — the chapter follows the finger 1:1 (×0.3 at Genesis 1 / Revelation 22); a turn is a swipe or a tap in the
+  side 12% of the text. (Since v397 the next chapter lies beside it — see "Turning like a book's pages".)
 - **Efficiency** ("make all readers' code as efficient as possible"): the Bible reads the chapters either side ahead
   400 ms after one shows (`neighbourOf`, both versions when two are shown), so a turn needs no download; the progress
   percentage state (Bible and books) is rounded to what's shown, so scrolling doesn't re-render the reader every frame.
 - **Moments**: the Post (new post) and Send (comment/reply) buttons are now beside the sheet's title, like WeChat's
   发表, so the keyboard never covers them (the owner: "the reply not working", "Post button check"); the keyboard's
   Send key / Enter sends a comment (Shift+Enter: new line on computers); sending twice at once is ignored.
+
+## Turning like a book's pages (v397)
+
+The owner: "when turn to next page, there is a blank. Make it turn like a real book, no blank or glitch" (a screenshot
+of a shelf book showing an empty page after a turn). Both readers now lay the chapters before and after beside the one
+being read, on one strip moved by the finger — the next page comes in alongside as you drag, and a turn slides it fully
+in and only then makes it the chapter:
+- `features/shelf/BookReader.tsx`: `offset` (an Animated value, −chapter × screen width at rest) moves a strip of three
+  panes (the strip's `left` is (chapter − 1) × width, so all panes stay inside it — on Android touches outside a view's
+  bounds don't reach it). Neighbours are `PagePeek` (the prepared page, drawn without notes/selection). After the slide
+  the strip is already where the new chapter sits, so committing the chapter changes no position: no jump, no blank.
+  `page` is derived (the read one, else the prepared one), so the first render after a turn already has the text.
+  `indexOnce` shares a page's index between the peek and the reader. The old slide-out/slide-in (v395) is gone.
+- `app/(tabs)/index.tsx` (Bible): the same, with `gi` = the chapter's place in the whole Bible (`globalIndex`); the
+  neighbours are read ahead 400 ms after a chapter shows (both versions) into `peeks` and drawn by `ChapterPeek`
+  (same words and layout, no notes). `verses`/`alt` are derived from `loaded` or `peeks`.
+- Peeks don't show highlights, notes or dictionary counts; those appear when the page lands.
+
+**Moments sheets on Android (v397)**: the camera button (new post) and the comment button did nothing on the phone,
+while sheets without a text box worked. The box focused itself the moment the sheet (a Modal) appeared; now
+`Field` (`features/chat/ui.tsx`) focuses it 350 ms later, as the shelf's `Field` already did. And `useSheetDrag` opens a
+sheet at its largest if its content hasn't reported a size within 600 ms, so a sheet can't stay invisible.
 
 ## Draggable sheets (v388)
 
