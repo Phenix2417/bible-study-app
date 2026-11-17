@@ -33,6 +33,12 @@ export function heightFromMessage(data: unknown): number {
  */
 export const FIT_SCRIPT = `(function () {
   var last = 0, lastR = 0;
+  // (The page at the frame's own width: a viewport tag, for a page that has none.)
+  function viewport() {
+    if (!document.head || document.querySelector('meta[name=viewport]')) return;
+    var m = document.createElement('meta'); m.name = 'viewport'; m.content = 'width=device-width, initial-scale=1'; document.head.appendChild(m);
+  }
+  document.addEventListener('DOMContentLoaded', viewport);
   function post(o) { try { window.ReactNativeWebView.postMessage(JSON.stringify(o)); } catch (e) {} }
   function height(h) { h = Math.ceil(h); if (h > 50 && h < 3000 && Math.abs(h - last) > 1) { last = h; post({ fit: h }); } }
   // What the embed tells the page around it (here it is the top page, so its messages come to itself).

@@ -18,6 +18,9 @@ export function Frame({ src, style, fit }: { src: string; style?: ViewStyle; fit
         allowsFullscreenVideo
         mediaPlaybackRequiresUserAction
         injectedJavaScriptBeforeContentLoaded={fit ? FIT_SCRIPT : undefined}
+        // (A post — X, Instagram, TikTok — laid out at the bubble's own width. Android otherwise lays a page without a
+        // viewport tag out ~980 wide and shrinks it to fit: an X post showed tiny in a corner of a tall black box.)
+        scalesPageToFit={!fit}
         onMessage={(e: { nativeEvent: { data: string } }) => {
           if (!fit) return;
           let d: any = null;

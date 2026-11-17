@@ -273,6 +273,15 @@ without its own photo shows WeChat's grid of its first nine members' pictures (`
 Also fixed then: since v384 a chat with no messages yet (a new group, a friend never written to) was missing from
 the chat list (`shown` in `/api/chats` took "no last message" for "cleared").
 
+## Link embeds on phones (v404)
+
+"Some embedded link preview doesn't look right": in chat on the phone an X post showed tiny in the top-left corner
+of a tall black box. Android's WebView (`features/chat/platform/Frame.tsx`) lays a page without a viewport tag out
+~980 wide and shrinks it to fit (react-native-webview's `scalesPageToFit`, default on: `useWideViewPort` +
+`loadWithOverviewMode`), so the post was a third of its size and the measured height was in the wrong units. Posts
+that fit themselves (X, Instagram, TikTok: `fit`) now get `scalesPageToFit={false}`, and `FIT_SCRIPT` adds a
+`width=device-width` viewport tag when the page has none. Players (YouTube, …) are unchanged. Not checked on a device.
+
 ## Gotchas learned
 
 - Agent worktrees whose `mobile/node_modules` is a symlink to the main repo's bundle the **main** repo's source
