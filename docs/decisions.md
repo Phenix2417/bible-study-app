@@ -128,6 +128,17 @@ Bible, Plan, Shelf, Moments, Chat (`app/(tabs)/_layout.tsx`, icons in `component
   while the app is in front and the file is sent in pieces instead (the owner's photo stuck at "Uploading 1 of 1").
 - Not done yet: sharing a verse from the reader to Moments (posts already carry `ref`), a person's own Moments page.
 
+## Draggable sheets (v388)
+
+The owner asked for every pop-up panel to be draggable. `components/sheetDrag.tsx` (`useSheetDrag` + `DragBar`) is
+used by all three sheet kinds (`components/overlay.tsx` SheetFrame, `features/chat/overlay.tsx` SheetView,
+`features/shelf/ui.tsx` Sheet): the grab bar is now outside the scrolling content (inside, Android's scroll took the
+drag) and is a gesture-handler pan with its own `GestureHandlerRootView` (sheets are in Modals). Down: follows the
+finger, closes when let go far (> 30% / 140) or fast, else springs back. Up: grows; past 50 (or a flick) it opens to
+the full screen height; from there down 60+ shrinks it back, and past its size + 100 closes it. The content still pulls
+down from its top (PanResponder). Spacing unchanged (31 from the top edge to the content). A new sheet kind should use
+the hook too.
+
 ## Gotchas learned
 
 - Agent worktrees whose `mobile/node_modules` is a symlink to the main repo's bundle the **main** repo's source

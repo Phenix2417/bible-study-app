@@ -5,6 +5,7 @@
 //   openMessageMenu(point, bubble, items)       the dark bar of buttons over a message, its pointer at the finger
 // <ChatOverlay/> (in the root layout) draws them. (React Native's Alert has no buttons on the web, so confirmations are
 // sheets too.) Short notices are the app's own (components/overlay's toast): an open sheet shows them over itself.
+import { DragBar, useSheetDrag } from '../../components/sheetDrag';
 import { KeyboardSafe } from '../../lib/keyboard';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
@@ -183,43 +184,10 @@ function SheetView({ layer }: { layer: SheetLayer }) {
       Animated.timing(fade, { toValue: 1, duration: 150, easing: Easing.ease, useNativeDriver: native }),
     ]).start();
   }, []);
-  // Slide down to close: from its top bar at any time, or from anywhere when it isn't scrolled down.
-  const scrollY = useRef(0);
+  // Dragged by its top bar: down closes, up opens it to the full height (components/sheetDrag.tsx); its content pulls
+  // down from the top too.
   const height = useRef(400);
-  const top = useRef(0);
-  const g = useRef({ onBar: false });
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponderCapture: (e) => {
-        g.current.onBar = e.nativeEvent.pageY - top.current < 40;
-        return false;
-      },
-      onMoveShouldSetPanResponderCapture: (_e, s) => s.dy >= 8 && Math.abs(s.dy) > Math.abs(s.dx) && (g.current.onBar || scrollY.current <= 0),
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderMove: (_e, s) => {
-        const d = Math.max(0, s.dy);
-        drag.setValue(d);
-        fade.setValue(Math.max(0, 1 - d / 400));
-      },
-      onPanResponderRelease: (_e, s) => {
-        const fast = s.vy > 0.6,
-          far = s.dy > Math.min(140, height.current * 0.3);
-        if (fast || far) {
-          Animated.timing(drag, { toValue: height.current, duration: 180, useNativeDriver: native }).start();
-          setTimeout(close, 180);
-        } else {
-          Animated.parallel([
-            Animated.timing(drag, { toValue: 0, duration: 200, useNativeDriver: native }),
-            Animated.timing(fade, { toValue: 1, duration: 200, useNativeDriver: native }),
-          ]).start();
-        }
-      },
-      onPanResponderTerminate: () => {
-        drag.setValue(0);
-        fade.setValue(1);
-      },
-    }),
-  ).current;
+  const sheetDrag = useSheetDrag({ onClose: close, maxH: H - insets.top - 8, y: drag, fade });
   return (
     <KeyboardSafe style={StyleSheet.absoluteFill} pointerEvents="box-none">
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim, opacity: fade }]}>
@@ -227,21 +195,22 @@ function SheetView({ layer }: { layer: SheetLayer }) {
       </Animated.View>
       <View style={styles.sheetWrap} pointerEvents="box-none">
         <Animated.View
-          {...pan.panHandlers}
+          {...sheetDrag.contentHandlers}
           accessibilityViewIsModal
           accessibilityLabel={t(layer.label)}
           testID="sheet"
           onLayout={(e) => {
             height.current = e.nativeEvent.layout.height;
-            top.current = H - e.nativeEvent.layout.height;
+            sheetDrag.onLayout(e.nativeEvent.layout.height);
           }}
-          style={[styles.sheet, { backgroundColor: c.card, maxHeight: H * 0.88, opacity: op, transform: [{ translateY: Animated.add(y, drag) }] }]}>
+          style={[styles.sheet, { backgroundColor: c.card, maxHeight: H * 0.88, opacity: op, transform: [{ translateY: Animated.add(y, drag) }] }, sheetDrag.heightStyle]}>
+          <DragBar gesture={sheetDrag.bar} />
           <ScrollView
+            style={{ flexShrink: 1 }}
             keyboardShouldPersistTaps="handled"
             scrollEventThrottle={16}
-            onScroll={(e) => (scrollY.current = e.nativeEvent.contentOffset.y)}
-            contentContainerStyle={{ paddingTop: 10, paddingHorizontal: 20, paddingBottom: 24 + insets.bottom }}>
-            <View style={[styles.grabber, { backgroundColor: c.muted }]} />
+            onScroll={(e) => sheetDrag.onScrollY(e.nativeEvent.contentOffset.y)}
+            contentContainerStyle={{ paddingTop: 0, paddingHorizontal: 20, paddingBottom: 24 + insets.bottom }}>
             {layer.render(close)}
           </ScrollView>
         </Animated.View>

@@ -2,6 +2,7 @@
 // (.sheet), its option rows (.option-row), text and filled buttons, a field, the ⋯ button and its menu (.more-btn,
 // .more-menu), the title bar of a page you go into (.title-bar), a question to confirm, a short message (.toast), a
 // book's cover (.lib-cover). Every size, colour and font is the web app's.
+import { DragBar, useSheetDrag } from '../../components/sheetDrag';
 import { KeyboardSafe } from '../../lib/keyboard';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
@@ -61,19 +62,9 @@ function SheetBody({ onClose, title, children, scroll, label }: { onClose: () =>
     Animated.timing(fade, { toValue: 1, duration: 150, useNativeDriver: native }).start();
     Animated.timing(rise, { toValue: 1, duration: 200, useNativeDriver: native }).start();
   }, []);
-  const top = useRef(0);
-  const pan = useRef(PanResponder.create({
-    onStartShouldSetPanResponderCapture: (e) => { top.current = e.nativeEvent.locationY; return false; },
-    onMoveShouldSetPanResponderCapture: (e, g) => g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx) && (scrollY.current <= 0 || e.nativeEvent.pageY - g.dy - (winH - height.current) < 40),
-    onPanResponderTerminationRequest: () => false,
-    onPanResponderMove: (_e, g) => drag.setValue(Math.max(0, g.dy)),
-    onPanResponderRelease: (_e, g) => {
-      const fast = g.vy > 0.6, far = g.dy > Math.min(140, height.current * 0.3);
-      if (fast || far) Animated.timing(drag, { toValue: height.current, duration: 180, useNativeDriver: native }).start(() => closeRef.current());
-      else Animated.timing(drag, { toValue: 0, duration: 200, useNativeDriver: native }).start();
-    },
-    onPanResponderTerminate: () => drag.setValue(0),
-  })).current;
+  // Dragged by its top bar: down closes, up opens it to the full height (components/sheetDrag.tsx).
+  const unusedFade = useRef(new Animated.Value(1)).current;
+  const sheetDrag = useSheetDrag({ onClose: () => closeRef.current(), maxH: winH - insets.top - 8, y: drag, fade: unusedFade });
   const scrimOpacity = Animated.multiply(fade, drag.interpolate({ inputRange: [0, 400], outputRange: [1, 0], extrapolate: 'clamp' }));
   return (
     <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
@@ -82,14 +73,14 @@ function SheetBody({ onClose, title, children, scroll, label }: { onClose: () =>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={t('Close')} />
         </Animated.View>
         <View pointerEvents="box-none" style={styles.sheetWrap}>
-          <Animated.View {...pan.panHandlers} accessibilityViewIsModal accessibilityLabel={t(label || title || 'Dialog')}
-            onLayout={(e) => (height.current = e.nativeEvent.layout.height)}
+          <Animated.View {...sheetDrag.contentHandlers} accessibilityViewIsModal accessibilityLabel={t(label || title || 'Dialog')}
+            onLayout={(e) => { height.current = e.nativeEvent.layout.height; sheetDrag.onLayout(e.nativeEvent.layout.height); }}
             style={[styles.sheet, { backgroundColor: c.card, maxHeight: winH * 0.88, paddingBottom: 24 + insets.bottom,
               opacity: rise.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }),
-              transform: [{ translateY: Animated.add(rise.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }), drag) }] }]}>
-            <ScrollView scrollEnabled={scroll} bounces={false} keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
-              onScroll={(e) => (scrollY.current = e.nativeEvent.contentOffset.y)} contentContainerStyle={styles.sheetInner}>
-              <View style={[styles.grabber, { backgroundColor: c.muted }]} />
+              transform: [{ translateY: Animated.add(rise.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }), drag) }] }, sheetDrag.heightStyle]}>
+            <DragBar gesture={sheetDrag.bar} />
+            <ScrollView style={{ flexShrink: 1 }} scrollEnabled={scroll} bounces={false} keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
+              onScroll={(e) => sheetDrag.onScrollY(e.nativeEvent.contentOffset.y)} contentContainerStyle={[styles.sheetInner, { paddingTop: 0 }]}>
               {title ? <SheetTitle>{title}</SheetTitle> : null}
               {children}
             </ScrollView>

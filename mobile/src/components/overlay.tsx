@@ -3,6 +3,7 @@
 // sheets (.scrim/.sheet: rising in, closed by a tap outside or a slide down), yes/no questions in the app's own sheet,
 // ⋯ menus (.more-menu) with switches and controls, and info bubbles on a long press (.tip). One host (<OverlayHost/>,
 // in the root layout) draws them; call the functions from anywhere.
+import { DragBar, useSheetDrag } from './sheetDrag';
 import { KeyboardSafe } from '../lib/keyboard';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
@@ -517,60 +518,29 @@ export function SheetFrame({ label, onClose, children, footer, scrollRef, conten
       Animated.timing(fade, { toValue: 1, duration: 150, easing: Easing.ease, useNativeDriver: native }),
     ]).start();
   }, []);
-  const startedOnBar = useRef(false);
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponderCapture: (e) => {
-        startedOnBar.current = e.nativeEvent.pageY - (Dimensions.get('window').height - height.current) < 40;
-        return false;
-      },
-      onMoveShouldSetPanResponderCapture: (_e, g) => g.dy > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2 && (scrollY.current <= 0 || startedOnBar.current),
-      onPanResponderTerminationRequest: () => false,
-      onPanResponderMove: (_e, g) => {
-        const d = Math.max(0, g.dy);
-        y.setValue(d);
-        fade.setValue(Math.max(0, 1 - d / 400));
-      },
-      onPanResponderRelease: (_e, g) => {
-        const fast = g.vy > 0.6;
-        const far = g.dy > Math.min(140, height.current * 0.3);
-        if (fast || far) {
-          Animated.timing(y, { toValue: height.current, duration: 200, easing: Easing.ease, useNativeDriver: native }).start();
-          setTimeout(() => closeRef.current(), 180);
-        } else {
-          Animated.parallel([
-            Animated.timing(y, { toValue: 0, duration: 200, easing: Easing.ease, useNativeDriver: native }),
-            Animated.timing(fade, { toValue: 1, duration: 200, useNativeDriver: native }),
-          ]).start();
-        }
-      },
-      onPanResponderTerminate: () => {
-        y.setValue(0);
-        fade.setValue(1);
-      },
-    }),
-  ).current;
+  // (Dragged by its top: down closes, up opens it to the full height — components/sheetDrag.tsx.)
+  const drag = useSheetDrag({ onClose: () => closeRef.current(), maxH: H - insets.top - 8, y, fade });
   return (
     <KeyboardSafe style={StyleSheet.absoluteFill}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim, opacity: fade }]}>
         <Outside onPress={close} />
       </Animated.View>
       <Animated.View
-        {...pan.panHandlers}
+        {...drag.contentHandlers}
         accessibilityViewIsModal
         accessibilityLabel={t(label)}
-        onLayout={(e) => (height.current = e.nativeEvent.layout.height)}
-        style={[styles.sheet, { backgroundColor: c.card, maxHeight: H * 0.88, opacity: rise, transform: [{ translateY: y }] }]}>
+        onLayout={(e) => { height.current = e.nativeEvent.layout.height; drag.onLayout(e.nativeEvent.layout.height); }}
+        style={[styles.sheet, { backgroundColor: c.card, maxHeight: H * 0.88, opacity: rise, transform: [{ translateY: y }] }, drag.heightStyle]}>
+        {/* .sheet::before: the grab bar (dragged: down closes, up opens it to full height) */}
+        <DragBar gesture={drag.bar} />
         <ScrollView
           ref={scrollRef as any}
           style={{ flexShrink: 1 }}
-          contentContainerStyle={[{ paddingTop: 10, paddingHorizontal: 20, paddingBottom: (footer ? footerH : 0) + 24 + insets.bottom }, contentStyle]}
+          contentContainerStyle={[{ paddingTop: 0, paddingHorizontal: 20, paddingBottom: (footer ? footerH : 0) + 24 + insets.bottom }, contentStyle]}
           keyboardShouldPersistTaps="handled"
           scrollEventThrottle={16}
           showsVerticalScrollIndicator={false}
-          onScroll={(e) => (scrollY.current = e.nativeEvent.contentOffset.y)}>
-          {/* .sheet::before: the grab bar */}
-          <View style={[styles.grabber, { backgroundColor: c.muted }]} />
+          onScroll={(e) => { scrollY.current = e.nativeEvent.contentOffset.y; drag.onScrollY(e.nativeEvent.contentOffset.y); }}>
           {children}
         </ScrollView>
         {/* (.sticky-actions: at the bottom of the sheet, over the content that runs on under it) */}
