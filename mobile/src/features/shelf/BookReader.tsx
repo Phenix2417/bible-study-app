@@ -235,13 +235,12 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
   // A page coming in from the side it was turned towards (.slide-from-right / -left: 40px, from .3 opacity, .22s).
   const slideX = useRef(new Animated.Value(0)).current;
   const fadeIn = useRef(new Animated.Value(1)).current;
+  // (Turning slides, as the PDF reader's pages do: the chapter follows the finger, slides out to that side, and the next
+  // one slides in from the other — the owner asked for every book to slide.)
   const slideIn = (dir: number) => {
-    slideX.setValue(dir > 0 ? 40 : -40);
-    fadeIn.setValue(0.3);
-    Animated.parallel([
-      Animated.timing(slideX, { toValue: 0, duration: 220, easing: Easing_out, useNativeDriver: native }),
-      Animated.timing(fadeIn, { toValue: 1, duration: 220, easing: Easing_out, useNativeDriver: native }),
-    ]).start();
+    slideX.setValue(dir > 0 ? winW : -winW);
+    fadeIn.setValue(1);
+    Animated.timing(slideX, { toValue: 0, duration: 260, easing: Easing_out, useNativeDriver: native }).start();
   };
   const show = (i: number, opts: { frac?: number; anchor?: string; block?: number; slide?: number } = {}) => {
     if (!book) return;
@@ -396,6 +395,19 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     if (to < 0 || to >= book.chapters.length) { toast(dir > 0 ? 'This is the end of the book.' : 'This is the beginning of the book.'); return; }
     show(to, { slide: dir });
   };
+  const canTurn = (dir: number) => !!book && chapter + dir >= 0 && chapter + dir < book.chapters.length;
+  /** Turn with the slide: this chapter goes out to the side (from wherever the finger left it), then the next comes in. */
+  const slideTurn = (dir: number) => {
+    if (!canTurn(dir)) { settleSlide(); turn(dir); return; }
+    Animated.timing(slideX, { toValue: dir > 0 ? -winW : winW, duration: 170, easing: Easing.in(Easing.quad), useNativeDriver: native })
+      .start(() => turnRef.current(dir));
+  };
+  const slideTurnRef = useRef(slideTurn);
+  slideTurnRef.current = slideTurn;
+  const canTurnRef = useRef(canTurn);
+  canTurnRef.current = canTurn;
+  /** Where the chapter is while a finger moves it: with the finger, or held back at the book's first or last. */
+  const follow = (dx: number) => slideX.setValue(canTurnRef.current(dx < 0 ? 1 : -1) ? dx : dx * 0.3);
   const dictionaryFor = (s: Selection) => {
     if (!ix) return;
     const words: string[] = [];
@@ -473,7 +485,7 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
       if (p.sliding) { extendTo(x, y, p.word!); autoScrollFor(y, () => press.current && extendTo(press.current.lastX, press.current.lastY, p.word!)); return; }
       const dx = x - p.x, dy = y - p.y;
       if (!p.moved && Math.hypot(dx, dy) > 10) { p.moved = true; cancelHold(); p.horiz = web && Math.abs(dx) > Math.abs(dy) * 1.3 && !selRef.current; }
-      if (p.horiz) { p.dx = dx; slideX.setValue(dx * 0.5); }
+      if (p.horiz) { p.dx = dx; follow(dx); }
     },
     onResponderRelease: (e: GestureResponderEvent) => {
       const p = press.current;
@@ -482,11 +494,11 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
       if (!p) return;
       cancelHold();
       if (p.sliding) { setDragging(false); return; }
-      if (p.horiz) { settleSlide(); if (Math.abs(p.dx) > 75) turn(p.dx < 0 ? 1 : -1); return; }
+      if (p.horiz) { if (Math.abs(p.dx) > 75) slideTurn(p.dx < 0 ? 1 : -1); else settleSlide(); return; }
       if (p.moved || Date.now() - p.t > 350) return;
       // A side tap turns the page (after a moment, so a double tap isn't taken for one).
       const side = sideOf(e.nativeEvent.pageX);
-      if (side && !selRef.current && !p.link) turnTimer.current = setTimeout(() => { turnTimer.current = null; if (!selRef.current) turn(side); }, 260);
+      if (side && !selRef.current && !p.link) turnTimer.current = setTimeout(() => { turnTimer.current = null; if (!selRef.current) slideTurnRef.current(side); }, 260);
       tapAt(p.word, p.x, p.link);
     },
     onResponderTerminate: () => {
@@ -511,13 +523,13 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     runOnJS: true,
     disableReanimated: true,
     onActivate: () => { cancelHold(); press.current = null; },
-    onUpdate: (e) => slideX.setValue(e.translationX * 0.5),
+    onUpdate: (e) => follow(e.translationX),
     onDeactivate: (e) => {
-      Animated.timing(slideX, { toValue: 0, duration: 180, easing: EASE, useNativeDriver: native }).start();
       // (As the Bible reader: 75 sideways, and clearly more sideways than up or down. A "quick flick" rule (v386) turned
       // chapters when a thumb only meant to scroll — removed.)
       const dx = e.translationX, dy = e.translationY;
-      if (!e.canceled && Math.abs(dx) > 75 && Math.abs(dx) > Math.abs(dy) * 1.5) turnRef.current(dx < 0 ? 1 : -1);
+      if (!e.canceled && Math.abs(dx) > 75 && Math.abs(dx) > Math.abs(dy) * 1.5) slideTurnRef.current(dx < 0 ? 1 : -1);
+      else Animated.timing(slideX, { toValue: 0, duration: 180, easing: EASE, useNativeDriver: native }).start();
     },
     onFinalize: (e) => {
       if (e.canceled) Animated.timing(slideX, { toValue: 0, duration: 180, easing: EASE, useNativeDriver: native }).start();
@@ -678,8 +690,8 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
                 onWordIn={onWordIn} afterWord={afterWord} onLink={(file, anchor) => { const i = book.chapters.findIndex((ch) => ch.href === file); if (i >= 0) show(i, { anchor }); }}
                 ranges={ranges} sigOf={sigOf} onPartLayout={onPartLayout} />
               <View style={[styles.nav, { borderTopColor: c.border }]}>
-                {chapter > 0 ? <TextBtn label={t('‹ Previous')} size={16} onPress={() => show(chapter - 1, { slide: -1 })} /> : <View />}
-                {chapter < n - 1 ? <TextBtn label={t('Next ›')} size={16} onPress={() => show(chapter + 1, { slide: 1 })} />
+                {chapter > 0 ? <TextBtn label={t('‹ Previous')} size={16} onPress={() => slideTurn(-1)} /> : <View />}
+                {chapter < n - 1 ? <TextBtn label={t('Next ›')} size={16} onPress={() => slideTurn(1)} />
                   : <Text style={[font(14, '400', 1.4), { color: c.muted }]}>{t('The end')}</Text>}
               </View>
               {web && sel && hpos.s && hpos.e ? (

@@ -152,6 +152,11 @@ The owner asked whether books are kept locally ("looks slow when sliding"). Now:
 - **Bug fixed** (old, also in v385): `PageView`'s `Part` memo compared only the parts' look signatures, so a chapter
   shaped like the one before (same block ranges — common, e.g. a Bible's chapters) kept showing the old text while the
   footer said the new chapter. It now also compares the page (`page={root}`).
+- **Turning slides (v395)**, as the owner asked ("all books should have sliding animation", like the PDF reader's
+  side-by-side pages): the chapter follows the finger 1:1 (held back ×0.3 at the book's first/last), and a turn —
+  swipe, side tap, ‹ Previous / Next › — slides it out to that side (170 ms) and the next in from the other (260 ms,
+  `slideTurn` / `slideIn`, a screen width each way). Before: half the finger's distance, back to the middle, then the
+  next faded in from 40 px.
 
 ## Draggable sheets (v388)
 
