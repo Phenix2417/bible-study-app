@@ -1,8 +1,8 @@
 // One thing in Moments: a post (who, words, pictures, a verse, when; like, comment; the likes and comments under it, as
 // in WeChat), a note or highlight a friend shares, or a day of a reading plan read.
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { useRef, useState } from 'react';
+import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { VerseCard, FilePreview, chatFileUrl } from '../chat/content';
 import { displayName } from '../chat/format';
@@ -185,22 +185,27 @@ function CommentSheet({ target, to, onDone }: { target: Target; to?: ChatUser; o
   const { api } = useApp();
   const [v, setV] = useState('');
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
   const send = async () => {
-    if (!v.trim()) return;
+    if (!v.trim() || sending.current) return;
+    sending.current = true;
     setBusy(true);
     try {
       applyAnswer(target, await api('POST', reactPath(target, 'comments'), { body: v.trim(), ...(to ? { replyTo: to.id } : {}) }));
       onDone();
-    } catch (e) { oops(e); } finally { setBusy(false); }
+    } catch (e) { oops(e); } finally { sending.current = false; setBusy(false); }
   };
   return (
     <>
-      <SheetTitle>{to ? (zh() ? `回复 ${who(to)}` : `Reply to ${who(to)}`) : t('Comment')}</SheetTitle>
-      <Field testID="moment-comment-input" value={v} onChangeText={setV} autoFocus multiline maxLength={1000} placeholder={t('Write a comment')} onSubmitEditing={send} />
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
-        <TextBtn label={t('Cancel')} onPress={onDone} />
-        <FilledBtn testID="moment-comment-send" label={t('Send')} disabled={busy || !v.trim()} onPress={send} />
+      {/* Send by the title: always in view, never under the keyboard. */}
+      <View style={styles.sheetHead}>
+        <View style={{ flex: 1 }}><SheetTitle>{to ? (zh() ? `回复 ${who(to)}` : `Reply to ${who(to)}`) : t('Comment')}</SheetTitle></View>
+        <FilledBtn testID="moment-comment-send" small label={t('Send')} disabled={busy || !v.trim()} onPress={send} style={{ marginBottom: 16 }} />
       </View>
+      <Field testID="moment-comment-input" value={v} onChangeText={setV} autoFocus multiline maxLength={1000} placeholder={t('Write a comment')}
+        returnKeyType="send" submitBehavior="submit" onSubmitEditing={send}
+        // (browsers: Enter sends, Shift+Enter a new line)
+        onKeyPress={(e) => { const k = e.nativeEvent as { key: string; shiftKey?: boolean }; if (Platform.OS === 'web' && k.key === 'Enter' && !k.shiftKey) { e.preventDefault(); send(); } }} />
     </>
   );
 }
@@ -258,6 +263,7 @@ export function goToBible(goTo: (p: { book: string; chapter: number; verse?: num
 }
 
 const styles = StyleSheet.create({
+  sheetHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   item: { flexDirection: 'row', gap: 12, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth },
   small: { paddingVertical: 10, alignItems: 'center' },
   name: { fontSize: 16, fontWeight: '600' },

@@ -158,6 +158,19 @@ The owner asked whether books are kept locally ("looks slow when sliding"). Now:
   `slideTurn` / `slideIn`, a screen width each way). Before: half the finger's distance, back to the middle, then the
   next faded in from 40 px.
 
+## Bible turning slides, reader efficiency, Moments buttons (v396)
+
+- **Bible reader** (`app/(tabs)/index.tsx`), as the owner asked ("Bible should be animation too"): turns slide like the
+  books' (v395) — the chapter follows the finger 1:1 (×0.3 at Genesis 1 / Revelation 22), a turn (swipe, or a tap in
+  the side 12% of the text) slides it out (170 ms, `slideTurn`) and the next in from a screen width (260 ms). The old
+  40 px fade-in is gone.
+- **Efficiency** ("make all readers' code as efficient as possible"): the Bible reads the chapters either side ahead
+  400 ms after one shows (`neighbourOf`, both versions when two are shown), so a turn needs no download; the progress
+  percentage state (Bible and books) is rounded to what's shown, so scrolling doesn't re-render the reader every frame.
+- **Moments**: the Post (new post) and Send (comment/reply) buttons are now beside the sheet's title, like WeChat's
+  发表, so the keyboard never covers them (the owner: "the reply not working", "Post button check"); the keyboard's
+  Send key / Enter sends a comment (Shift+Enter: new line on computers); sending twice at once is ignored.
+
 ## Draggable sheets (v388)
 
 The owner asked for every pop-up panel to be draggable. `components/sheetDrag.tsx` (`useSheetDrag` + `DragBar`) is

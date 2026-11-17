@@ -5,7 +5,7 @@ import { Image, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { pickedFromAsset } from '../chat/record';
 import { SheetTitle, openSheet } from '../chat/overlay';
-import { Field, FilledBtn, Icon, T, TextBtn } from '../chat/ui';
+import { Field, FilledBtn, Icon, T } from '../chat/ui';
 import type { PickedFile } from '../chat/upload';
 import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
@@ -55,7 +55,11 @@ function Compose({ onDone }: { onDone: () => void }) {
   };
   return (
     <>
-      <SheetTitle>{t('New post')}</SheetTitle>
+      {/* The Post button by the title, as WeChat's 发表: always in view, never under the keyboard. */}
+      <View style={styles.head}>
+        <View style={{ flex: 1 }}><SheetTitle>{t('New post')}</SheetTitle></View>
+        <FilledBtn testID="moment-post-send" small label={t('Post')} disabled={!!status || (!text.trim() && !picked.length)} onPress={post} style={{ marginBottom: 16 }} />
+      </View>
       <Field testID="moment-text" value={text} onChangeText={setText} multiline autoFocus maxLength={5000} placeholder={t('What’s on your mind?')} style={{ minHeight: 110, textAlignVertical: 'top' }} />
       <View style={styles.grid}>
         {picked.map((f, i) => (
@@ -82,15 +86,12 @@ function Compose({ onDone }: { onDone: () => void }) {
         ) : null}
       </View>
       {status ? <T style={{ color: c.muted, fontSize: 13, marginTop: 8 }}>{status}</T> : null}
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
-        <TextBtn label={t('Cancel')} onPress={onDone} />
-        <FilledBtn testID="moment-post-send" label={t('Post')} disabled={!!status || (!text.trim() && !picked.length)} onPress={post} />
-      </View>
     </>
   );
 }
 
 const styles = StyleSheet.create({
+  head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   tile: { width: 76, height: 76, borderRadius: 8 },
   add: { alignItems: 'center', justifyContent: 'center' },

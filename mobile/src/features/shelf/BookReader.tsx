@@ -283,7 +283,7 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     const top = contentOffset.y;
     if (touched.current && Date.now() > settlingUntil.current && top > lastTop.current + 6 && top > 60 && !selRef.current) setBars(false);
     lastTop.current = top;
-    setProgress(where().progress);
+    setProgress(Math.round(where().progress * 2000) / 2000); // (only as fine as the percentage shows)
     savePosition();
     if (selRef.current) placeLater();
   };

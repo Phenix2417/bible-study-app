@@ -54,6 +54,22 @@ const NO_TOKENS: ReturnType<typeof verseTokens>[] = [];
 /** The web leaves the very edges (24px) to the slides between screens (src/components/shell.tsx). */
 const EDGE = 24;
 const WEB = Platform.OS === 'web';
+const NATIVE = !WEB;
+/** The chapter before (dir -1) or after (1) a book's chapter, across books; null past the Bible's ends. */
+function neighbourOf(book: string, chapter: number, dir: number) {
+  let b = BOOKS.findIndex((x) => x.id === book);
+  let ch = chapter + dir;
+  if (ch < 1) {
+    if (b <= 0) return null;
+    b -= 1;
+    ch = BOOKS[b].chapters;
+  } else if (ch > BOOKS[b].chapters) {
+    if (b === BOOKS.length - 1) return null;
+    b += 1;
+    ch = 1;
+  }
+  return { book: BOOKS[b].id, chapter: ch };
+}
 // The text's scroller: on phones the gesture handler's, so a sideways swipe on the text (the pan gesture) wins over
 // the scrolling when it's sideways first, and the scrolling when it's up or down first (iOS cut the swipe short).
 const Scroller = (WEB ? ScrollView : GHScrollView) as typeof ScrollView;
@@ -300,7 +316,6 @@ export default function Reader() {
   const rowRef = useRef<(active?: string) => ReactNode>(() => null);
   const flashAnim = useRef(new Animated.Value(0)).current;
   const slideX = useRef(new Animated.Value(0)).current;
-  const fade = useRef(new Animated.Value(1)).current;
   const barsY = useRef(new Animated.Value(0)).current;
   const scroll = useRef<ScrollViewInstance>(null);
   const selRef = useRef<Sel | null>(null);
@@ -318,8 +333,10 @@ export default function Reader() {
 
   // ---- the chapter (and the second version's) ----
   const slideFrom = useRef(0);
+  const pageW = () => viewport.current.w || screenW;
   useEffect(() => {
     let live = true;
+    let prefetch: ReturnType<typeof setTimeout> | undefined;
     setVerses(null);
     setAlt(null);
     setError(null);
@@ -333,17 +350,24 @@ export default function Reader() {
         setAlt(second);
         setVerses(v);
         if (slideFrom.current) {
-          slideX.setValue(slideFrom.current * 40);
-          fade.setValue(0.3);
-          Animated.parallel([
-            Animated.timing(slideX, { toValue: 0, duration: 220, easing: Easing.out(Easing.ease), useNativeDriver: Platform.OS !== 'web' }),
-            Animated.timing(fade, { toValue: 1, duration: 220, easing: Easing.out(Easing.ease), useNativeDriver: Platform.OS !== 'web' }),
-          ]).start();
+          // A turn: the new chapter slides in from the side it was pulled from, a screen width away (as the books do).
+          slideX.setValue(slideFrom.current * pageW());
+          Animated.timing(slideX, { toValue: 0, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: NATIVE }).start();
           slideFrom.current = 0;
         }
+        // The chapters either side are read ahead (from the phone's copy or the server), so a turn shows them at once.
+        prefetch = setTimeout(() => {
+          for (const d of [1, -1]) {
+            const n = neighbourOf(book, chapter, d);
+            if (!n) continue;
+            loadChapter(version, n.book, n.chapter).catch(() => {});
+            if (altVersion) loadChapter(altVersion, n.book, n.chapter).catch(() => {});
+          }
+        }, 400);
       })
       .catch((e) => {
         if (!live) return;
+        if (slideFrom.current) { slideX.setValue(0); slideFrom.current = 0; } // (the message where it can be read)
         const vi = versionInfo(version);
         const own = !!vi.mine && e?.status === 404;
         // Say which version and why (no connection, the server restarting…), with a button to try again.
@@ -358,6 +382,7 @@ export default function Reader() {
       });
     return () => {
       live = false;
+      clearTimeout(prefetch);
     };
   }, [version, altVersion, book, chapter, loadChapter, attempt]);
 
@@ -567,7 +592,7 @@ export default function Reader() {
   const onScroll = (y: number) => {
     scrollY.current = y;
     const frac = Math.min(1, Math.max(0, y / Math.max(1, contentH.current - viewport.current.h)));
-    setProgress(frac);
+    setProgress(Math.round(frac * 50) / 50); // (only as fine as the percentage shows: no re-render on every scroll)
     // Reading on down slides the bars away (the reader's own scrolling, not while text is selected).
     if (touched.current && y > lastTop.current + 6 && y > 60 && !selRef.current) setBars(false);
     lastTop.current = y;
@@ -596,21 +621,7 @@ export default function Reader() {
   );
 
   // ---- turning the page ----
-  const neighbour = (dir: number) => {
-    const i = BOOKS.findIndex((b) => b.id === book);
-    let b = i;
-    let ch = chapter + dir;
-    if (ch < 1) {
-      if (b === 0) return null;
-      b -= 1;
-      ch = BOOKS[b].chapters;
-    } else if (ch > BOOKS[b].chapters) {
-      if (b === BOOKS.length - 1) return null;
-      b += 1;
-      ch = 1;
-    }
-    return { book: BOOKS[b].id, chapter: ch };
-  };
+  const neighbour = (dir: number) => neighbourOf(book, chapter, dir);
   const goChapter = (dir: number) => {
     const to = neighbour(dir);
     setBars(false); // turning the page hides the bars (a tap in the middle brings them back)
@@ -621,6 +632,21 @@ export default function Reader() {
     slideFrom.current = dir;
     scrollY.current = 0;
     app.setPosition(to);
+  };
+  // Turning slides, as in the books (features/shelf/BookReader.tsx): the chapter follows the finger 1:1 (held back at
+  // the Bible's first and last), and a turn — swipe or side tap — slides it out to that side, then the next one in.
+  const settle = () => Animated.timing(slideX, { toValue: 0, duration: 180, easing: Easing.out(Easing.ease), useNativeDriver: NATIVE }).start();
+  const follow = (dx: number) => slideX.setValue(neighbour(dx < 0 ? 1 : -1) ? dx : dx * 0.3);
+  const turning = useRef(false);
+  const slideTurn = (dir: number) => {
+    if (turning.current) return;
+    if (!neighbour(dir)) { settle(); return goChapter(dir); } // (says it's the first / last chapter)
+    turning.current = true;
+    setBars(false);
+    Animated.timing(slideX, { toValue: dir > 0 ? -pageW() : pageW(), duration: 170, easing: Easing.in(Easing.ease), useNativeDriver: NATIVE }).start(() => {
+      turning.current = false;
+      goChapter(dir);
+    });
   };
   // Which side of the page a tap is on: -1 near the left edge, 1 near the right, 0 elsewhere (12%, at least 42).
   const sideOf = (pageX: number) => {
@@ -718,8 +744,8 @@ export default function Reader() {
       return;
     }
     if (p.horiz) {
-      Animated.timing(slideX, { toValue: 0, duration: 180, easing: Easing.ease, useNativeDriver: Platform.OS !== 'web' }).start();
-      if (!cancelled && Math.abs(p.dx) > 75) goChapter(p.dx < 0 ? 1 : -1);
+      if (!cancelled && Math.abs(p.dx) > 75) slideTurn(p.dx < 0 ? 1 : -1);
+      else settle();
       return;
     }
     if (p.done || cancelled || p.moved || Date.now() - p.t > 600) return;
@@ -741,7 +767,7 @@ export default function Reader() {
         timer: setTimeout(() => {
           lastMarkTap.current = null;
           if (selRef.current) setSel(null);
-          else if (side) goChapter(side);
+          else if (side) slideTurn(side);
           else setBars(!barsRef.current);
         }, 300),
       };
@@ -749,7 +775,7 @@ export default function Reader() {
     }
     const single = () => {
       if (selRef.current) return setSel(null);
-      if (side) return goChapter(side); // a tap near a side turns the page, and only that
+      if (side) return slideTurn(side); // a tap near a side turns the page, and only that
       // A tap on a word with notes opens them; any other tap shows or hides the bars.
       const here = p.word ? notesAt(p.word) : { mine: [], friends: [] };
       if (here.mine.length || here.friends.length) showNotesAt(p.word!);
@@ -849,7 +875,7 @@ export default function Reader() {
       }
       if (p.horiz) {
         p.dx = dx;
-        slideX.setValue(dx * 0.5);
+        follow(dx);
       }
     },
     onResponderRelease: (e: GestureResponderEvent) => endPress(e.nativeEvent.pageX, e.nativeEvent.pageY, false),
@@ -859,21 +885,23 @@ export default function Reader() {
   // Phones: swiping sideways to change chapter, as a pan gesture (react-native-gesture-handler) that becomes active
   // only once the finger has gone 14 points sideways before 12 up or down — so it never fights the scrolling, and the
   // scroll view never cuts it short. (Not while text is selected or a finger is moving a selection.)
-  const turnRef = useRef(goChapter);
-  turnRef.current = goChapter;
+  const turnRef = useRef(slideTurn);
+  turnRef.current = slideTurn;
+  const followRef = useRef(follow);
+  followRef.current = follow;
   const swipe = usePanGesture({
     enabled: !WEB && scrollOk && !sel,
     activeOffsetX: [-14, 14],
     failOffsetY: [-12, 12],
     runOnJS: true,
     disableReanimated: true,
-    onUpdate: (e) => slideX.setValue(e.translationX * 0.5),
+    onUpdate: (e) => followRef.current(e.translationX),
     onDeactivate: (e) => {
-      Animated.timing(slideX, { toValue: 0, duration: 180, easing: Easing.ease, useNativeDriver: true }).start();
-      if (!e.canceled && Math.abs(e.translationX) > 75) turnRef.current(e.translationX < 0 ? 1 : -1);
+      if (!e.canceled && Math.abs(e.translationX) > 75 && Math.abs(e.translationX) > Math.abs(e.translationY) * 1.5) turnRef.current(e.translationX < 0 ? 1 : -1);
+      else settle();
     },
     onFinalize: (e) => {
-      if (e.canceled) Animated.timing(slideX, { toValue: 0, duration: 180, easing: Easing.ease, useNativeDriver: true }).start();
+      if (e.canceled) settle();
     },
   });
 
@@ -1162,7 +1190,7 @@ export default function Reader() {
           onContentSizeChange={(_w, h) => (contentH.current = h)}
           contentContainerStyle={[styles.page, { paddingTop: padTop, paddingBottom: 110 + insets.bottom, paddingLeft: 18 + insets.left, paddingRight: 18 + insets.right }]}>
           <SwipeArea gesture={swipe}>
-          <Animated.View style={{ paddingTop: 5.6 /* (.reader-body's 6px, less the .4px a line of inline text sits higher than a block's) */, transform: [{ translateX: slideX }], opacity: fade }}>
+          <Animated.View style={{ paddingTop: 5.6 /* (.reader-body's 6px, less the .4px a line of inline text sits higher than a block's) */, transform: [{ translateX: slideX }] }}>
             {error ? (
               <View>
                 {/* .error { colour: error; margin: 0 0 16px } then .row-actions with Try again (.tonal-btn) */}
