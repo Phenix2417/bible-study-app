@@ -42,18 +42,19 @@ conversations. Keep it current: when something here changes, change it here too.
   - **Screens update from GitHub** (`UiUpdater.kt`): `.github/workflows/ui.yml` builds the web app on every push to
     `mobile/` and uploads `ui.zip` + `ui.json` (version = `APP_VERSION`, sha256) to release **`ui`** of the public repo
     **`Phenix2417/bible-study-releases`** (secret **`RELEASES_TOKEN`**: fine-grained, Contents read/write on that repo
-    only). Our server offers the same from Railway's build (`/api/app/ui.json`, `/api/app/ui.zip`, `appRelease.js`
-    `zipFolder`); the app checks both every minute and on opening, takes the newer, checks the SHA-256, unpacks into
-    `files/ui/<version>`. The APK carries a copy (assets/ui, built by apk.yml), used until a newer one is downloaded.
+    only). (In v416 our server offered the same from Railway's build (`/api/app/ui.json`, `/api/app/ui.zip`,
+    `zipFolder`) — **no more**: the owner, "Only release on GitHub", so the app checks GitHub only, every minute and on
+    opening; it checks the SHA-256 and unpacks into `files/ui/<version>`. The APK carries a copy (assets/ui, built by apk.yml), used until a newer one is downloaded.
   - **The APK** (`.github/workflows/apk.yml`, when `shell/`, the key or the workflow change, or by hand): Gradle 8.7,
     signed with `mobile/release/release.keystore` (password beside it; keep that key). Published as release
-    `build-N` here, in bible-study-releases (if the token is set), and on our server (`POST /api/app/apk`, proved by
-    GitHub's OIDC token; anyone downloads `/api/app/apk`). versionCode = run number. **`Updater.kt`** asks both for a
-    higher build and offers "Install" (PackageInstaller; same key needed).
+    `build-N` here and in bible-study-releases (GitHub only; without `RELEASES_TOKEN` the workflows fail on purpose).
+    Anyone downloads `https://github.com/Phenix2417/bible-study-releases/releases/latest/download/bible-study.apk`.
+    versionCode = run number. **`Updater.kt`** looks there for a higher build and offers "Install" (PackageInstaller;
+    same key needed). The server keeps no APK: `/api/app/latest` (the newest release's build) and `/api/app/apk` (a
+    redirect to GitHub) are only for the Expo-built apps' v414 dialog (`server/appRelease.js`).
   - Before: v413 and earlier came from Expo (EAS builds + updates). v414 was their last Expo update: it offers the new
     APK (`lib/newApk.ts`), which can't install over Expo's signature — uninstall first (data is on the server). v415 had
-    a React Native APK built on GitHub with updates from our server (`/api/updates/manifest`, still there, unused by
-    the shell). The React Native screens (`mobile/src/**/*.tsx` without `.web`) are no longer what phones run.
+    a React Native APK built on GitHub with updates from our server (`/api/updates/manifest`, removed since). The React Native screens (`mobile/src/**/*.tsx` without `.web`) are no longer what phones run.
 - **Version number**: `APP_VERSION` in `mobile/src/version.ts` (+1 on every push that changes the app). Shown as a
   small floating label in the top-right corner of every screen, in every ⋯ menu ("App version v383 · tap to reload"),
   and in the "App updated · Now on v…" notice.

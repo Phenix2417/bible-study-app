@@ -15,7 +15,6 @@ import { BibleDictError, MARK_SKIP } from './bibledict.js';
 import { WikiError } from './wiki.js';
 import { CARD_SITES, siteOf } from '../public/video.js';
 import { VERSIONS, VERSION_IDS, VersionError } from './versions.js';
-import { ReleaseError } from './appRelease.js';
 import { ChatFileError, MAX_CHAT_FILE_BYTES, MAX_CHAT_BYTES_PER_USER, CHAT_FILE_DAYS, sniffChatFile } from './chatfiles.js';
 import { LibraryError, BOOK_TYPES, MAX_BOOK_BYTES, MAX_LIBRARY_BYTES, MAX_COVER_BYTES, sniffFormat, sniffImage } from './library.js';
 
@@ -699,29 +698,9 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
   const routes = [
     // storage: 'volume' when the data (database, books, files) is on storage kept across new versions; 'temporary'
     // when it's on the server's own disk, which a hosting service may replace with each new version.
-    // The phone app's own updates and APK (appRelease.js: no Expo).
-    ...(() => {
-      const rel = (fn) => async (ctx) => {
-        if (!appRelease) throw new HttpError(404, 'Not found');
-        try { return await fn(ctx); } catch (e) { if (e instanceof ReleaseError) throw new HttpError(e.status, e.message); throw e; }
-      };
-      const baseOf = (req) => {
-        const proto = (trustProxy && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim()) || (req.socket.encrypted ? 'https' : 'http');
-        return `${proto}://${req.headers.host}`;
-      };
-      return [
-        ['GET', /^\/api\/updates\/manifest$/, rel(({ req }) => appRelease.manifest({ headers: req.headers, base: baseOf(req) }))],
-        ['GET', /^\/api\/updates\/asset$/, rel(({ query }) => appRelease.updateAsset(String(query.get('path') || '')))],
-        ['GET', /^\/api\/app\/latest$/, rel(() => {
-          const l = appRelease.latest();
-          return l ? { version: l.version, build: l.build, size: l.size, at: l.at, url: '/api/app/apk' } : { version: null };
-        })],
-        ['GET', /^\/api\/app\/apk$/, rel(() => appRelease.apkFile())],
-        ['GET', /^\/api\/app\/ui\.json$/, rel(() => appRelease.uiInfo())],
-        ['GET', /^\/api\/app\/ui\.zip$/, rel(() => appRelease.uiZip())],
-        ['POST', /^\/api\/app\/apk$/, rel((ctx) => appRelease.receiveApk(ctx)), false, { raw: true }],
-      ];
-    })(),
+    // The phone app is released on GitHub only; these point there (appRelease.js).
+    ['GET', /^\/api\/app\/latest$/, async () => { if (!appRelease) throw new HttpError(404, 'Not found'); return appRelease.latest(); }],
+    ['GET', /^\/api\/app\/apk$/, () => { if (!appRelease) throw new HttpError(404, 'Not found'); return appRelease.apk(); }],
     ['GET', /^\/api\/health$/, () => ({ ok: true, storage: process.env.RAILWAY_VOLUME_MOUNT_PATH || process.env.DATA_PERSISTENT === '1' || !process.env.RAILWAY_PROJECT_ID ? 'volume' : 'temporary' })],
 
     ['POST', /^\/api\/uploads$/, async ({ me, body }) => {

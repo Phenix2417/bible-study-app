@@ -24,8 +24,7 @@ import java.util.Locale
  * New builds of the app itself (the APK: only when its native part changes; the screens update without one).
  *
  * Every APK built by .github/workflows/apk.yml is release "build-N" (N = the run number = the APK's versionCode) of
- * the public bible-study-releases repo, and is also on our server (/api/app/latest says its build). [check] asks both;
- * when one has a higher N than the installed versionCode it asks "Install now?" (once per build each time the app is
+ * the public bible-study-releases repo (released on GitHub only). [check] asks for the newest; when it has a higher N than the installed versionCode it asks "Install now?" (once per build each time the app is
  * opened), downloads the APK and hands it to Android's PackageInstaller (Android accepts it only when it's signed with
  * the same key). The first install asks for "Install unknown apps" for this app; later ones usually go through by
  * themselves on Android 12+. Installing closes the app.
@@ -80,16 +79,6 @@ class Updater(private val activity: Activity) {
             Regex("""build-(\d+)""").find(tag)?.groupValues?.get(1)?.toLong()?.let {
                 best = it to "https://github.com/$REPO/releases/download/$tag/bible-study.apk"
             }
-        } catch (_: Exception) { }
-        try {
-            val c = URL("${MainActivity.SERVER}/api/app/latest").openConnection() as HttpURLConnection
-            c.connectTimeout = 10_000; c.readTimeout = 10_000
-            try {
-                if (c.responseCode == 200) {
-                    val b = JSONObject(c.inputStream.bufferedReader().readText()).optString("build", "").toLongOrNull()
-                    if (b != null && b > (best?.first ?: 0L)) best = b to "${MainActivity.SERVER}/api/app/apk"
-                }
-            } finally { c.disconnect() }
         } catch (_: Exception) { }
         return best
     }

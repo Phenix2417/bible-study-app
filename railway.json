@@ -1,7 +1,7 @@
 {
   "$schema": "https://railway.com/railway.schema.json",
   "build": {
-    "buildCommand": "cd mobile && npm ci && npx expo export --platform web --output-dir dist && node scripts/web-offline.mjs dist && npx expo export --platform android --output-dir dist-android && npx expo config --type public --json > dist-android/expoConfig.json"
+    "buildCommand": "cd mobile && npm ci && npx expo export --platform web --output-dir dist && node scripts/web-offline.mjs dist"
   },
   "deploy": {
     "startCommand": "npm start",

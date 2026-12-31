@@ -16,8 +16,7 @@ import java.util.zip.ZipInputStream
  *
  * The APK carries a copy in assets/ui. Each push that changes the app publishes ui.zip and ui.json (its version — the
  * web app's APP_VERSION — and the zip's SHA-256) to the release "ui" of the public bible-study-releases repo
- * (.github/workflows/ui.yml); our server offers the same from its own build (/api/app/ui.json, /api/app/ui.zip). [check]
- * asks both; when one is newer than the screens in use it downloads the zip, checks its SHA-256, unpacks it into
+ * (.github/workflows/ui.yml) — released on GitHub only. [check] asks for ui.json; when it's newer than the screens in use it downloads the zip, checks its SHA-256, unpacks it into
  * files/ui/<version>, and calls [onNew] (the page reloads when that loses nothing). Without Internet the last
  * downloaded copy stays in use, or the APK's own.
  */
@@ -27,7 +26,6 @@ class UiUpdater(private val context: Context, private val onNew: () -> Unit) {
         const val RELEASES = "Phenix2417/bible-study-releases"
         private val SOURCES = listOf(
             "https://github.com/$RELEASES/releases/download/ui/ui.json" to "https://github.com/$RELEASES/releases/download/ui/ui.zip",
-            "${MainActivity.SERVER}/api/app/ui.json" to "${MainActivity.SERVER}/api/app/ui.zip",
         )
         private val TYPES = mapOf(
             "html" to "text/html", "js" to "application/javascript", "mjs" to "application/javascript", "css" to "text/css",
