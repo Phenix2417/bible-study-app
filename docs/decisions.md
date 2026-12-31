@@ -42,6 +42,8 @@ conversations. Keep it current: when something here changes, change it here too.
   `{"code":404,"message":"Application not found"}` with header `x-railway-fallback: true` means Railway has no running
   service behind the address (seen on 2026-12-31: the phone showed "WEB: Couldn't load genesis (404)") — the app's code
   isn't at fault; the owner has to check Railway (the service, its plan/credit, the domain).
+  On 2026-12-31 the owner moved Railway to the **Hobby plan**; the service came back serving an old build (old web app at
+  `/`, no v413 routes) until a new push made Railway build the latest commit.
 - Expo's cloud builds don't read `mobile/.env`; the phone app's default server is written in code
   (`DEFAULT_SERVER`, `mobile/src/lib/api.ts`).
 
