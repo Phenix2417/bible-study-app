@@ -24,7 +24,7 @@ import java.util.Locale
  * New builds of the app itself (the APK: only when its native part changes; the screens update without one).
  *
  * Every APK built by .github/workflows/apk.yml is release "build-N" (N = the run number = the APK's versionCode) of
- * the public bible-study-releases repo (released on GitHub only). [check] asks for the newest; when it has a higher N than the installed versionCode it asks "Install now?" (once per build each time the app is
+ * this public repo, bible-study-app (released on GitHub only). [check] asks for the newest; when it has a higher N than the installed versionCode it asks "Install now?" (once per build each time the app is
  * opened), downloads the APK and hands it to Android's PackageInstaller (Android accepts it only when it's signed with
  * the same key). The first install asks for "Install unknown apps" for this app; later ones usually go through by
  * themselves on Android 12+. Installing closes the app.

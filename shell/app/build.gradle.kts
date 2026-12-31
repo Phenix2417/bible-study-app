@@ -18,11 +18,14 @@ android {
         versionName = "build $build"
     }
 
-    // One signing key for every build (mobile/release, in this private repository), so each APK installs over the last.
-    val keyPassword = rootProject.file("../mobile/release/keystore-password.txt").takeIf { it.exists() }?.readText()?.trim() ?: ""
+    // One signing key for every build, so each APK installs over the last. It is NOT in this (public) repository: the
+    // workflow writes it from the repository secrets APP_KEYSTORE (the keystore, base64) and APP_KEYSTORE_PASSWORD and
+    // passes APP_KEYSTORE_FILE / APP_KEYSTORE_PASSWORD. Without them (a computer), builds are signed with the debug key.
+    val keyFile = System.getenv("APP_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
+    val keyPassword = System.getenv("APP_KEYSTORE_PASSWORD") ?: ""
     signingConfigs {
-        create("app") {
-            storeFile = rootProject.file("../mobile/release/release.keystore")
+        if (keyFile != null) create("app") {
+            storeFile = keyFile
             storePassword = keyPassword
             keyAlias = "biblestudy"
             this.keyPassword = keyPassword
@@ -30,11 +33,10 @@ android {
     }
 
     buildTypes {
-        debug { signingConfig = signingConfigs.getByName("app") }
         release {
             isMinifyEnabled = true; isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("app")
+            signingConfig = signingConfigs.findByName("app") ?: signingConfigs.getByName("debug")
         }
     }
 

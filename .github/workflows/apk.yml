@@ -1,17 +1,17 @@
 # Builds the Android app — a small shell (shell/) that shows the web app with its screens kept on the phone — and
-# publishes it on GitHub only: a release here (private) and a release "build-N" of the public bible-study-releases repo
-# (where the app looks for new builds, and anyone can download it). Runs when the shell, the signing key or this file
+# publishes it on GitHub only, as release "build-N" of this repo (public: the app looks here for new builds, and anyone
+# can download it without signing in). Runs when the shell, the signing key or this file
 # change, or by hand (Actions → Phone app (APK) → Run workflow). Everyday changes don't need it: the screens update by
 # themselves (ui.yml).
 #
-# Signed with mobile/release/release.keystore (password beside it; the repository is private). Keep that key: an APK
-# signed with another can't install over this one.
+# Signed with the key in the repository secrets APP_KEYSTORE (base64 of the keystore) and APP_KEYSTORE_PASSWORD — never
+# in the repository, which is public. Keep that key: an APK signed with another can't install over this one.
 name: Phone app (APK)
 
 on:
   push:
     branches: [ccr-dcfde4de-5rfig7]
-    paths: ['shell/**', 'mobile/release/**', '.github/workflows/apk.yml']
+    paths: ['shell/**', '.github/workflows/apk.yml']
   workflow_dispatch:
 
 permissions:
@@ -22,7 +22,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PUBLIC: Phenix2417/bible-study-releases
 
 jobs:
   apk:
@@ -53,12 +52,21 @@ jobs:
 
       - name: Build the APK
         working-directory: shell
+        env:
+          APP_KEYSTORE: ${{ secrets.APP_KEYSTORE }}
+          APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
         run: |
+          if [ -z "$APP_KEYSTORE" ] || [ -z "$APP_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Add the repository secrets APP_KEYSTORE and APP_KEYSTORE_PASSWORD (the app's signing key)"; exit 1
+          fi
+          export APP_KEYSTORE_FILE="$RUNNER_TEMP/app.keystore"
+          printf '%s' "$APP_KEYSTORE" | base64 -d > "$APP_KEYSTORE_FILE"
           gradle assembleRelease --no-daemon --stacktrace
+          rm -f "$APP_KEYSTORE_FILE"
           cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/bible-study.apk"
           ls -la "$GITHUB_WORKSPACE/bible-study.apk"
 
-      - name: Release here
+      - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
           SUBJECT: ${{ github.event.head_commit.message }}
@@ -66,21 +74,4 @@ jobs:
           gh release create "build-$GITHUB_RUN_NUMBER" bible-study.apk --target "$GITHUB_SHA" --latest \
             --title "Bible Study build $GITHUB_RUN_NUMBER" --notes "$(printf '%s' "${SUBJECT:-Built by hand}" | head -n 1)
 
-          Download for anyone: https://github.com/$PUBLIC/releases/latest/download/bible-study.apk"
-
-      # The public copy. RELEASES_TOKEN: a fine-grained token with Contents read and write on bible-study-releases only.
-      - name: Release in bible-study-releases
-        env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          SUBJECT: ${{ github.event.head_commit.message }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::Add the RELEASES_TOKEN secret (a token with Contents read/write on $PUBLIC): the app finds new builds only there"
-            exit 1
-          fi
-          if ! gh api "repos/$PUBLIC/commits?per_page=1" >/dev/null 2>&1; then
-            printf '# Bible Study: releases\n\nThe app, built from a private repository. The newest:\nhttps://github.com/%s/releases/latest/download/bible-study.apk\n' "$PUBLIC" > README.md
-            gh api -X PUT "repos/$PUBLIC/contents/README.md" -f message="README" -f content="$(base64 -w0 README.md)" >/dev/null
-          fi
-          gh release create "build-$GITHUB_RUN_NUMBER" bible-study.apk --repo "$PUBLIC" --latest \
-            --title "Bible Study build $GITHUB_RUN_NUMBER" --notes "$(printf '%s' "${SUBJECT:-Built by hand}" | head -n 1)"
+          Download: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/bible-study.apk"

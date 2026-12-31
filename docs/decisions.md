@@ -40,15 +40,15 @@ conversations. Keep it current: when something here changes, change it here too.
     downloads (DownloadManager), full-screen video, outside links in the browser, bar colours (`setBars`, from
     `components/shell.tsx`), no Android back (as v411), and its own updates.
   - **Screens update from GitHub** (`UiUpdater.kt`): `.github/workflows/ui.yml` builds the web app on every push to
-    `mobile/` and uploads `ui.zip` + `ui.json` (version = `APP_VERSION`, sha256) to release **`ui`** of the public repo
-    **`Phenix2417/bible-study-releases`** (secret **`RELEASES_TOKEN`**: fine-grained, Contents read/write on that repo
-    only). (In v416 our server offered the same from Railway's build (`/api/app/ui.json`, `/api/app/ui.zip`,
+    `mobile/` and uploads `ui.zip` + `ui.json` (version = `APP_VERSION`, sha256) to release **`ui`** (a pre-release) of
+    **this repo**, public since 2026-12-31, so its releases download without a sign-in and the workflows publish with
+    their own `GITHUB_TOKEN` (the separate releases repo planned first isn't needed). (In v416 our server offered the same from Railway's build (`/api/app/ui.json`, `/api/app/ui.zip`,
     `zipFolder`) — **no more**: the owner, "Only release on GitHub", so the app checks GitHub only, every minute and on
     opening; it checks the SHA-256 and unpacks into `files/ui/<version>`. The APK carries a copy (assets/ui, built by apk.yml), used until a newer one is downloaded.
-  - **The APK** (`.github/workflows/apk.yml`, when `shell/`, the key or the workflow change, or by hand): Gradle 8.7,
-    signed with `mobile/release/release.keystore` (password beside it; keep that key). Published as release
-    `build-N` here and in bible-study-releases (GitHub only; without `RELEASES_TOKEN` the workflows fail on purpose).
-    Anyone downloads `https://github.com/Phenix2417/bible-study-releases/releases/latest/download/bible-study.apk`.
+  - **The APK** (`.github/workflows/apk.yml`, when `shell/` or the workflow change, or by hand): Gradle 8.7, signed with
+    the key in the **repository secrets `APP_KEYSTORE`** (base64) and **`APP_KEYSTORE_PASSWORD`** — never in the repo
+    (the owner: "No exposed password"; the first key, committed for builds 3–4, was dropped). Published as release
+    `build-N` of this repo. Anyone downloads `https://github.com/Phenix2417/bible-study-app/releases/latest/download/bible-study.apk`.
     versionCode = run number. **`Updater.kt`** looks there for a higher build and offers "Install" (PackageInstaller;
     same key needed). The server keeps no APK: `/api/app/latest` (the newest release's build) and `/api/app/apk` (a
     redirect to GitHub) are only for the Expo-built apps' v414 dialog (`server/appRelease.js`).
@@ -408,7 +408,10 @@ reached, and shown when it can't:
   long-press gesture instead (`mobile/src/app/chat/[id].tsx`).
 - Media playback failures on phones are silent; voice messages now say "Couldn't play this voice message" after 6 s.
 - Background agents stop when the session's machine restarts and can't be resumed — commit often.
-- Pushing to delete GitHub branches is refused from sessions (403); the owner deletes branches on GitHub.
+- Pushing to delete GitHub branches is refused from sessions (403); the owner deletes branches on GitHub. Creating or
+  deleting releases from a session is refused too (the workflows do it).
+- **The repo is public (since 2026-12-31): commit no password, key or token.** Signing key and the like go in
+  repository secrets, which the owner adds (sessions can't).
 
 ## Open items
 

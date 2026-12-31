@@ -15,7 +15,7 @@ import java.util.zip.ZipInputStream
  * android-hmi app does it.
  *
  * The APK carries a copy in assets/ui. Each push that changes the app publishes ui.zip and ui.json (its version — the
- * web app's APP_VERSION — and the zip's SHA-256) to the release "ui" of the public bible-study-releases repo
+ * web app's APP_VERSION — and the zip's SHA-256) to the release "ui" of this (public) repo
  * (.github/workflows/ui.yml) — released on GitHub only. [check] asks for ui.json; when it's newer than the screens in use it downloads the zip, checks its SHA-256, unpacks it into
  * files/ui/<version>, and calls [onNew] (the page reloads when that loses nothing). Without Internet the last
  * downloaded copy stays in use, or the APK's own.
@@ -23,7 +23,7 @@ import java.util.zip.ZipInputStream
 class UiUpdater(private val context: Context, private val onNew: () -> Unit) {
 
     companion object {
-        const val RELEASES = "Phenix2417/bible-study-releases"
+        const val RELEASES = "Phenix2417/bible-study-app" // (public: its releases download without signing in)
         private val SOURCES = listOf(
             "https://github.com/$RELEASES/releases/download/ui/ui.json" to "https://github.com/$RELEASES/releases/download/ui/ui.zip",
         )

@@ -1,8 +1,8 @@
 // The phone app is released only on GitHub (the owner: "Only release on GitHub"): the APK and its screens are releases
-// of the public repo Phenix2417/bible-study-releases (.github/workflows/apk.yml, ui.yml). This server keeps nothing of
+// of this public repo, Phenix2417/bible-study-app (.github/workflows/apk.yml, ui.yml). This server keeps nothing of
 // them; it only points there, for the Expo-built apps of before (v414's lib/newApk.ts asks /api/app/latest and opens
 // /api/app/apk): the newest release's build, and a redirect to its APK.
-export const RELEASES = 'Phenix2417/bible-study-releases';
+export const RELEASES = 'Phenix2417/bible-study-app';
 const LATEST_DOWNLOAD = `https://github.com/${RELEASES}/releases/latest/download/bible-study.apk`;
 
 export class ReleaseError extends Error {

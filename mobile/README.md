@@ -127,7 +127,7 @@ for everyone, set it when starting:
 EXPO_PUBLIC_API_URL=https://your-app.up.railway.app npx expo start
 ```
 
-The test accounts **phenix** and **james** (password `xqq888999`) work when the server seeds them.
+Test accounts are made only on a computer: `SEED_TEST_USERS=1 TEST_PASSWORD=… npm start`.
 
 ## Share a test version (EAS)
 
