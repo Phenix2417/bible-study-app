@@ -32,7 +32,7 @@ export default function PdfView({ server, book, start, trim, flows, words, onMes
     el.append(root);
     (async () => {
       const lib = await loadPdfjs(server);
-      doc = book.local ? await openPdfBytes(server, await localBookBytes(book.id)) : await openShelfPdf(server, book.id);
+      doc = book.local ? await openPdfBytes(server, await localBookBytes(book.id)) : await openShelfPdf(server, book.id, book.sha256 || `s${book.size}`);
       if (!live) { doc.destroy(); return; }
       engine = createPdfEngine({ root, lib, doc, start: Math.max(1, start), post: (m) => live && onMsg.current(m),
         opts: { trim, flows, tr: (s) => words?.[s] || s } });

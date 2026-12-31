@@ -10,8 +10,9 @@ import { getToken } from '../../lib/storage';
 import { useColors } from '../../theme';
 import { base64 } from './bytes';
 import { readLocalRange } from './local';
+import { hasCachedBook, readCachedRange } from './bookCache';
 import { pdfViewHtml, type PdfSource } from './pdfPage';
-import type { ShelfBook } from './store';
+import { fileVersion, type ShelfBook } from './store';
 import type { PdfEngineMsg } from './pdfEngine';
 
 // (react-native-webview's class typings don't fit React 19's yet.)
@@ -29,11 +30,14 @@ export default function PdfView({ server, book, start, trim, flows, words, onMes
   const [html, setHtml] = useState<string | null>(null);
   const [error, setError] = useState('');
   const onMsg = useRef(onMessage);
+  const kept = useRef(false);
   onMsg.current = onMessage;
   useEffect(() => {
     let live = true;
     (async () => {
-      const src: PdfSource = book.local ? { length: book.size } : { url: `/api/library/${book.id}/file`, token: await getToken() };
+      // (a book kept on this device — on it only, or downloaded for reading offline — is read from its file)
+      kept.current = !book.local && (await hasCachedBook(book.id, fileVersion(book)));
+      const src: PdfSource = book.local || kept.current ? { length: book.size } : { url: `/api/library/${book.id}/file`, token: await getToken() };
       if (live) setHtml(pdfViewHtml(server, src, Math.max(1, start), c, { trim, flows, words }));
     })();
     return () => { live = false; };
@@ -47,6 +51,7 @@ export default function PdfView({ server, book, start, trim, flows, words, onMes
         ref={web}
         originWhitelist={['*']}
         source={{ html, baseUrl: server }}
+        cacheMode="LOAD_CACHE_ELSE_NETWORK" // (PDF.js from the server, kept by the WebView: PDFs open offline)
         javaScriptEnabled
         setSupportMultipleWindows={false}
         scrollEnabled={false}
@@ -59,7 +64,7 @@ export default function PdfView({ server, book, start, trim, flows, words, onMes
           try { m = JSON.parse(e.nativeEvent.data); } catch { return; }
           if (m.type === 'range') {
             // (a book on this phone: the part PDF.js asked for)
-            try { run(`window.bytes(${m.id}, ${JSON.stringify(base64(await readLocalRange(book.id, m.begin, m.end)))})`); }
+            try { run(`window.bytes(${m.id}, ${JSON.stringify(base64(await (kept.current ? readCachedRange(book.id, fileVersion(book), m.begin, m.end) : readLocalRange(book.id, m.begin, m.end))))})`); }
             catch (err: any) { run(`window.bytes(${m.id}, '', ${JSON.stringify(String(err?.message || err))})`); }
             return;
           }

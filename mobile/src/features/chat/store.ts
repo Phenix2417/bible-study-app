@@ -4,12 +4,15 @@ import { useSyncExternalStore } from 'react';
 
 import { toast as appToast } from '../../components/overlay';
 import type { Api } from '../../lib/api';
+import { getValue, setJson } from '../../lib/storage';
 import type { FriendsPayload } from '../../state/AppState';
 import { chatKeyOf, type ChatTarget, type ChatsPayload, type Message, type VerseRef } from './types';
 
 type State = {
   chats: ChatsPayload | null;
   chatsError: boolean;
+  /** The chat list shown is the one kept on the device (the server not reached yet). */
+  chatsKept?: boolean;
   friends: FriendsPayload | null;
   /** The chat a verse is being picked for (from its + panel: "Verse" → the Bible → Share to chat). */
   shareTarget: ChatTarget | null;
@@ -37,7 +40,9 @@ export const chatState = () => state;
 
 export async function refreshChats(api: Api) {
   try {
-    set({ chats: await api<ChatsPayload>('GET', '/api/chats'), chatsError: false });
+    const chats = await api<ChatsPayload>('GET', '/api/chats');
+    set({ chats, chatsError: false, chatsKept: false });
+    keepChatData();
   } catch {
     set({ chatsError: true });
   }
@@ -46,6 +51,7 @@ export async function refreshChats(api: Api) {
 export async function refreshFriends(api: Api) {
   try {
     set({ friends: await api<FriendsPayload>('GET', '/api/friends') });
+    keepChatData();
   } catch {
     /* offline: as before */
   }
@@ -58,6 +64,32 @@ export function resetChatFor(uid: number | null) {
   if (uid === account || !uid) return;
   if (account !== null) set({ chats: null, friends: null, shareTarget: null, attach: {}, prefill: {}, chatsError: false });
   account = uid;
+  // The chat list and friends as last seen, kept on the device: shown at once, and with no connection.
+  getValue<{ chats: ChatsPayload | null; friends: FriendsPayload | null }>(`chat.kept.${uid}`, { chats: null, friends: null }).then((kept) => {
+    if (account !== uid) return;
+    if (!state.chats && kept.chats) set({ chats: kept.chats, chatsKept: true });
+    if (!state.friends && kept.friends) set({ friends: kept.friends });
+  });
+}
+let keepTimer: ReturnType<typeof setTimeout> | null = null;
+function keepChatData() {
+  if (!account || keepTimer) return;
+  const uid = account;
+  keepTimer = setTimeout(() => {
+    keepTimer = null;
+    if (account === uid) setJson(`chat.kept.${uid}`, { chats: state.chats, friends: state.friends });
+  }, 1000);
+}
+/** A conversation's latest messages, kept on the device (the last 200), so it reads with no connection. */
+const KEPT_MESSAGES = 200;
+const keptMessagesKey = (uid: number, chatKey: string) => `chat.msgs.${uid}.${chatKey}`;
+export async function keptMessages(uid: number | undefined, chatKey: string): Promise<Message[]> {
+  if (!uid) return [];
+  const v = await getValue<Message[]>(keptMessagesKey(uid, chatKey), []);
+  return Array.isArray(v) ? v : [];
+}
+export function keepMessages(uid: number | undefined, chatKey: string, list: Message[]) {
+  if (uid) setJson(keptMessagesKey(uid, chatKey), list.slice(-KEPT_MESSAGES));
 }
 
 /** Friend requests and unread messages: the Chat tab's badge (muted chats don't count; one marked unread counts 1). */

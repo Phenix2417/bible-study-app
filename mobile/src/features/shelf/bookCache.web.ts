@@ -1,34 +1,50 @@
-// A shelf book's file kept in the browser after it's first downloaded (Cache Storage), so it opens at once next time —
-// and offline. Keyed by the book and its content (sha256, else size); the 30 most recently opened are kept.
+// Shelf books' files kept in the browser (Cache Storage), so every book on the shelf opens at once — and offline. See
+// bookCache.ts.
 const NAME = 'shelf-books-v1';
-const MAX_BOOKS = 30;
 const urlOf = (id: string, version: string) => `/__shelf-book/${encodeURIComponent(id)}/${encodeURIComponent(version)}`;
+const coverUrl = (id: string) => `/__shelf-cover/${encodeURIComponent(id)}`;
 const open = () => (typeof caches !== 'undefined' ? caches.open(NAME) : Promise.reject(new Error('no cache')));
+const put = async (url: string, bytes: Uint8Array) => (await open()).put(url, new Response(new Blob([bytes as BlobPart])));
 
 export async function readCachedBook(id: string, version: string): Promise<Uint8Array | null> {
   try {
-    const c = await open();
-    const res = await c.match(urlOf(id, version));
-    if (!res) return null;
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    // (put back: kept as recently used)
-    c.put(urlOf(id, version), new Response(new Blob([bytes as BlobPart]), { headers: { 'x-used': String(Date.now()) } })).catch(() => {});
-    return bytes;
+    const res = await (await open()).match(urlOf(id, version));
+    return res ? new Uint8Array(await res.arrayBuffer()) : null;
   } catch {
     return null;
   }
 }
+export async function hasCachedBook(id: string, version: string) {
+  try { return !!(await (await open()).match(urlOf(id, version))); } catch { return false; }
+}
+export async function readCachedRange(id: string, version: string, begin: number, end: number): Promise<Uint8Array> {
+  const bytes = await readCachedBook(id, version);
+  if (!bytes) throw new Error('The book file is missing');
+  return bytes.slice(begin, end);
+}
 export async function writeCachedBook(id: string, version: string, bytes: Uint8Array) {
   try {
     const c = await open();
-    const keys = await c.keys();
     const prefix = `/__shelf-book/${encodeURIComponent(id)}/`;
-    await Promise.all(keys.filter((k) => new URL(k.url).pathname.startsWith(prefix)).map((k) => c.delete(k)));
-    const rest = await Promise.all(keys.filter((k) => !new URL(k.url).pathname.startsWith(prefix)).map(async (k) => ({ k, used: Number((await c.match(k))?.headers.get('x-used')) || 0 })));
-    rest.sort((a, b) => b.used - a.used);
-    await Promise.all(rest.slice(MAX_BOOKS - 1).map((x) => c.delete(x.k)));
-    await c.put(urlOf(id, version), new Response(new Blob([bytes as BlobPart]), { headers: { 'x-used': String(Date.now()) } }));
+    await Promise.all((await c.keys()).filter((k) => new URL(k.url).pathname.startsWith(prefix)).map((k) => c.delete(k)));
+    await put(urlOf(id, version), bytes);
   } catch {
     /* no room, or a private window: from the server next time */
   }
+}
+export async function readCachedCover(id: string): Promise<Uint8Array | null> {
+  try { const res = await (await open()).match(coverUrl(id)); return res ? new Uint8Array(await res.arrayBuffer()) : null; } catch { return null; }
+}
+export async function writeCachedCover(id: string, bytes: Uint8Array) {
+  try { await put(coverUrl(id), bytes); } catch { /* best effort */ }
+}
+export async function pruneCachedBooks(ids: string[]) {
+  try {
+    const keep = new Set(ids);
+    const c = await open();
+    await Promise.all((await c.keys()).map((k) => {
+      const m = new URL(k.url).pathname.match(/^\/__shelf-(?:book|cover)\/([^/]+)/);
+      return m && !keep.has(decodeURIComponent(m[1])) ? c.delete(k) : null;
+    }));
+  } catch { /* best effort */ }
 }

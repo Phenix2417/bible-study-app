@@ -6,6 +6,7 @@ import { FALLBACK_VERSIONS, isChineseLang, type Note, type Place, type Verse, ty
 import { hooks } from '../lib/hooks';
 import { getLang, hasSavedLang, onLangChange, setLang } from '../lib/i18n';
 import { getJson, getToken, getValue, removeKey, setJson, setToken } from '../lib/storage';
+import { deviceBook, forgetBible, keepBibleBook, keepBiblesOffline, noteBibleUsed, usedBibles } from '../features/offline/keepBibles';
 
 export type User = { id: number; username: string; displayName: string; settings?: Settings | null; commentaries?: string[] | null; /** profile photo (a chat file's id) */ avatar?: string };
 export type Position = { book: string; chapter: number; version: string; verse?: number };
@@ -563,21 +564,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   const isChinese = useCallback((id: string) => isChineseLang(versionInfo(id).lang), [versionInfo]);
 
-  // The World English Bible comes as whole books (/bible/<book>.json, as the web app); other versions by chapter.
-  // Each chapter read is kept on the device, so it opens again offline.
+  // A chapter: from the whole book kept on the device if it's there (features/offline: every book of the versions in
+  // use is downloaded in the background, so the Bible reads with no connection); else the World English Bible as a
+  // whole book (/bible/<book>.json, as the web app), other versions by chapter. Each chapter read is kept too.
   const loadChapter = useCallback(
     (version: string, book: string, chapter: number): Promise<Verse[]> => {
       const memKey = version === 'web' ? `web/${book}` : `${version}/${book}/${chapter}`;
       const keepKey = `${version}/${book}/${chapter}`;
+      noteBibleUsed(version).catch(() => {});
       let p = chapterCache.current.get(memKey);
       if (!p) {
-        p =
+        const network = (): Promise<any> =>
           version === 'web'
             ? fetch(`${saved.server}/bible/${book}.json`).then((r) => {
                 if (!r.ok) throw Object.assign(new Error(`Couldn't load ${book} (${r.status})`), { status: r.status });
-                return r.json();
+                return r.json().then((chapters: Verse[][]) => { keepBibleBook('web', book, chapters).catch(() => {}); return chapters; });
               })
             : api<{ verses: Verse[] }>('GET', `/api/bible/${encodeURIComponent(version)}/${book}/${chapter}`).then((r) => r.verses);
+        p = deviceBook(version, book).then((kept) => {
+          if (kept && version === 'web') return kept;
+          if (kept?.[chapter - 1]?.length) return kept[chapter - 1];
+          return network();
+        });
         chapterCache.current.set(memKey, p);
         p.catch(() => chapterCache.current.delete(memKey));
       }
@@ -596,6 +604,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [api, saved.server],
   );
+
+  // Whole Bibles kept on the device while the server can be reached: on start, back in front and back online.
+  const versionsRef = useRef(versions);
+  versionsRef.current = versions;
+  useEffect(() => {
+    if (!token || !user) return;
+    const go = () =>
+      keepBiblesOffline({
+        server: saved.server,
+        api,
+        versions: async () => {
+          const s = settingsRef.current.values;
+          const known = new Set(versionsRef.current.map((v) => v.id));
+          const own = versionsRef.current.filter((v) => /^u/.test(v.id)).map((v) => v.id);
+          const list = ['web', s.version, s.parallel, ...(await usedBibles()), ...own].filter((v): v is string => typeof v === 'string' && !!v);
+          // (only versions this account has, once the server's list is in)
+          return versionsReal.current ? list.filter((v) => v === 'web' || known.has(v)) : list.filter((v) => !/^u/.test(v));
+        },
+      }).catch(() => {});
+    const first = setTimeout(go, 4000);
+    const sub = RNAppState.addEventListener('change', (st) => { if (st === 'active') go(); });
+    const onOnline = () => go();
+    if (Platform.OS === 'web' && typeof window !== 'undefined') window.addEventListener('online', onOnline);
+    return () => {
+      clearTimeout(first);
+      sub.remove();
+      if (Platform.OS === 'web' && typeof window !== 'undefined') window.removeEventListener('online', onOnline);
+    };
+  }, [token, user?.id, saved.server, versions]);
 
   // -------- my notes: changed here at once, sent when possible --------
   const myNotes = useMemo(() => Object.values(mineRef.current.notes), [mineTick]);
@@ -697,6 +734,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       for (const [nid, n] of Object.entries(m.notes)) if (n.version === id) delete m.notes[nid];
       commitMine();
       for (const k of [...chapterCache.current.keys()]) if (k.startsWith(`${id}/`)) chapterCache.current.delete(k);
+      forgetBible(id).catch(() => {});
       await loadVersions().catch(() => {});
     },
   };

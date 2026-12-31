@@ -23,7 +23,7 @@ export default function MomentsTab() {
   useLang();
   const c = useColors();
   const insets = useSafeAreaInsets();
-  const { api } = useApp();
+  const { api, user } = useApp();
   const { items, more, error, loading } = useMoments();
   const navigation = useNavigation();
   const [refreshing, setRefreshing] = useState(false);
@@ -57,10 +57,10 @@ export default function MomentsTab() {
   const scrollBy = (dy: number) => list.current?.scrollTo({ y: Math.max(0, view.current.y + dy), animated: true });
   useLayoutEffect(() => navigation.setOptions({ headerShown: false }), [navigation]);
   useFocusEffect(useCallback(() => {
-    loadMoments(api);
+    loadMoments(api, user?.id);
     markMomentsSeen();
     api<{ activity: boolean }>('GET', '/api/moments/settings').then((r) => (activityOn = r.activity)).catch(() => {});
-  }, [api]));
+  }, [api, user?.id]));
   const menu = () =>
     moreBtn.current?.measureInWindow((x, y, width, height) => {
       setMenuOn(true);
@@ -89,7 +89,7 @@ export default function MomentsTab() {
         pick();
         if (contentSize.height - contentOffset.y - layoutMeasurement.height < 600) loadMore(api);
       }}
-      refreshControl={<RefreshControl refreshing={refreshing} tintColor={c.primary} onRefresh={async () => { setRefreshing(true); await loadMoments(api); setRefreshing(false); }} />}>
+      refreshControl={<RefreshControl refreshing={refreshing} tintColor={c.primary} onRefresh={async () => { setRefreshing(true); await loadMoments(api, user?.id); setRefreshing(false); }} />}>
       <View style={styles.titleRow}>
         <T style={[styles.h1, { color: c.text }]} accessibilityRole="header">{t('Moments')}</T>
         <Pressable testID="moment-new" accessibilityRole="button" accessibilityLabel={t('New post')} onPress={openCompose} style={[styles.roundAdd, { backgroundColor: c.surface }]}>

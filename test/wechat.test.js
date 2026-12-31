@@ -39,6 +39,8 @@ test('read receipts, delete for me, pin, mute, mark unread, clear', async () => 
   const m = (await api('POST', `/api/messages/${b.user.id}`, { token: a.token, body: { body: 'hello there' } })).data.message;
   let mine = (await api('GET', `/api/messages/${b.user.id}`, { token: a.token })).data.messages;
   assert.equal(mine[0].read, false);
+  await api('GET', `/api/messages/${a.user.id}?peek=1`, { token: b.token }); // b's phone keeps a copy: not read
+  assert.equal((await api('GET', `/api/messages/${b.user.id}`, { token: a.token })).data.messages[0].read, false);
   await api('GET', `/api/messages/${a.user.id}`, { token: b.token }); // b reads it
   mine = (await api('GET', `/api/messages/${b.user.id}`, { token: a.token })).data.messages;
   assert.equal(mine[0].read, true);

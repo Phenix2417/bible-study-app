@@ -11,6 +11,7 @@ import { fetchBytes, getShelf, isEbook, loadLibrary, sendBytes, startShelf, useS
 import { BookTile } from '../../features/shelf/ShelfScreen';
 import { Field, FilledBtn, font, SERIF, Sheet, SheetActions, Spacer, TextBtn, TonalBtn, toast } from '../../features/shelf/ui';
 import { BOOKS, bookName } from '../../lib/bible';
+import { keepBibleBook } from '../../features/offline/keepBibles';
 import { useLang } from '../../lib/i18n';
 import { t } from '../../features/shelf/strings';
 import { useApp } from '../../state/AppState';
@@ -134,6 +135,7 @@ export default function AddBible() {
               try { await sendBytes(app.server, 'PUT', `/api/my-versions/${version.id}/${id}`, encodeUtf8(JSON.stringify(part.data[id].map((ch) => ch || []))), 'application/json'); break; }
               catch (err: any) { if (tries >= 4 || (err.status && err.status < 500)) throw err; await new Promise((r) => setTimeout(r, 1000 * (tries + 1))); }
             }
+            keepBibleBook(version.id, id, part.data[id].map((ch) => ch || []) as any).catch(() => {}); // (kept on the device too)
             setSaving(t(`Saving ${version.short} ${++done} / ${ids.length}…`));
           }
         }));

@@ -7,7 +7,7 @@ import type { Api } from '../../lib/api';
 import type { Color } from '../../lib/bible';
 import { getJson, getToken, setJson } from '../../lib/storage';
 import { dataUri } from './bytes';
-import { readCachedBook, writeCachedBook } from './bookCache';
+import { hasCachedBook, pruneCachedBooks, readCachedBook, readCachedCover, writeCachedBook, writeCachedCover } from './bookCache';
 import { openEbook, openText, type Ebook } from './epub';
 import { fetchLocal, libraryApi, localBooks, sendLocal, setLocalUser } from './local';
 
@@ -79,13 +79,14 @@ export async function sendBytes(server: string, method: 'PUT' | 'POST', path: st
   return d;
 }
 
-export async function loadLibrary({ api }: Ctx) {
+export async function loadLibrary({ api, server }: Ctx) {
   try {
     const [{ books: inAccount }, { folders }, here] = await Promise.all([api<{ books: ShelfBook[] }>('GET', '/api/library'), api<{ folders: Folder[] }>('GET', '/api/library-folders'), localBooks()]);
     // (and those kept on this device only)
     const books = [...inAccount, ...(here as ShelfBook[])];
     set({ books, folders, failed: false });
     keep();
+    keepShelfOffline(server, books).catch(() => {});
     return books;
   } catch (e) {
     const here = (await localBooks()) as ShelfBook[];
@@ -120,8 +121,17 @@ export const folderOf = (b: ShelfBook) => (b.folderId && state.folders.some((f) 
 const coverLoads = new Map<string, Promise<void>>();
 export function loadCover(server: string, b: ShelfBook) {
   if (!b.hasCover || state.covers[b.id] || coverLoads.has(b.id)) return;
-  const p = fetchBytes(server, `/api/library/${b.id}/cover`)
-    .then((bytes) => set({ covers: { ...state.covers, [b.id]: dataUri(bytes) } }))
+  // (kept on the device with the book: bookCache.ts)
+  const bytes = async () => {
+    if (b.local) return fetchBytes(server, `/api/library/${b.id}/cover`);
+    const kept = await readCachedCover(b.id);
+    if (kept) return kept;
+    const u8 = await fetchBytes(server, `/api/library/${b.id}/cover`);
+    writeCachedCover(b.id, u8);
+    return u8;
+  };
+  const p = bytes()
+    .then((u8) => set({ covers: { ...state.covers, [b.id]: dataUri(u8) } }))
     .catch(() => {})
     .finally(() => coverLoads.delete(b.id));
   coverLoads.set(b.id, p);
@@ -141,7 +151,7 @@ export function openShelfBook(server: string, b: ShelfBook): Promise<Ebook> {
   let p = opened.get(b.id);
   if (!p) {
     // (Kept on this device after the first download — bookCache.ts — so it opens at once next time, and offline.)
-    const version = b.sha256 || `s${b.size}`;
+    const version = fileVersion(b);
     const bytes = async () => {
       if (b.local) return fetchBytes(server, `/api/library/${b.id}/file`);
       const kept = await readCachedBook(b.id, version);
@@ -157,6 +167,43 @@ export function openShelfBook(server: string, b: ShelfBook): Promise<Ebook> {
   }
   return p;
 }
+/** A shelf book's file version (what its kept copy is keyed by). */
+export const fileVersion = (b: Pick<ShelfBook, 'sha256' | 'size'>) => b.sha256 || `s${b.size}`;
+
+/* ----- Every book in the account kept on the device (bookCache.ts), for reading with no connection ----- */
+type ShelfOffline = { kept: number; total: number; running: boolean };
+let offline: ShelfOffline = { kept: 0, total: 0, running: false };
+const offlineListeners = new Set<() => void>();
+const setOffline = (p: Partial<ShelfOffline>) => { offline = { ...offline, ...p }; offlineListeners.forEach((f) => f()); };
+export const shelfOffline = () => offline;
+export const useShelfOffline = () => useSyncExternalStore((f) => (offlineListeners.add(f), () => offlineListeners.delete(f)), () => offline, () => offline);
+let keeping = false;
+/** Download every book (and cover) not kept yet, one at a time; stops when the server can't be reached. */
+async function keepShelfOffline(server: string, books: ShelfBook[]) {
+  if (keeping) return;
+  keeping = true;
+  try {
+    const inAccount = books.filter((b) => !b.local);
+    await pruneCachedBooks(inAccount.map((b) => b.id));
+    const missing: ShelfBook[] = [];
+    for (const b of inAccount) if (!(await hasCachedBook(b.id, fileVersion(b)))) missing.push(b);
+    setOffline({ total: inAccount.length, kept: inAccount.length - missing.length, running: missing.length > 0 });
+    for (const b of missing) {
+      if (!bookById(b.id)) continue; // (taken off meanwhile)
+      try {
+        await writeCachedBook(b.id, fileVersion(b), await fetchBytes(server, `/api/library/${b.id}/file`));
+        if (b.hasCover && !(await readCachedCover(b.id))) writeCachedCover(b.id, await fetchBytes(server, `/api/library/${b.id}/cover`)).catch(() => {});
+      } catch (e: any) {
+        if (e?.offline || !e?.status || e.status >= 500) return; // (no connection: next time)
+        continue;
+      }
+      setOffline({ kept: offline.kept + 1 });
+    }
+  } finally {
+    keeping = false;
+    setOffline({ running: false });
+  }
+}
 export const shelfOpenError = (e: any) =>
   e?.offline ? "You're offline. Books on your shelf need a connection to open." : `This book couldn't be opened (${e?.message || e}).`;
 
@@ -166,9 +213,13 @@ export async function loadBookNotes(ctx: Ctx, id: string) {
   try {
     const { notes } = await api<{ notes: BookNote[] }>('GET', `/api/library/${id}/notes`);
     set({ notes: { ...state.notes, [id]: notes } });
+    if (userKey) setJson(`${userKey}.notes.${id}`, { notes }); // (kept on the device, for reading offline)
     return notes;
   } catch {
-    return state.notes[id] || [];
+    if (state.notes[id]) return state.notes[id];
+    const kept = userKey ? (await getJson<{ notes: BookNote[] }>(`${userKey}.notes.${id}`, { notes: [] })).notes : [];
+    if (kept.length) set({ notes: { ...state.notes, [id]: kept } });
+    return kept;
   }
 }
 /** Friends' notes in their copies of this book (the same file). */

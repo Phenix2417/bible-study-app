@@ -83,7 +83,7 @@ export function watchForNewMessages() {
   subscribeChats(() => {
     const s = chatState();
     const list = s.chats?.chats;
-    if (!list) {
+    if (!list || s.chatsKept) { // (the list kept on the device: the server's is what's compared)
       seen = null;
       return;
     }

@@ -8,6 +8,7 @@ import { WebView as RNWebView } from 'react-native-webview';
 import { getToken } from '../../lib/storage';
 import { base64, fromBase64 } from './bytes';
 import { readLocalRange } from './local';
+import { hasCachedBook, readCachedRange } from './bookCache';
 import { pdfWorkerHtml, type PdfSource } from './pdfPage';
 import type { ShelfBook } from './store';
 
@@ -35,7 +36,18 @@ function job<T>(kind: string, args: any, book: string | null = null): Promise<T>
     setTimeout(() => { const i = queue.findIndex((j) => j.id === id); if (i >= 0 && (!host || !ready)) { queue.splice(i, 1); reject(new Error("PDFs can't be read here just now")); } }, 20000);
   });
 }
-const sourceOf = async (b: Pick<ShelfBook, 'id' | 'size' | 'local'>): Promise<PdfSource> => (b.local ? { length: b.size } : { url: `/api/library/${b.id}/file`, token: await getToken() });
+// (Books read from a file on this phone: those kept on it only, and those downloaded for reading offline.)
+const keptVersion = new Map<string, string>();
+const sourceOf = async (b: Pick<ShelfBook, 'id' | 'size' | 'local'> & { sha256?: string | null }): Promise<PdfSource> => {
+  if (b.local) return { length: b.size };
+  const version = b.sha256 || `s${b.size}`;
+  if (await hasCachedBook(b.id, version)) { keptVersion.set(b.id, version); return { length: b.size }; }
+  return { url: `/api/library/${b.id}/file`, token: await getToken() };
+};
+const rangeOf = (id: string, begin: number, end: number) => {
+  const v = keptVersion.get(id);
+  return v ? readCachedRange(id, v, begin, end) : readLocalRange(id, begin, end);
+};
 const jpeg = (uri: string) => fromBase64(uri.replace(/^data:[^,]*,/, ''));
 
 /** The hidden helper. Put once on a screen that stays (the shelf). */
@@ -53,7 +65,7 @@ export function PdfWorkerHost({ server }: { server: string }) {
     if (m.type === 'range') {
       // (a book kept on this phone: the part PDF.js asked for)
       const b = running?.book;
-      try { host?.run(`window.bytes(${m.id}, ${JSON.stringify(base64(await readLocalRange(b || '', m.begin, m.end)))})`); }
+      try { host?.run(`window.bytes(${m.id}, ${JSON.stringify(base64(await rangeOf(b || '', m.begin, m.end)))})`); }
       catch (err: any) { host?.run(`window.bytes(${m.id}, '', ${JSON.stringify(String(err?.message || err))})`); }
       return;
     }
@@ -66,7 +78,7 @@ export function PdfWorkerHost({ server }: { server: string }) {
     }
   };
   return createElement(View, { pointerEvents: 'none', style: { position: 'absolute', width: 2, height: 2, opacity: 0, left: -10, top: -10 } },
-    createElement(WebView, { ref: web, originWhitelist: ['*'], source: { html: pdfWorkerHtml(server), baseUrl: server }, javaScriptEnabled: true, onMessage }));
+    createElement(WebView, { ref: web, originWhitelist: ['*'], source: { html: pdfWorkerHtml(server), baseUrl: server }, cacheMode: 'LOAD_CACHE_ELSE_NETWORK', javaScriptEnabled: true, onMessage }));
 }
 
 /** For a PDF being added: (on a phone, read once it's on the shelf — see pdfDetailsOnShelf). */

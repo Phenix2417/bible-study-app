@@ -57,6 +57,9 @@ import {
   refreshFriends,
   sendToChat,
   setAttach,
+  keepMessages,
+  keptMessages,
+  resetChatFor,
   setPrefill,
   setShareTarget,
   toast,
@@ -167,12 +170,23 @@ export default function Conversation() {
       const list = [...older.current.filter((m) => m.id < firstId), ...fresh];
       if (!older.current.length) setMore(!!hasMore);
       if (sigList(list) !== sigList(shown.current) || !shown.current.length) show(list);
+      keepMessages(user?.id, key, fresh);
       setError('');
     } catch (e: any) {
       if (!shown.current.length) setError(e?.status === 0 ? "You're offline. Try again when connected." : e?.message || 'Something went wrong.');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, key]);
+  // (Opened directly: the chat list kept on the device gives its name and picture.)
+  useEffect(() => { if (user?.id) resetChatFor(user.id); }, [user?.id]);
+  // (The messages kept on the device, shown at once — and when there's no connection.)
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    keptMessages(user?.id, key).then((kept) => { if (live && kept.length && !shown.current.length) { show(kept); setError(''); } });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, user?.id]);
   useFocusEffect(
     useCallback(() => {
       load().then(() => refreshChats(api)); // (reading them clears the unread count)

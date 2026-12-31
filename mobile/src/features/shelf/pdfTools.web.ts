@@ -1,4 +1,5 @@
 // PDFs in the browser: Mozilla's PDF.js, served by the server (public/vendor/pdfjs), loaded only when a PDF is shown.
+import { readCachedBook } from './bookCache';
 import { getToken } from '../../lib/storage';
 import { fromBase64 } from './bytes';
 import { localBookBytes } from './local';
@@ -27,7 +28,10 @@ export function loadPdfjs(server: string): Promise<any> {
 const options = (server: string) => ({ cMapUrl: `${server}/vendor/pdfjs/cmaps/`, cMapPacked: true, standardFontDataUrl: `${server}/vendor/pdfjs/standard_fonts/`, isEvalSupported: false });
 
 /** A PDF on the shelf, read in parts (only what's shown is downloaded). */
-export async function openShelfPdf(server: string, id: string) {
+export async function openShelfPdf(server: string, id: string, version?: string) {
+  // (one kept in this browser for reading offline: from there, whole)
+  const kept = version ? await readCachedBook(id, version) : null;
+  if (kept) return openPdfBytes(server, kept);
   const lib = await loadPdfjs(server);
   const token = await getToken();
   return lib.getDocument({ url: `${server}/api/library/${id}/file`, httpHeaders: token ? { Authorization: `Bearer ${token}` } : {},
@@ -94,7 +98,7 @@ export async function pdfDetails(server: string, bytes: Uint8Array): Promise<{ c
   }
 }
 /** A shelf PDF (one kept in this browser: from its storage). */
-const openBook = async (server: string, b: Book) => (b.local ? openPdfBytes(server, await localBookBytes(b.id)) : openShelfPdf(server, b.id));
+const openBook = async (server: string, b: Book) => (b.local ? openPdfBytes(server, await localBookBytes(b.id)) : openShelfPdf(server, b.id, (b as any).sha256 || `s${b.size}`));
 /** A shelf PDF's first page as its cover, and its year (for one added without them). */
 export async function pdfDetailsOnShelf(server: string, b: Book): Promise<{ cover: Uint8Array | null; date: string }> {
   try {

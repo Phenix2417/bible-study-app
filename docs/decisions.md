@@ -341,6 +341,36 @@ of a tall black box. Android's WebView (`features/chat/platform/Frame.tsx`) lays
 that fit themselves (X, Instagram, TikTok: `fit`) now get `scalesPageToFit={false}`, and `FIT_SCRIPT` adds a
 `width=device-width` viewport tag when the page has none. Players (YouTube, …) are unchanged. Not checked on a device.
 
+## Working with no connection (v413)
+
+The owner: "make app work without host in China or Hong Kong" → "Bibles and books in library should work offline",
+"All moments and chat should keep records offline", "plans too". (Railway's address is blocked or unreliable in China,
+so the app must keep working when the server can't be reached.) What's kept on the device while the server can be
+reached, and shown when it can't:
+- **Whole Bibles** (`features/offline/keepBibles.ts`, `bibleStore.ts` / `.web.ts`): every book of the WEB, the version
+  being read, the parallel one, any version opened before (`bibles.used`) and the person's own versions, downloaded one
+  book at a time in the background (on start, back in front, back online), into the documents folder (phones) or
+  Cache Storage `bibles-offline-v1` (web). Server: `GET /api/bible/<version>/<book>` returns a whole book
+  (`versions.book`, six chapters at a time from helloao, each cached on disk as before). `loadChapter` reads the kept
+  book first. ~4–5 MB per version. Own Bibles are kept as they're uploaded (`add-bible.tsx`); deleting one drops it.
+- **Shelf books** (`features/shelf/bookCache.ts` / `.web.ts`): every book in the account (and its cover) is downloaded
+  after the shelf list loads (`keepShelfOffline` in `store.ts`) into the documents folder (was the cache folder, 30
+  books); books taken off the shelf are removed. PDFs read the kept file by range (phones: `PdfView` / `pdfTools`
+  `{ length }` source; web: `openShelfPdf` with the bytes). PDF.js on phones still comes from the server, but the
+  WebViews use `cacheMode="LOAD_CACHE_ELSE_NETWORK"`, so once loaded it works offline. A book's notes are kept too.
+- **Plans** (`features/plans/store.ts`): the list per account (`plans.<uid>`); days ticked off offline are kept and
+  sent when back (`ticks`). Other plan changes still need a connection.
+- **Chat**: the chat list and friends (`chat.kept.<uid>`, shown with "Couldn't refresh. Showing your saved chats."),
+  and each conversation's latest 200 messages (`chat.msgs.<uid>.<chat>`). Sending needs a connection.
+- **Moments**: the feed's first page (`moments.kept.<uid>`).
+- `features/offline/useKeepOffline.ts` (in the tabs layout) refreshes shelf, plans, Moments, chats and the latest
+  messages of the 40 most recent chats 6 s after start and on coming to the front (at most every 5 min), so they're
+  there even if never opened. It reads messages with `?peek=1` (new): the server doesn't mark them read.
+- Every ⋯ menu shows "Offline: n of m Bibles · n of m books" (`components/settings.tsx`).
+- Not kept: photos/videos in chat and Moments, dictionary data beyond what was used, the commentaries. Checked on the
+  web with Playwright (server stopped after a first visit: Bible + 和合本, plan, chats, a conversation, Moments, shelf and
+  a book all show). Not checked on a phone.
+
 ## Gotchas learned
 
 - Agent worktrees whose `mobile/node_modules` is a symlink to the main repo's bundle the **main** repo's source

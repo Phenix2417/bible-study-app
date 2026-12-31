@@ -39,3 +39,20 @@ test('notes remember their Bible version', async () => {
   assert.ok(list.versions.some((v) => v.id === 'cmn_cu1' && v.short === '和合本'));
   server.close();
 });
+
+test('a whole book of a version comes in one answer (for reading offline)', async () => {
+  const seen = new Set();
+  const fetchImpl = async (url) => {
+    const n = Number(url.match(/\/(\d+)\.json$/)[1]);
+    seen.add(n);
+    if (n === 3) return new Response('{}', { status: 404 });
+    return new Response(JSON.stringify({ chapter: { content: [{ type: 'verse', number: 1, content: [`chapter ${n}`] }] } }));
+  };
+  const ch = createVersionService({ fetchImpl });
+  const { chapters } = await ch.book('cmn_cu1', 'ruth');
+  assert.equal(chapters.length, 4);
+  assert.deepEqual(chapters[0], [['chapter 1', 1]]);
+  assert.deepEqual(chapters[2], []); // (a chapter the version lacks)
+  assert.equal(seen.size, 4);
+  await assert.rejects(ch.book('web', 'ruth'), /Unknown/);
+});

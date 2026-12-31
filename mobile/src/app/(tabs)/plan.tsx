@@ -19,12 +19,12 @@ export default function PlanTab() {
   useLang();
   const c = useColors();
   const insets = useSafeAreaInsets();
-  const { api } = useApp();
+  const { api, user } = useApp();
   const plans = usePlans();
   const navigation = useNavigation();
   const [refreshing, setRefreshing] = useState(false);
   useLayoutEffect(() => navigation.setOptions({ headerShown: false }), [navigation]);
-  useFocusEffect(useCallback(() => { loadPlans(api); }, [api]));
+  useFocusEffect(useCallback(() => { loadPlans(api, user?.id); }, [api, user?.id]));
   const active = (plans || []).filter((p) => !p.finishedAt);
   const finished = (plans || []).filter((p) => p.finishedAt);
   return (
@@ -32,7 +32,7 @@ export default function PlanTab() {
       testID="plan-page"
       style={{ backgroundColor: c.background }}
       contentContainerStyle={[styles.page, { paddingTop: 24 + insets.top }]}
-      refreshControl={<RefreshControl refreshing={refreshing} tintColor={c.primary} onRefresh={async () => { setRefreshing(true); await loadPlans(api); setRefreshing(false); }} />}>
+      refreshControl={<RefreshControl refreshing={refreshing} tintColor={c.primary} onRefresh={async () => { setRefreshing(true); await loadPlans(api, user?.id); setRefreshing(false); }} />}>
       <View style={styles.titleRow}>
         <T style={[styles.h1, { color: c.text }]} accessibilityRole="header">{t('Plan')}</T>
         <Pressable testID="plan-add" accessibilityRole="button" accessibilityLabel={t('New plan')} onPress={() => newPlanSheet(api)} style={[styles.roundAdd, { backgroundColor: c.surface }]}>

@@ -1040,7 +1040,20 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       if (library) await library.removeVersion(me.id, id);
       return { ok: true };
     }, true],
-    ['GET', /^\/api\/bible\/([\w-]{2,20})\/([a-z0-9]{1,20})\/(\d{1,3})$/, async ({ me, params: [version, book, chapter] }) => {
+    // A whole book of a version, to keep on the phone (the app reads the Bible offline from it).
+    ['GET', /^\/api\/bible\/([\w-]{2,20})\/([a-z0-9]{1,20})$/, async ({ me, params: [version, book] }) => {
+      if (/^u[\w-]{6,20}$/.test(version)) {
+        if (!ownVersion(me, version) || !library) throw new HttpError(404, 'Version not found');
+        const chapters = await library.readVersionBook(me.id, version, book);
+        if (!chapters?.length) throw new HttpError(404, 'This version has no text for this book.');
+        return { status: 200, body: { version, book, chapters }, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store' } };
+      }
+      if (!versions?.book) throw new HttpError(503, 'Bible versions are not set up on this server');
+      try {
+        return { status: 200, body: await versions.book(version, book), headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } };
+      } catch (e) { if (e instanceof VersionError) throw new HttpError(e.status, e.message); throw e; }
+    }],
+['GET', /^\/api\/bible\/([\w-]{2,20})\/([a-z0-9]{1,20})\/(\d{1,3})$/, async ({ me, params: [version, book, chapter] }) => {
       if (/^u[\w-]{6,20}$/.test(version)) { // the person's own version: only they can read it
         if (!ownVersion(me, version) || !library) throw new HttpError(404, 'Version not found');
         const verses = (await library.readVersionBook(me.id, version, book))?.[Number(chapter) - 1];
@@ -1475,7 +1488,8 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     ['GET', /^\/api\/messages\/(\d+)$/, ({ me, params: [id], query }) => {
       const other = acceptedFriend(me.id, id), pref = prefOf(me.id, 'friend', other.id), args = pageArgs(query, pref);
       const rows = stmt.conversation.all({ me: me.id, other: other.id, ...args });
-      if (!query.get('before')) {
+      // (?peek=1: the app keeping a copy on the phone for reading offline — not read yet)
+      if (!query.get('before') && !query.get('peek')) {
         stmt.markRead.run(now(), other.id, me.id);
         if (pref.marked_unread) stmt.setMarkedUnread.run(0, me.id, 'friend', other.id);
       }
@@ -1782,7 +1796,7 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     ['GET', /^\/api\/groups\/(\d+)\/messages$/, ({ me, params: [id], query }) => {
       const g = groupFor(me.id, id), pref = prefOf(me.id, 'group', g.id), args = pageArgs(query, pref);
       const rows = stmt.groupMessages.all({ group: g.id, ...args });
-      if (!query.get('before')) {
+      if (!query.get('before') && !query.get('peek')) {
         if (rows.length) stmt.markGroupRead.run(rows[rows.length - 1].id, g.id, me.id);
         if (pref.marked_unread) stmt.setMarkedUnread.run(0, me.id, 'group', g.id);
       }

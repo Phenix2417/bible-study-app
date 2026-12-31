@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState as RNAppState } from 'react-native';
 
 import type { Api } from '../../lib/api';
+import { getValue, setJson } from '../../lib/storage';
 import { toast } from '../chat/store';
 import type { FeedItem, Post } from './types';
 
@@ -17,11 +18,21 @@ export function useMoments() {
 }
 export const oops = (e: any) => toast(e?.status === 0 ? "You're offline. Try again when connected." : e?.message || 'Something went wrong.');
 
-export async function loadMoments(api: Api) {
+// The feed's first page is kept on the device (per account), so Moments shows with no connection.
+let who = '';
+/** (quiet: kept in the background — the tab's dot stays.) */
+export async function loadMoments(api: Api, uid?: number | string, quiet = false) {
+  const k = String(uid ?? '');
+  if (k && k !== who) {
+    who = k;
+    const kept = await getValue<{ items: FeedItem[] | null }>(`moments.kept.${k}`, { items: null });
+    if (who === k && !state.items && kept.items) set({ items: kept.items, more: false });
+  }
   try {
     const r = await api<{ items: FeedItem[]; more: boolean }>('GET', '/api/moments');
     set({ items: r.items, more: r.more, error: false });
-    markSeen();
+    if (who) setJson(`moments.kept.${who}`, { items: r.items });
+    if (!quiet) markSeen();
   } catch {
     set({ error: true });
   }

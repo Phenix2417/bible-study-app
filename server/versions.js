@@ -50,7 +50,7 @@ export function compactChapter(content) {
 
 export function createVersionService({ cacheDir, fetchImpl = globalThis.fetch, upstream = 'https://bible.helloao.org' } = {}) {
   const memory = new Map();
-  return async function chapter(version, book, number) {
+  async function chapter(version, book, number) {
     const v = VERSIONS.find((x) => x.id === version && !x.builtIn);
     const meta = BOOKS.find((b) => b.id === book);
     if (!v) throw new VersionError(404, 'Unknown Bible version');
@@ -72,5 +72,22 @@ export function createVersionService({ cacheDir, fetchImpl = globalThis.fetch, u
     memory.set(key, out);
     if (memory.size > 300) memory.delete(memory.keys().next().value);
     return out;
+  }
+  // A whole book of a version (every chapter, in order), for the app to keep on the phone and read offline.
+  chapter.book = async function wholeBook(version, book) {
+    const meta = BOOKS.find((b) => b.id === book);
+    if (!VERSIONS.some((x) => x.id === version && !x.builtIn)) throw new VersionError(404, 'Unknown Bible version');
+    if (!meta) throw new VersionError(404, 'No such book');
+    const chapters = new Array(meta.chapters);
+    let next = 0;
+    const worker = async () => {
+      while (next < meta.chapters) {
+        const i = next++;
+        try { chapters[i] = (await chapter(version, book, i + 1)).verses; } catch (e) { if (e.status === 404) chapters[i] = []; else throw e; }
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    return { version, book, chapters };
   };
+  return chapter;
 }

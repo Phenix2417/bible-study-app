@@ -1,14 +1,14 @@
 // A reading plan's page: every day (its date, what to read — tap: the Bible opens there — and a tick), today's marked
 // and scrolled to. ⋯: rename, start again from today, change your own plan's readings, delete.
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SheetTitle, confirmSheet, openMoreMenu, openSheet } from '../../features/chat/overlay';
 import { Field, FilledBtn, Icon, RoundBtn, T, TextBtn, TitleBar } from '../../features/chat/ui';
 import { localDay, planStatus, readingLabel } from '../../features/plans/plans';
-import { deletePlan, openReading, toggleDay, updatePlan, usePlans } from '../../features/plans/store';
+import { deletePlan, loadPlans, openReading, toggleDay, updatePlan, usePlans } from '../../features/plans/store';
 import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
@@ -17,9 +17,11 @@ export default function PlanPage() {
   useLang();
   const c = useColors();
   const insets = useSafeAreaInsets();
-  const { api, goTo } = useApp();
+  const { api, goTo, user } = useApp();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const p = usePlans()?.find((x) => String(x.id) === id);
+  const plans = usePlans();
+  const p = plans?.find((x) => String(x.id) === id);
+  useEffect(() => { if (!plans) loadPlans(api, user?.id); }, [api, user?.id]); // (opened directly: the plans kept on the device, then the server's)
   const scroll = useRef<any>(null);
   const scrolled = useRef(false);
   const more = useRef<ViewInstance>(null);

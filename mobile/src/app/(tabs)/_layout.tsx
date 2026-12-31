@@ -1,3 +1,4 @@
+import { useKeepOffline } from '../../features/offline/useKeepOffline';
 import Tabs from 'expo-router/js-tabs';
 
 import { BottomNav } from '../../components/BottomNav';
@@ -14,6 +15,7 @@ export default function TabsLayout() {
   const c = useColors();
   useLang(); // redraw the labels when the language changes
   const chatBadge = useChatBadge(); // friend requests + unread messages
+  useKeepOffline(); // (shelf, plans, Moments and chats kept on the device for when there's no connection)
   const { api, user } = useApp();
   const news = useMomentsNews(api, !!user); // (a dot: friends posted, or someone liked or commented on mine)
   return (
