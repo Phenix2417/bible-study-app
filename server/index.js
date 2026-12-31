@@ -50,7 +50,8 @@ const pronounce = createPronounceService({ cacheDir: path.join(dataDir, 'audio-c
 const phonetics = createPhoneticsService({ cacheDir: path.join(dataDir, 'phonetics-cache'), freeDict });
 const translate = createTranslateService({ cacheDir: path.join(dataDir, 'translate-cache') });
 
-const appRelease = createAppRelease({ updateDir: path.join(root, 'mobile', 'dist-android'), releaseDir: path.join(dataDir, 'app-release') });
+const appRelease = createAppRelease({ updateDir: path.join(root, 'mobile', 'dist-android'), releaseDir: path.join(dataDir, 'app-release'),
+  uiDir: path.join(root, 'mobile', 'dist'), versionFile: path.join(root, 'mobile', 'src', 'version.ts') });
 const server = createServer(db, { appRelease, publicDir: path.join(root, 'public'), appDir: path.join(root, 'mobile', 'dist'), trustProxy, commentary, pronounce, phonetics, translate, bibleDict: createBibleDictionary({ cacheDir: path.join(dataDir, 'bibledict-cache') }),
   library: createLibraryStore({ dir: libraryDir, blobs }), freeDict,
   versions: createVersionService({ cacheDir: path.join(dataDir, 'bible-cache') }),

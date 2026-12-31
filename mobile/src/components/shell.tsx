@@ -4,6 +4,8 @@
 // - WebApp (web only): the service worker — installable, offline, new versions, files sent in the background
 //   (src/lib/pwa.web.ts) — and the slides in from the very edges of the screen: from the left, back (up a step: a
 //   screen inside a tab to the tab, a tab to the one on its left); from the right, on to the tab on the right.
+import { useColors } from '../theme';
+import { shell } from '../lib/shell';
 import { watchForNewApk } from '../lib/newApk';
 import { router, useGlobalSearchParams, usePathname, useSegments } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -100,6 +102,10 @@ export function WebApp() {
   userRef.current = user;
   const serverRef = useRef(server);
   serverRef.current = server;
+
+  // (In the Android shell: the status bar as the phones' dark strip, the bottom bar as the tab bar.)
+  const colors = useColors();
+  useEffect(() => { shell()?.setBars('#0f1514', colors.card, colors.scheme === 'dark'); }, [colors.card, colors.scheme]);
 
   useEffect(() => {
     startPwa({ canReload: () => !anyOpen() && !uploadsBusy() && !UNSAVED.test(pathRef.current) });

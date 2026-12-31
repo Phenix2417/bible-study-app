@@ -5,8 +5,8 @@ conversations. Keep it current: when something here changes, change it here too.
 
 ## The two apps
 
-- **The app** is the Expo / React Native app in `mobile/`: the phone app (Android APK, later iOS) **and** the web app,
-  from the same code. The web build (`mobile/dist`, `cd mobile && npm run export:web`) is served at **`/`**.
+- **The app** is the Expo / React Native app in `mobile/`; what's used of it is the **web build** — in browsers, and on
+  phones inside the Android shell (`shell/`, since v416; see "Phone" below). The web build (`mobile/dist`, `cd mobile && npm run export:web`) is served at **`/`**.
 - **The old web app** (plain JS, `public/`) is kept at **`/web/`**. It's the visual reference: the owner wants the new
   app to look and behave **exactly** like it, pixel for pixel (title bars, bubbles, buttons, icons, spacing, reading
   experience, gestures, animations). Delete it only when the owner says so.
@@ -26,23 +26,34 @@ conversations. Keep it current: when something here changes, change it here too.
   buildCommand: `cd mobile && npm ci && npx expo export … && node scripts/web-offline.mjs dist`). The service worker
   (`mobile/dist/sw.js`, from `mobile/scripts/sw.template.js`) makes it installable and offline, checks for a new
   version every minute and reloads when nothing would be lost.
-- **Phone (no Expo since v415)**, as the owner asked ("No more on expo, just release on GitHub"):
-  - **The APK** is built by GitHub Actions (`.github/workflows/apk.yml`: `expo prebuild` + Gradle, arm64 and armv7,
-    signed with `mobile/release/release.keystore` — password beside it; keep that key, another can't install over it),
-    published as a **GitHub release** (`apk-<version>-<run>`), and uploaded to our server (`POST /api/app/apk`, proved by
-    GitHub's OIDC token — no secret), which serves it to anyone at **`/api/app/apk`** (the repo is private, so the
-    release files need a GitHub sign-in). It runs when `mobile/app.json`, the packages, the key or the workflow change,
-    or by hand (Actions → Phone app (APK) → Run workflow). versionCode = the run number.
-  - **Over-the-air updates come from our server** (`server/appRelease.js`, the Expo Updates protocol v1:
-    `app.json` `updates.url` = `<server>/api/updates/manifest`; assets at `/api/updates/asset`). The update is
-    Railway's Android export (`mobile/dist-android` + `expoConfig.json`, in `railway.json`'s build), so every push that
-    Railway deploys reaches the phones. Only apps whose runtime version (= `expo.version`, now **1.1.0**) matches get it.
-  - **A new APK is offered in the app** (`lib/newApk.ts`): when `/api/app/latest` is newer than the app's own runtime
-    version, the system dialog says so, with Download (once a day per version). Native changes: raise `expo.version`
-    in app.json (that builds a new APK and starts a new runtime).
-  - The Expo-built APKs (runtime 1.0.0, Expo's signing key, updates from u.expo.dev) got their last update as v414,
-    which brought that dialog; the GitHub APK can't install over them, so the dialog says to uninstall first (the
-    account's data is on the server). `.github/workflows/app-update.yml` and `eas.json` are gone.
+- **Phone: a web-app shell (since v416)**, as the owner asked: "No more on expo, just release on GitHub", then
+  "Interface rebuild with web interface, so the app will update the interface from GitHub automatically like my android
+  hmi app" (`Phenix2417/android-hmi`: webui in a WebView, published to a `ui` release of a public releases repo).
+  - **`shell/`** is a small Kotlin Android app (no React Native, no Expo): `MainActivity.kt` shows the **web app's build**
+    (`mobile/dist`) in a WebView. The page's files are given to the WebView from the phone *as if from the server's
+    address* (`shouldInterceptRequest` for `https://<server>/…` except `/api/`; paths without a dot → index.html), so the
+    page, its API calls and its stored data (localStorage, Cache Storage) all belong to the server's origin; data the
+    build doesn't have (`/bible/`, `/dict/`…) and the API go over the network. The page knows it's in the shell by
+    `BibleStudyShell/<build>` in the user agent (`mobile/src/lib/shell.ts`): no service worker there
+    (`lib/pwa.web.ts`), and `window.__bsUiReady()` reloads it for new screens when that loses nothing.
+  - Native jobs in the shell: file chooser (+ camera photo/video), microphone/camera for the page (getUserMedia),
+    downloads (DownloadManager), full-screen video, outside links in the browser, bar colours (`setBars`, from
+    `components/shell.tsx`), no Android back (as v411), and its own updates.
+  - **Screens update from GitHub** (`UiUpdater.kt`): `.github/workflows/ui.yml` builds the web app on every push to
+    `mobile/` and uploads `ui.zip` + `ui.json` (version = `APP_VERSION`, sha256) to release **`ui`** of the public repo
+    **`Phenix2417/bible-study-releases`** (secret **`RELEASES_TOKEN`**: fine-grained, Contents read/write on that repo
+    only). Our server offers the same from Railway's build (`/api/app/ui.json`, `/api/app/ui.zip`, `appRelease.js`
+    `zipFolder`); the app checks both every minute and on opening, takes the newer, checks the SHA-256, unpacks into
+    `files/ui/<version>`. The APK carries a copy (assets/ui, built by apk.yml), used until a newer one is downloaded.
+  - **The APK** (`.github/workflows/apk.yml`, when `shell/`, the key or the workflow change, or by hand): Gradle 8.7,
+    signed with `mobile/release/release.keystore` (password beside it; keep that key). Published as release
+    `build-N` here, in bible-study-releases (if the token is set), and on our server (`POST /api/app/apk`, proved by
+    GitHub's OIDC token; anyone downloads `/api/app/apk`). versionCode = run number. **`Updater.kt`** asks both for a
+    higher build and offers "Install" (PackageInstaller; same key needed).
+  - Before: v413 and earlier came from Expo (EAS builds + updates). v414 was their last Expo update: it offers the new
+    APK (`lib/newApk.ts`), which can't install over Expo's signature — uninstall first (data is on the server). v415 had
+    a React Native APK built on GitHub with updates from our server (`/api/updates/manifest`, still there, unused by
+    the shell). The React Native screens (`mobile/src/**/*.tsx` without `.web`) are no longer what phones run.
 - **Version number**: `APP_VERSION` in `mobile/src/version.ts` (+1 on every push that changes the app). Shown as a
   small floating label in the top-right corner of every screen, in every ⋯ menu ("App version v383 · tap to reload"),
   and in the "App updated · Now on v…" notice.

@@ -3,6 +3,7 @@
 // saves the app and everything it loads; a new version is picked up within a minute and the page reloads to show it
 // when nothing would be lost; and large files sent in chat go from the service worker, so they carry on when the tab
 // is hidden or closed.
+import { inShell } from './shell';
 import { notifyTop, toast } from '../components/overlay';
 import { FIXED_SERVER } from './api';
 import { getLang, t } from './i18n';
@@ -14,7 +15,8 @@ export type { BackgroundUpload, BackgroundUploadOptions } from './pwa';
 const SW_URL = '/sw.js';
 const SCOPE = '/';
 const VERSION_KEY = 'app.webVersion';
-const sw = () => (typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined);
+// (In the Android shell the page's files come from the phone, kept up to date by the shell: no service worker.)
+const sw = () => (typeof navigator !== 'undefined' && !inShell ? navigator.serviceWorker : undefined);
 let version: string | null = null;
 let started = false;
 
@@ -41,6 +43,18 @@ const store = {
 };
 
 export function startPwa({ canReload }: { canReload: () => boolean }) {
+  if (inShell && !started) {
+    // New screens downloaded by the shell: shown (a reload) as soon as that loses nothing, as a new service worker's.
+    started = true;
+    sayIfUpdated();
+    let pending = false;
+    const reloadIfIdle = () => { if (pending && !jobs.size && canReload()) location.reload(); };
+    (window as any).__bsUiReady = () => { pending = true; reloadIfIdle(); };
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reloadIfIdle(); });
+    document.addEventListener('click', () => setTimeout(reloadIfIdle, 0), true);
+    setInterval(reloadIfIdle, 30000);
+    return;
+  }
   const container = sw();
   if (started || !container || typeof window === 'undefined' || !window.isSecureContext) return;
   started = true;

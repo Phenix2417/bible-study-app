@@ -11,6 +11,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const REPO = 'Phenix2417/bible-study-app';
 const BRANCH = 'refs/heads/ccr-dcfde4de-5rfig7';
@@ -31,7 +32,63 @@ export class ReleaseError extends Error {
 const sha = (buf, alg, enc) => crypto.createHash(alg).update(buf).digest(enc);
 const uuidOf = (hex) => `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 
-export function createAppRelease({ updateDir, releaseDir, fetchImpl = fetch, now = () => Date.now() } = {}) {
+// A zip of a folder (deflated), for the Android shell's screens: no library needed.
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (buf) => { let c = 0xffffffff; for (const b of buf) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+export function zipFolder(dir, skip = () => false) {
+  const files = [];
+  const walk = (rel) => {
+    for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (skip(r)) continue;
+      if (e.isDirectory()) walk(r); else if (e.isFile()) files.push(r);
+    }
+  };
+  walk('');
+  const parts = [], central = [];
+  let offset = 0;
+  for (const name of files.sort()) {
+    const data = fs.readFileSync(path.join(dir, name)), packed = zlib.deflateRawSync(data, { level: 9 }), nameBuf = Buffer.from(name, 'utf8'), crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6); local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(0, 10); local.writeUInt32LE(crc, 14); local.writeUInt32LE(packed.length, 18); local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26); local.writeUInt16LE(0, 28);
+    const head = Buffer.alloc(46);
+    head.writeUInt32LE(0x02014b50, 0); head.writeUInt16LE(20, 4); head.writeUInt16LE(20, 6); head.writeUInt16LE(0x0800, 8); head.writeUInt16LE(8, 10);
+    head.writeUInt32LE(0, 12); head.writeUInt32LE(crc, 16); head.writeUInt32LE(packed.length, 20); head.writeUInt32LE(data.length, 24);
+    head.writeUInt16LE(nameBuf.length, 28); head.writeUInt32LE(offset, 42);
+    parts.push(local, nameBuf, packed);
+    central.push(head, nameBuf);
+    offset += 30 + nameBuf.length + packed.length;
+  }
+  const cd = Buffer.concat(central), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...parts, cd, end]);
+}
+
+export function createAppRelease({ updateDir, releaseDir, uiDir = null, versionFile = null, fetchImpl = fetch, now = () => Date.now() } = {}) {
+  /* ---------- The Android shell's screens (a copy of what GitHub's ui release has: the web build) ---------- */
+  let uiCache = null; // { stamp, version, zip, sha256 }
+  function ui() {
+    if (!uiDir) throw new ReleaseError(404, 'Not found');
+    let st;
+    try { st = fs.statSync(path.join(uiDir, 'index.html')); } catch { throw new ReleaseError(404, 'No web build'); }
+    if (uiCache?.stamp === st.mtimeMs) return uiCache;
+    const version = Number(/APP_VERSION = (\d+)/.exec(versionFile ? fs.readFileSync(versionFile, 'utf8') : '')?.[1] || 0);
+    const tmp = fs.mkdtempSync(path.join(releaseDir || uiDir, '..', '.ui-'));
+    let zip;
+    try {
+      fs.cpSync(uiDir, tmp, { recursive: true, filter: (src) => !/[\\/]sw(-[^\\/]*)?\.js$/.test(src) });
+      fs.writeFileSync(path.join(tmp, 'version.json'), JSON.stringify({ version }));
+      zip = zipFolder(tmp);
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+    uiCache = { stamp: st.mtimeMs, version, zip, sha256: sha(zip, 'sha256', 'hex') };
+    return uiCache;
+  }
+  const uiInfo = () => { const u = ui(); return { version: u.version, sha256: u.sha256, size: u.zip.length }; };
+  const uiZip = () => ({ status: 200, body: ui().zip, headers: { 'Content-Type': 'application/zip', 'Cache-Control': 'no-cache' } });
+
   /* ---------- Over-the-air updates ---------- */
   let cached = null; // { stamp, update }
   function readUpdate() {
@@ -203,5 +260,5 @@ export function createAppRelease({ updateDir, releaseDir, fetchImpl = fetch, now
     return info;
   }
 
-  return { manifest, updateAsset, latest, apkFile, receiveApk, verifyGithub };
+  return { manifest, updateAsset, latest, apkFile, receiveApk, verifyGithub, uiInfo, uiZip };
 }

@@ -1,0 +1,58 @@
+# The app's screens without an APK (as the owner's android-hmi app): every push that changes the web app builds it and
+# publishes ui.zip and ui.json (version = APP_VERSION in mobile/src/version.ts, and the zip's SHA-256) to the release
+# "ui" of the public bible-study-releases repo, where the app looks for them every minute (shell/…/UiUpdater.kt) and
+# loads them by itself. (Our server offers the same from Railway's build, /api/app/ui.json — the app takes the newer.)
+name: Publish screens
+
+on:
+  push:
+    branches: [ccr-dcfde4de-5rfig7]
+    paths: ['mobile/**', '.github/workflows/ui.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ui
+  cancel-in-progress: true
+
+env:
+  PUBLIC: Phenix2417/bible-study-releases
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Build the web app
+        working-directory: mobile
+        run: npm ci && npx expo export --platform web --output-dir dist
+      - name: Pack the screens
+        run: |
+          VERSION=$(grep -oE 'APP_VERSION = [0-9]+' mobile/src/version.ts | grep -oE '[0-9]+')
+          rm -f mobile/dist/sw.js mobile/dist/sw-*.js
+          printf '{"version": %s}\n' "$VERSION" > mobile/dist/version.json
+          (cd mobile/dist && zip -qr -X ../../ui.zip .)
+          SHA=$(sha256sum ui.zip | cut -d' ' -f1)
+          printf '{"version": %s, "sha256": "%s", "commit": "%s"}\n' "$VERSION" "$SHA" "${GITHUB_SHA::7}" > ui.json
+          cat ui.json
+      - name: Publish to bible-study-releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::warning::No RELEASES_TOKEN secret: the screens weren't published on GitHub (the app gets them from our server)"; exit 0; fi
+          if ! gh api "repos/$PUBLIC/commits?per_page=1" >/dev/null 2>&1; then
+            printf '# Bible Study: releases\n\nThe app, built from a private repository. The newest:\nhttps://github.com/%s/releases/latest/download/bible-study.apk\n' "$PUBLIC" > README.md
+            gh api -X PUT "repos/$PUBLIC/contents/README.md" -f message="README" -f content="$(base64 -w0 README.md)" >/dev/null
+          fi
+          # one fixed release, a pre-release so it is never taken for the latest APK build
+          if ! gh release view ui --repo "$PUBLIC" >/dev/null 2>&1; then
+            gh release create ui --repo "$PUBLIC" --prerelease --latest=false --title "Screens" \
+              --notes "The app's screens, loaded by the app without an install. Updated by every change to them."
+          fi
+          # the zip first, then the file that points at it, so the app never sees a ui.json without its zip
+          gh release upload ui ui.zip --repo "$PUBLIC" --clobber
+          gh release upload ui ui.json --repo "$PUBLIC" --clobber

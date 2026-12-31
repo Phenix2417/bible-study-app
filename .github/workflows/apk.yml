@@ -1,16 +1,17 @@
-# Builds the phone app's APK here on GitHub (no Expo), publishes it as a GitHub release, and sends it to our server,
-# which offers it in the app ("A new version of the app") and to anyone at <server>/api/app/apk. Runs when the
-# app's native side changes (app.json, packages, the signing key, this file) or by hand (Actions → Run workflow).
-# Everyday changes don't need a new APK: the app takes them over the air from our server (server/appRelease.js).
+# Builds the Android app — a small shell (shell/) that shows the web app with its screens kept on the phone — and
+# publishes it: a release here (private), a release "build-N" of the public bible-study-releases repo (where the app
+# looks for new builds), and our server (/api/app/apk, for anyone). Runs when the shell, the signing key or this file
+# change, or by hand (Actions → Phone app (APK) → Run workflow). Everyday changes don't need it: the screens update by
+# themselves (ui.yml).
 #
-# Signed with mobile/release/release.keystore (password in keystore-password.txt; the repository is private). Keep it:
-# an APK signed with another key can't install over this one.
+# Signed with mobile/release/release.keystore (password beside it; the repository is private). Keep that key: an APK
+# signed with another can't install over this one.
 name: Phone app (APK)
 
 on:
   push:
     branches: [ccr-dcfde4de-5rfig7]
-    paths: ['mobile/app.json', 'mobile/package.json', 'mobile/package-lock.json', 'mobile/release/**', '.github/workflows/apk.yml']
+    paths: ['shell/**', 'mobile/release/**', '.github/workflows/apk.yml']
   workflow_dispatch:
 
 permissions:
@@ -23,12 +24,12 @@ concurrency:
 
 env:
   SERVER: https://bible-study-app-production.up.railway.app
-  CERT_SHA256: 5c10b28926b368824567d5b20571b9d8cdb87010c2f51e81758b3e00d79b4b91
+  PUBLIC: Phenix2417/bible-study-releases
 
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -44,64 +45,53 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
 
-      - name: Install
+      # The screens built into the APK (for the first start, and with no Internet).
+      - name: Build the web app
         working-directory: mobile
-        run: npm ci
+        run: npm ci && npx expo export --platform web --output-dir dist
 
-      # versionCode = this workflow's run number, so each APK installs over the one before.
-      - name: Version
-        working-directory: mobile
+      - name: Build the APK
+        working-directory: shell
         run: |
-          VERSION=$(node -p "require('./app.json').expo.version")
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          node -e "const fs=require('fs');const c=JSON.parse(fs.readFileSync('app.json','utf8'));c.expo.android.versionCode=Number(process.env.GITHUB_RUN_NUMBER);fs.writeFileSync('app.json',JSON.stringify(c,null,2))"
-          echo "App $VERSION, build $GITHUB_RUN_NUMBER"
+          gradle assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/bible-study.apk"
+          ls -la "$GITHUB_WORKSPACE/bible-study.apk"
 
-      - name: Make the Android project
-        working-directory: mobile
-        run: npx expo prebuild --platform android --no-install
-        env:
-          EXPO_NO_TELEMETRY: 1
-
-      - name: Build
-        working-directory: mobile/android
-        run: |
-          PW=$(cat ../release/keystore-password.txt)
-          ./gradlew assembleRelease --no-daemon \
-            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
-            -Pandroid.injected.signing.store.file="$PWD/../release/release.keystore" \
-            -Pandroid.injected.signing.store.password="$PW" \
-            -Pandroid.injected.signing.key.alias=biblestudy \
-            -Pandroid.injected.signing.key.password="$PW"
-          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/bible-study-$VERSION.apk"
-        env:
-          EXPO_NO_TELEMETRY: 1
-
-      - name: Check the signature
-        run: |
-          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --print-certs "bible-study-$VERSION.apk" | tee certs.txt
-          tr -d ':' < certs.txt | tr 'A-F' 'a-f' | grep -q "$CERT_SHA256" || { echo "::error::Not signed with the app's key"; exit 1; }
-          ls -la "bible-study-$VERSION.apk"
-
-      - name: GitHub release
+      - name: Release here
         env:
           GH_TOKEN: ${{ github.token }}
           SUBJECT: ${{ github.event.head_commit.message }}
         run: |
-          TAG="apk-$VERSION-$GITHUB_RUN_NUMBER"
-          NOTES="$(printf '%s' "${SUBJECT:-Built by hand}" | head -n 1)"
-          gh release create "$TAG" "bible-study-$VERSION.apk" --target "$GITHUB_SHA" --latest \
-            --title "Bible Study $VERSION (build $GITHUB_RUN_NUMBER)" \
-            --notes "$NOTES
+          gh release create "build-$GITHUB_RUN_NUMBER" bible-study.apk --target "$GITHUB_SHA" --latest \
+            --title "Bible Study build $GITHUB_RUN_NUMBER" --notes "$(printf '%s' "${SUBJECT:-Built by hand}" | head -n 1)
 
-          Download: $SERVER/api/app/apk (anyone), or the file below (GitHub sign-in)."
+          Download for anyone: $SERVER/api/app/apk · https://github.com/$PUBLIC/releases/latest/download/bible-study.apk"
+
+      # The public copy. RELEASES_TOKEN: a fine-grained token with Contents read and write on bible-study-releases only.
+      - name: Release in bible-study-releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::No RELEASES_TOKEN secret: the APK was not published to $PUBLIC (it's still on our server)"
+            exit 0
+          fi
+          if ! gh api "repos/$PUBLIC/commits?per_page=1" >/dev/null 2>&1; then
+            printf '# Bible Study: releases\n\nThe app, built from a private repository. The newest:\nhttps://github.com/%s/releases/latest/download/bible-study.apk\n' "$PUBLIC" > README.md
+            gh api -X PUT "repos/$PUBLIC/contents/README.md" -f message="README" -f content="$(base64 -w0 README.md)" >/dev/null
+          fi
+          gh release create "build-$GITHUB_RUN_NUMBER" bible-study.apk --repo "$PUBLIC" --latest \
+            --title "Bible Study build $GITHUB_RUN_NUMBER" --notes "$(printf '%s' "${SUBJECT:-Built by hand}" | head -n 1)"
 
       - name: Send it to our server
         run: |
+          VERSION="1.$GITHUB_RUN_NUMBER.0"
           TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=bible-study-app" | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).value")
           curl -sSf --retry 3 --retry-all-errors -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/vnd.android.package-archive' \
-            --data-binary @"bible-study-$VERSION.apk" "$SERVER/api/app/apk?version=$VERSION&build=$GITHUB_RUN_NUMBER"
+            --data-binary @bible-study.apk "$SERVER/api/app/apk?version=$VERSION&build=$GITHUB_RUN_NUMBER"
           echo
           curl -sS "$SERVER/api/app/latest"

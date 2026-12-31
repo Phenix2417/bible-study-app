@@ -74,3 +74,23 @@ test('APK uploads: only with GitHub OIDC for this repository and branch; the new
   await upload(sign(good), '1.2.0');
   assert.deepEqual(fs.readdirSync(dir).sort(), ['bible-study-1.2.0-12.apk', 'latest.json']);
 });
+
+test("the shell's screens as a zip: the web build with version.json, no service worker", async () => {
+  const web = tmp();
+  fs.mkdirSync(path.join(web, '_expo'));
+  fs.writeFileSync(path.join(web, 'index.html'), '<!doctype html>hello');
+  fs.writeFileSync(path.join(web, '_expo/app.js'), 'x'.repeat(5000));
+  fs.writeFileSync(path.join(web, 'sw.js'), 'worker');
+  const vf = path.join(tmp(), 'version.ts');
+  fs.writeFileSync(vf, 'export const APP_VERSION = 416;');
+  const rel = createAppRelease({ releaseDir: path.join(tmp(), 'r'), uiDir: web, versionFile: vf });
+  const info = rel.uiInfo();
+  assert.equal(info.version, 416);
+  const zip = rel.uiZip().body;
+  assert.equal(crypto.createHash('sha256').update(zip).digest('hex'), info.sha256);
+  const out = tmp();
+  fs.writeFileSync(path.join(out, 'ui.zip'), zip);
+  const { execFileSync } = await import('node:child_process');
+  const names = execFileSync('python3', ['-c', 'import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);assert z.testzip() is None;print("\\n".join(sorted(z.namelist())));print(z.read("_expo/app.js").decode()[:3])', path.join(out, 'ui.zip')]).toString().trim().split('\n');
+  assert.deepEqual(names, ['_expo/app.js', 'index.html', 'version.json', 'xxx']);
+});

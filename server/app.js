@@ -717,6 +717,8 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
           return l ? { version: l.version, build: l.build, size: l.size, at: l.at, url: '/api/app/apk' } : { version: null };
         })],
         ['GET', /^\/api\/app\/apk$/, rel(() => appRelease.apkFile())],
+        ['GET', /^\/api\/app\/ui\.json$/, rel(() => appRelease.uiInfo())],
+        ['GET', /^\/api\/app\/ui\.zip$/, rel(() => appRelease.uiZip())],
         ['POST', /^\/api\/app\/apk$/, rel((ctx) => appRelease.receiveApk(ctx)), false, { raw: true }],
       ];
     })(),
