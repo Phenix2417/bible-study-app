@@ -21,8 +21,6 @@ concurrency:
   group: apk
   cancel-in-progress: false
 
-env:
-
 jobs:
   apk:
     runs-on: ubuntu-latest
