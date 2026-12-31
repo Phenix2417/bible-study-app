@@ -4,6 +4,7 @@
 // - WebApp (web only): the service worker — installable, offline, new versions, files sent in the background
 //   (src/lib/pwa.web.ts) — and the slides in from the very edges of the screen: from the left, back (up a step: a
 //   screen inside a tab to the tab, a tab to the one on its left); from the right, on to the tab on the right.
+import { watchForNewApk } from '../lib/newApk';
 import { router, useGlobalSearchParams, usePathname, useSegments } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { BackHandler, Platform } from 'react-native';
@@ -94,12 +95,15 @@ export function WebApp() {
   const path = usePathname();
   const pathRef = useRef(path);
   pathRef.current = path;
-  const { user } = useApp();
+  const { user, server } = useApp();
   const userRef = useRef(user);
   userRef.current = user;
+  const serverRef = useRef(server);
+  serverRef.current = server;
 
   useEffect(() => {
     startPwa({ canReload: () => !anyOpen() && !uploadsBusy() && !UNSAVED.test(pathRef.current) });
+    watchForNewApk(() => serverRef.current); // (a new APK on our server: offered once a day)
   }, []);
 
   // Slides in from the very edges (24px), as the web app: from the left, back; from the right, the next tab.
