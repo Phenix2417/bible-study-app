@@ -131,7 +131,7 @@ that runs Node with a persistent disk for the database file.
 
 ## Test accounts
 
-On startup the server creates two test accounts if they don't exist: **phenix** and **james** (password `xqq888999`).
+Test accounts are no longer made on startup. On a computer, `SEED_TEST_USERS=1 TEST_PASSWORD=… npm start` makes **phenix** and **james** if they don't exist.
 They are friends and share notes with each other. Set the environment variable `SEED_TEST_USERS=0` to turn this off
 before real use, and change the passwords.
 

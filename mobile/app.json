@@ -2,7 +2,7 @@
   "expo": {
     "name": "Bible Study",
     "slug": "bible-study",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -48,14 +48,11 @@
     "runtimeVersion": {
       "policy": "appVersion"
     },
-    "extra": {
-      "eas": {
-        "projectId": "cb392254-f6c6-476d-a5fe-3631a5549b64"
-      }
-    },
-    "owner": "phenix2417",
     "updates": {
-      "url": "https://u.expo.dev/cb392254-f6c6-476d-a5fe-3631a5549b64"
+      "url": "https://bible-study-app-production.up.railway.app/api/updates/manifest",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
     }
   }
 }

@@ -24,10 +24,11 @@ export function normalizeServer(input: string) {
  * mobile/.env, overrides it when set — Expo's cloud builds don't read .env, so the address is written here too). */
 export const DEFAULT_SERVER = normalizeServer(process.env.EXPO_PUBLIC_API_URL || 'https://bible-study-app-production.up.railway.app');
 
-/** In a browser the app is served by its own server (under /app), so that's the one it uses; EXPO_PUBLIC_WEB_API_URL
- * names another for `expo start --web`. Empty on phones, where the person picks the server. */
+/** The server the app always uses (no "Server" box on the sign-in page; the owner: "hide the server url"). In a browser
+ * the app is served by its own server, so that one (EXPO_PUBLIC_WEB_API_URL names another for `expo start --web`); on
+ * phones DEFAULT_SERVER. */
 export const FIXED_SERVER =
-  Platform.OS === 'web' && typeof location !== 'undefined' ? normalizeServer(process.env.EXPO_PUBLIC_WEB_API_URL || location.origin) : '';
+  Platform.OS === 'web' && typeof location !== 'undefined' ? normalizeServer(process.env.EXPO_PUBLIC_WEB_API_URL || location.origin) : DEFAULT_SERVER;
 
 export type Api = <T = any>(method: string, path: string, body?: unknown) => Promise<T>;
 

@@ -13,7 +13,10 @@ conversations. Keep it current: when something here changes, change it here too.
 - `/app` (where the new app lived while it was built) is gone on purpose: the server answers 404.
 - Both apps use the same server (`server/`), accounts and data. The data in `public/` (`bible/`, `dict/`, `wikt/`,
   `wordnet/`, `vendor/`, `theology.json`, `origins.json`) is served at `/` for both.
-- Test accounts: **phenix** and **james** (password in README), friends with each other.
+- No test accounts are made any more (v415, the owner: "no more test accounts"; `SEED_TEST_USERS=1` on a computer
+  does). **phenix** (the owner's) and **james** still exist on Railway, friends with each other. For local testing:
+  `SEED_TEST_USERS=1 TEST_PASSWORD=… node server/index.js`.
+- The sign-in page has no Server box (v415: "hide the server url"): phones always use `DEFAULT_SERVER`.
 
 ## Branch, deploys and updates
 
@@ -23,21 +26,33 @@ conversations. Keep it current: when something here changes, change it here too.
   buildCommand: `cd mobile && npm ci && npx expo export … && node scripts/web-offline.mjs dist`). The service worker
   (`mobile/dist/sw.js`, from `mobile/scripts/sw.template.js`) makes it installable and offline, checks for a new
   version every minute and reloads when nothing would be lost.
-- **Phone**: the APK was built on Expo (EAS, profile `preview`, project `@phenix2417/bible-study`). JS changes reach it
-  **over the air**: `.github/workflows/app-update.yml` runs `eas update --branch preview --environment preview` on
-  every push that touches `mobile/` (needs the repo secret `EXPO_TOKEN`, which is set). The app looks for updates on
-  start, on returning to the foreground and every 5 minutes, and switches over when idle (`mobile/src/lib/pwa.ts`).
-  Native changes (new native packages, permissions, Expo upgrades) need a **new APK** — tell the owner.
+- **Phone (no Expo since v415)**, as the owner asked ("No more on expo, just release on GitHub"):
+  - **The APK** is built by GitHub Actions (`.github/workflows/apk.yml`: `expo prebuild` + Gradle, arm64 and armv7,
+    signed with `mobile/release/release.keystore` — password beside it; keep that key, another can't install over it),
+    published as a **GitHub release** (`apk-<version>-<run>`), and uploaded to our server (`POST /api/app/apk`, proved by
+    GitHub's OIDC token — no secret), which serves it to anyone at **`/api/app/apk`** (the repo is private, so the
+    release files need a GitHub sign-in). It runs when `mobile/app.json`, the packages, the key or the workflow change,
+    or by hand (Actions → Phone app (APK) → Run workflow). versionCode = the run number.
+  - **Over-the-air updates come from our server** (`server/appRelease.js`, the Expo Updates protocol v1:
+    `app.json` `updates.url` = `<server>/api/updates/manifest`; assets at `/api/updates/asset`). The update is
+    Railway's Android export (`mobile/dist-android` + `expoConfig.json`, in `railway.json`'s build), so every push that
+    Railway deploys reaches the phones. Only apps whose runtime version (= `expo.version`, now **1.1.0**) matches get it.
+  - **A new APK is offered in the app** (`lib/newApk.ts`): when `/api/app/latest` is newer than the app's own runtime
+    version, the system dialog says so, with Download (once a day per version). Native changes: raise `expo.version`
+    in app.json (that builds a new APK and starts a new runtime).
+  - The Expo-built APKs (runtime 1.0.0, Expo's signing key, updates from u.expo.dev) got their last update as v414,
+    which brought that dialog; the GitHub APK can't install over them, so the dialog says to uninstall first (the
+    account's data is on the server). `.github/workflows/app-update.yml` and `eas.json` are gone.
 - **Version number**: `APP_VERSION` in `mobile/src/version.ts` (+1 on every push that changes the app). Shown as a
   small floating label in the top-right corner of every screen, in every ⋯ menu ("App version v383 · tap to reload"),
-  in the "App updated · Now on v…" notice, and at the start of each EAS update's message ("v383 · …").
+  and in the "App updated · Now on v…" notice.
 - **Notify** the owner once when everything they asked for is done (see `CLAUDE.md`).
 
 ## Environment (this repo's cloud environment)
 
-- Allowed hosts include the Bible/dictionary sources and Expo (`expo.dev`, `u.expo.dev`, `storage.googleapis.com`);
-  the Expo token is saved as a network secret for `api.expo.dev`. Run EAS commands with `EXPO_TOKEN=proxy-injected`
-  (the proxy puts the real token in). `eas update` needs `--environment preview` in non-interactive mode.
+- Allowed hosts include the Bible/dictionary sources. (Expo is no longer used since v415; the Expo token saved here
+  stopped working on 2026-12-31.) GitHub Actions' runs and logs can be read with `gh run list` / `gh run view`; secrets
+  can't be set from sessions.
 - Railway's own hosts (`*.up.railway.app`): `curl` reaches them from here now (WebFetch doesn't). A JSON answer
   `{"code":404,"message":"Application not found"}` with header `x-railway-fallback: true` means Railway has no running
   service behind the address (seen on 2026-12-31: the phone showed "WEB: Couldn't load genesis (404)") — the app's code

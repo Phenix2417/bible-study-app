@@ -29,11 +29,12 @@ const trustProxy = process.env.TRUST_PROXY === '1' || !!process.env.RAILWAY_PROJ
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '0.0.0.0';
 
-// Test accounts, created on startup when missing. Set SEED_TEST_USERS=0 to turn this off.
-if (process.env.SEED_TEST_USERS !== '0') {
+// Test accounts, created on startup when missing — only when asked for (SEED_TEST_USERS=1, e.g. on a computer for
+// trying things out). The owner: "no more test accounts" (v415); accounts already made are kept.
+if (process.env.SEED_TEST_USERS === '1') {
   const created = seedTestUsers(db, [
-    { username: 'phenix', password: 'xqq888999', displayName: 'Phenix' },
-    { username: 'james', password: 'xqq888999', displayName: 'James' },
+    { username: 'phenix', password: process.env.TEST_PASSWORD || 'test-password', displayName: 'Phenix' },
+    { username: 'james', password: process.env.TEST_PASSWORD || 'test-password', displayName: 'James' },
   ]);
   if (created.length) console.log(`Created test accounts: ${created.join(', ')}`);
 }
