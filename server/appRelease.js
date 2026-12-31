@@ -250,7 +250,7 @@ export function createAppRelease({ updateDir, releaseDir, uiDir = null, versionF
       req.on('error', reject);
       out.on('error', reject);
     }).catch((e) => { fs.rmSync(tmp, { force: true }); throw e; });
-    if (size < 1024 * 1024) { fs.rmSync(tmp, { force: true }); throw new ReleaseError(400, 'That is not an APK'); }
+    if (size < 200 * 1024) { fs.rmSync(tmp, { force: true }); throw new ReleaseError(400, 'That is not an APK'); }
     fs.renameSync(tmp, path.join(releaseDir, name));
     const info = { version, build: build || null, file: name, size, sha256: hash.digest('hex'), at: new Date(now()).toISOString() };
     // (only the newest is kept)

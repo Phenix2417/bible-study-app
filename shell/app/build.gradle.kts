@@ -46,7 +46,11 @@ android {
     lint { checkReleaseBuilds = false }
     kotlinOptions { jvmTarget = "17" }
     // The screens (the web app's build) go in uncompressed: they're read as they're shown.
-    androidResources { noCompress += listOf("html", "js", "css", "json", "png", "ttf", "svg", "hbc") }
+    androidResources {
+        noCompress += listOf("html", "js", "css", "json", "png", "ttf", "svg", "hbc")
+        // (The web build keeps its scripts in _expo/: Android leaves out folders starting with "_" unless told.)
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~"
+    }
 }
 
 // One library: androidx.core, for FileProvider (photos taken with the camera for the page).
