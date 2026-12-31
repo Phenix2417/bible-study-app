@@ -38,8 +38,10 @@ conversations. Keep it current: when something here changes, change it here too.
 - Allowed hosts include the Bible/dictionary sources and Expo (`expo.dev`, `u.expo.dev`, `storage.googleapis.com`);
   the Expo token is saved as a network secret for `api.expo.dev`. Run EAS commands with `EXPO_TOKEN=proxy-injected`
   (the proxy puts the real token in). `eas update` needs `--environment preview` in non-interactive mode.
-- Railway's own hosts (`*.up.railway.app`) are blocked from here: deploys can't be checked from a session — ask the
-  owner to look at Railway's Deployments tab.
+- Railway's own hosts (`*.up.railway.app`): `curl` reaches them from here now (WebFetch doesn't). A JSON answer
+  `{"code":404,"message":"Application not found"}` with header `x-railway-fallback: true` means Railway has no running
+  service behind the address (seen on 2026-12-31: the phone showed "WEB: Couldn't load genesis (404)") — the app's code
+  isn't at fault; the owner has to check Railway (the service, its plan/credit, the domain).
 - Expo's cloud builds don't read `mobile/.env`; the phone app's default server is written in code
   (`DEFAULT_SERVER`, `mobile/src/lib/api.ts`).
 
