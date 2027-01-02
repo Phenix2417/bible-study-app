@@ -400,6 +400,18 @@ reached, and shown when it can't:
   web with Playwright (server stopped after a first visit: Bible + 和合本, plan, chats, a conversation, Moments, shelf and
   a book all show). Not checked on a phone.
 
+## Chinese Bible EPUBs (v417)
+
+"Why couldn't I add this book as Bible" — the owner's 思高 Bible (`SBOFM_Bible`, traditional characters, Catholic canon)
+said "这个 EPUB 里没有找到经文": `features/shelf/bibleEpub.ts` knew only English book names. Now it also knows the
+Chinese names (`features/shelf/zhBookNames.ts`: 和合本 and 思高, simplified and traditional, made with OpenCC; the
+Catholic-only books — Tobit, Judith, 1–2 Maccabees, Wisdom, Sirach, Baruch — are recognised and left out, not added to
+the book before), books starting at a TOC anchor inside a page, "27:40" verse markers (also "24:29,30"), "第28章"
+chapter lines (the navigation after them skipped), short CJK section titles on a line of their own, and a book's title
+line. That EPUB now gives all 66 books, 31 328 verses, 98% of chapters matching the usual numbering (the rest are real
+versification differences); named 思高本. Checked by running the parser on the file with Node (esbuild bundle, expo-crypto
+stubbed), not in the app.
+
 ## Gotchas learned
 
 - Agent worktrees whose `mobile/node_modules` is a symlink to the main repo's bundle the **main** repo's source
