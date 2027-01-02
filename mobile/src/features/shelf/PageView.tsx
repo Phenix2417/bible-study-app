@@ -2,14 +2,15 @@
 // a book's page (.book-body in public/styles.css): its serif at the reader's text size, 1.75 line height (1.9 for
 // Chinese), paragraphs .8em apart, headings 600 at 1.4 / 1.25 / 1.1em, quotes with a line at the left, tables with lines
 // round each cell; the space above and below each block as the browser's (margins meeting collapse into the larger).
-// Each word of a block can be found again (on the web, by its element's id: w-<block>-<word>) for selecting, its
+// Each word of a block can be found again (on the web, from its place in the text: pageWords.ts) for selecting, its
 // highlight drawn on it.
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Image, Linking, Platform, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle } from 'react-native';
 
 import type { Colors } from '../../theme';
 import { dataUri } from './bytes';
-import { BOOK_BLOCKS, type Ebook, type Indexed, type PEl, type PNode, type PText } from './epub';
+import { BOOK_BLOCKS, type Ebook, type Indexed, type PEl, type PNode, type PText, type Tok } from './epub';
+import { pieceId, shownTok } from './pageWords';
 import { BOOK_SERIF, UI_FONT } from './ui';
 
 const INLINE = new Set(['em', 'i', 'strong', 'b', 'u', 's', 'sup', 'sub', 'small', 'big', 'span', 'code', 'cite', 'q', 'abbr', 'a', 'br', 'font', 'tt', 'var', 'mark', 'ins', 'del', 'strike', 'kbd', 'samp', 'dfn', 'ruby', 'rt', 'rp', 'bdi', 'bdo', 'time', 'wbr']);
@@ -17,6 +18,8 @@ const isInline = (n: PNode) => n.t === 'text' || INLINE.has(n.tag);
 
 export type WordStyle = (blk: number, w: number, fs: number) => TextStyle | undefined;
 export type GapStyle = (blk: number, w: number) => TextStyle | undefined;
+/** Blocks (first, last) of a page, and the words in them when it's only part of one (first, last). */
+export type Span = [number, number, number?, number?];
 type Draw = {
   ix: Indexed;
   ebook: Ebook;
@@ -32,6 +35,8 @@ type Draw = {
   afterWord?: (blk: number, w: number, fs: number) => ReactNode;
   /** (the font size where it's drawn: a heading's is larger) */
   fs?: number;
+  /** Whether any word of these blocks looks different (a highlight, a note or the selection on it): '' if none. */
+  sigOf: (span: Span) => string;
 };
 const web = Platform.OS === 'web';
 
@@ -93,10 +98,37 @@ function blockLook(tag: string, d: Draw): { text: TextStyle; mt: number; mb: num
  */
 export const wordPress = { byTarget: false };
 
+/** On the web: plain text, with a span only round each run of words that look the same and not as the rest. */
+function webText(blk: number, toks: Tok[], d: Draw): ReactNode {
+  const first = toks.find((t) => t.w != null)?.w, last = toks.findLast((t) => t.w != null)?.w;
+  if (first == null || !d.sigOf([blk, blk, first, last!])) return toks.map(shownTok).join('');
+  const fs = d.fs || d.fontSize;
+  const out: ReactNode[] = [];
+  let run = '', look: TextStyle | undefined, was = '';
+  const flush = () => { if (run) out.push(look ? <Text key={out.length} style={look}>{run}</Text> : run); run = ''; };
+  const looks = toks.map((t) => (t.w == null ? undefined : d.wordStyle(blk, t.w, fs)));
+  const keys = looks.map((l) => (l ? JSON.stringify(l) : ''));
+  toks.forEach((t, i) => {
+    let st = looks[i], k = keys[i];
+    if (t.w == null) {
+      // (a space between two words takes their colour when both have it)
+      st = i && toks[i - 1].w != null ? d.gapStyle(blk, toks[i - 1].w!) : undefined;
+      if (st && keys[i - 1] && keys[i - 1] === keys[i + 1]) { st = looks[i - 1]; k = keys[i - 1]; } else k = st ? JSON.stringify(st) : '';
+    }
+    if (k !== was) { flush(); look = st; was = k; }
+    run += shownTok(t);
+    const after = t.w != null ? d.afterWord?.(blk, t.w, fs) : null;
+    if (after) { flush(); out.push(<Text key={out.length}>{after}</Text>); }
+  });
+  flush();
+  return out;
+}
+
 function drawText(n: PText, d: Draw, inLink: boolean, key: string): ReactNode {
   const w = d.ix.tokensOf.get(n);
   if (!w) return n.s.replace(/\s+/g, ' ');
   const { blk, toks } = w;
+  if (web) return <Text key={key} {...({ dataSet: { t: pieceId(d.ix, n, blk) } } as object)}>{webText(blk, toks, d)}</Text>;
   return toks.map((tok, i) => {
     if (tok.w == null) {
       // (a space between two words takes their colour when both have it)
@@ -210,15 +242,29 @@ const drawPart = (node: PNode, d: Draw, k: number): Drawn | null => {
  * part (`page`: a chapter with the same shape as the one before had the same sigs, so its parts kept the old text).
  */
 const Part = memo(
-  function Part({ drawn, onLayout, mt }: { drawn: Drawn; mt: number; sig: string; page: PEl; onLayout: (e: LayoutChangeEvent) => void }) {
-    return <View onLayout={onLayout} style={{ marginTop: mt }}>{drawn.el}</View>;
+  function Part({ drawn, onLayout, mt, k }: { drawn: Drawn; mt: number; k: number; sig: string; page: PEl; onLayout: (e: LayoutChangeEvent) => void }) {
+    // (The web asks the page where a part is when it needs to, by data-part: no watching of each part's size.)
+    return <View {...(web ? ({ dataSet: { part: String(k) } } as object) : { onLayout })} style={{ marginTop: mt }}>{drawn.el}</View>;
   },
   (a, b) => a.page === b.page && a.sig === b.sig && a.mt === b.mt,
 );
 
-/** The block numbers in each top-level part (blocks are numbered in page order, so each part has a range). */
-export function partRanges(root: PEl, ix: Indexed) {
-  return root.children.map((n) => {
+/**
+ * The page in parts, one under another, each drawn by itself: its top-level blocks — those inside plain boxes (a div round
+ * the whole chapter) counted too — and, of a very long block whose lines are broken by hand (some ebooks have a whole
+ * chapter in one paragraph), a stretch of its lines each. So a long chapter is drawn a little at a time and only the part
+ * a highlight or the selection is in is drawn again. The blocks' and words' numbers (where notes are) don't change.
+ */
+export type PagePart = { node: PNode; span: Span; ids: string[]; /** a piece of a block: not its first, not its last */ after?: boolean; before?: boolean };
+const BOXES = new Set(['div', 'section', 'article', 'main', 'header', 'footer', 'aside']);
+const laid = new WeakMap<PEl, PagePart[]>();
+export function partsOf(root: PEl, ix: Indexed): PagePart[] {
+  const known = laid.get(root);
+  if (known) return known;
+  const out: PagePart[] = [];
+  let ids: string[] = [];
+  const blank = (n: PNode) => n.t === 'text' && !n.s.trim();
+  const spanOf = (n: PNode): Span => {
     let first = 0, last = -1;
     const walk = (x: PNode) => {
       if (x.t !== 'el') return;
@@ -227,13 +273,52 @@ export function partRanges(root: PEl, ix: Indexed) {
       x.children.forEach(walk);
     };
     walk(n);
-    return [first, last] as [number, number];
-  });
+    return [first, last];
+  };
+  const add = (p: Omit<PagePart, 'ids'>) => { out.push({ ...p, ids }); ids = []; };
+  const cut = (n: PEl, blk: number) => {
+    const pics = n.children.filter((k) => k.t === 'el' && k.tag === 'img');
+    const lines: PNode[][] = [[]];
+    let size = 0;
+    for (const k of n.children) {
+      if (k.t === 'el' && k.tag === 'img') continue;
+      lines[lines.length - 1].push(k);
+      size += textSize(k);
+      if (k.t === 'el' && k.tag === 'br' && size > 1200) { lines.push([]); size = 0; }
+    }
+    if (!lines[lines.length - 1].length) lines.pop();
+    lines[lines.length - 1].push(...pics);
+    lines.forEach((children, i) => {
+      let first = Infinity, last = -1;
+      const walk = (x: PNode) => {
+        if (x.t === 'el') { x.children.forEach(walk); return; }
+        for (const t of ix.tokensOf.get(x)?.toks || []) if (t.w != null) { if (first === Infinity) first = t.w; last = t.w; }
+      };
+      children.forEach(walk);
+      add({ node: { ...n, children }, span: [blk, blk, first, last], after: i > 0, before: i < lines.length - 1 });
+    });
+  };
+  const walk = (nodes: PNode[]) => {
+    for (const n of nodes) {
+      if (n.t === 'el' && BOXES.has(n.tag) && !ix.blockOf.has(n) && n.children.some((k) => k.t === 'el') && n.children.every((k) => blank(k) || (k.t === 'el' && !isInline(k)))) {
+        if (n.id) ids.push(n.id);
+        walk(n.children);
+        continue;
+      }
+      if (blank(n)) continue;
+      const blk = n.t === 'el' ? ix.blockOf.get(n) : undefined;
+      if (n.t === 'el' && blk && textSize(n) > 3000 && n.children.every((k) => isInline(k) || (k.t === 'el' && k.tag === 'img'))) cut(n, blk);
+      else add({ node: n, span: spanOf(n) });
+    }
+  };
+  walk(root.children);
+  laid.set(root, out);
+  return out;
 }
-/** Which top-level part holds this id (an anchor a link goes to). */
-export function partOfAnchor(root: PEl, id: string) {
+/** Which part holds this id (an anchor a link goes to). */
+export function partOfAnchor(root: PEl, ix: Indexed, id: string) {
   const has = (x: PNode): boolean => x.t === 'el' && (x.id === id || x.children.some(has));
-  return root.children.findIndex(has);
+  return partsOf(root, ix).findIndex((p) => p.ids.includes(id) || has(p.node));
 }
 
 /** How much text a part holds (characters), to share out the drawing. */
@@ -245,9 +330,9 @@ const textSize = (n: PNode): number => {
   return x;
 };
 /** The parts that hold the first `budget` characters (at least one). */
-const partsFor = (root: PEl, from: number, budget: number) => {
+const partsFor = (all: PagePart[], from: number, budget: number) => {
   let k = from, used = 0;
-  while (k < root.children.length && (k === from || used < budget)) used += textSize(root.children[k++]);
+  while (k < all.length && (k === from || used < budget)) used += textSize(all[k++].node);
   return k;
 };
 
@@ -256,19 +341,26 @@ const partsFor = (root: PEl, from: number, budget: number) => {
  * by frame — a chapter turned to shows its top at once instead of holding everything up while all of it is built.
  * `onlyChars`: draw only that much and no more (a chapter lying beside the one read: only its top can show).
  */
-export function PageView({ root, ranges, sigOf, onPartLayout, firstChars, onlyChars, ...d }: Draw & { root: PEl; ranges: [number, number][]; sigOf: (range: [number, number]) => string; onPartLayout: (k: number, y: number) => void; firstChars?: number; onlyChars?: number }) {
-  const total = root.children.length;
-  const start = () => (onlyChars ? partsFor(root, 0, onlyChars) : firstChars ? partsFor(root, 0, firstChars) : total);
-  const [upTo, setUpTo] = useState(start);
-  useEffect(() => { setUpTo(start()); }, [root]);
+export const PageView = memo(PageOf, (a, b) => a.root === b.root && a.ix === b.ix && a.look === b.look && a.c === b.c && a.fontSize === b.fontSize && a.zh === b.zh && a.onlyChars === b.onlyChars && a.firstChars === b.firstChars && web);
+function PageOf({ root, sigOf, onPartLayout, firstChars, onlyChars, look: _look, ...d }: Draw & { root: PEl; onPartLayout: (k: number, y: number) => void; firstChars?: number; onlyChars?: number;
+  /** Something new each time the words' looks (wordStyle, sigOf…) may have changed: the page is gone through again. */
+  look: unknown }) {
+  const all = partsOf(root, d.ix);
+  const total = all.length;
+  const start = () => (onlyChars ? partsFor(all, 0, onlyChars) : firstChars ? partsFor(all, 0, firstChars) : total);
+  const [shown, setShown] = useState(() => ({ root, n: start() }));
+  // (A chapter beside the one read, once it's turned to, keeps what's drawn of it and goes on from there — all at once
+  // when it's opened at a place further down.)
+  const upTo = shown.root !== root ? start() : !onlyChars && !firstChars ? total : shown.n;
   useEffect(() => {
+    if (shown.root !== root || shown.n !== upTo) { setShown({ root, n: upTo }); return; }
     if (onlyChars || upTo >= total) return;
-    const id = setTimeout(() => setUpTo((n) => partsFor(root, n, 6000)), 16);
+    const id = setTimeout(() => setShown((x) => (x.root === root ? { root, n: partsFor(all, x.n, web ? 12000 : 6000) } : x)), 16);
     return () => clearTimeout(id);
-  }, [upTo, total, root, onlyChars]);
+  }, [shown, upTo, total, root, onlyChars]);
   // (Each part drawn afresh when its look changes; its margins collapse with the parts beside it, the first's top kept.)
-  const parts = upTo >= total ? root.children : root.children.slice(0, upTo);
-  const sigs = parts.map((_, k) => `${sigOf(ranges[k])}|${d.fontSize}|${d.c.scheme}|${d.zh}|${wordPress.byTarget}`);
+  const parts = upTo >= total ? all : all.slice(0, upTo);
+  const sigs = parts.map((p) => `${sigOf(p.span)}|${d.fontSize}|${d.c.scheme}|${d.zh}|${wordPress.byTarget}`);
   // A part is laid out (drawPart) only when its look changed — the same rule `Part` redraws by — so the reader's other
   // renders (the bars, the selection's handles, the progress) don't lay out the whole chapter again for nothing.
   const cache = useRef<{ root: PEl | null; parts: Map<number, { sig: string; drawn: Drawn | null }> }>({ root: null, parts: new Map() });
@@ -276,7 +368,8 @@ export function PageView({ root, ranges, sigOf, onPartLayout, firstChars, onlyCh
   const drawn = parts.map((n, k) => {
     const hit = cache.current.parts.get(k);
     if (hit && hit.sig === sigs[k]) return hit.drawn;
-    const fresh = drawPart(n, d, k);
+    const made = drawPart(n.node, { ...d, sigOf }, k);
+    const fresh = made && (n.after || n.before) ? { el: made.el, mt: n.after ? 0 : made.mt, mb: n.before ? 0 : made.mb } : made;
     cache.current.parts.set(k, { sig: sigs[k], drawn: fresh });
     return fresh;
   });
@@ -288,7 +381,7 @@ export function PageView({ root, ranges, sigOf, onPartLayout, firstChars, onlyCh
         const mt = first ? p.mt : Math.max(prevMb, p.mt);
         first = false;
         prevMb = p.mb;
-        return <Part key={k} drawn={p} mt={mt} sig={sigs[k]} page={root} onLayout={(e) => onPartLayout(k, e.nativeEvent.layout.y)} />;
+        return <Part key={k} k={k} drawn={p} mt={mt} sig={sigs[k]} page={root} onLayout={(e) => onPartLayout(k, e.nativeEvent.layout.y)} />;
       })}
       {/* (the last margin meets the chapter buttons' 28px above them: only what's more) */}
       <View style={{ height: Math.max(0, prevMb - 28) }} />

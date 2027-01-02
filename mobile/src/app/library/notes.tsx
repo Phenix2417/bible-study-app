@@ -80,7 +80,7 @@ export default function ShelfNotes() {
   };
   const go = (n: BookNote, b: ShelfBook | null) => {
     if (!b) return;
-    const at = { chapter: n.chapter, block: b.format === 'pdf' ? 0 : n.start.verse };
+    const at = { chapter: n.chapter, block: b.format === 'pdf' ? 0 : n.start.verse, word: n.start.word };
     if (lib && router.canGoBack()) router.back();
     setTimeout(() => openBook(b, at), lib ? 50 : 0);
   };

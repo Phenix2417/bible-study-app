@@ -465,6 +465,30 @@ back, and a **hold** still does nothing:
 - Compiling the APK in a session works: Android command-line tools from dl.google.com, and, when Maven Central answers
   429, `https://maven-central.storage-download.googleapis.com/maven2` in a temporary copy of `shell/settings.gradle.kts`.
 
+## Readers in the Android shell: fast again (v421)
+
+"Some interfaces aren't responsive … book readers". Since v416 phones run the **web** build, so the React Native speed work
+(v386–v406) no longer applied. Measured with Playwright at 4× CPU slowdown on the owner's 思高 EPUB (45 chapters, each **one**
+paragraph of up to 130,000 characters broken by `<br>`): 126,000 elements, 10 s frozen after a turn, taps ignored. Now a turn
+takes ~0.5 s and a middle tap ~0.1 s; the Bible's (Psalm 119 in two versions) 7 s → 0.7 s.
+- **Books draw plain text** on the web, a span only round words with a highlight or the selection (`PageView` `webText`);
+  words are found from the point under the finger and measured by DOM ranges (`features/shelf/pageWords.ts`, `data-t` =
+  block.piece). Word and block numbers (where notes are) are unchanged.
+- **Parts** (`partsOf`): a chapter inside wrapper divs, or in one giant paragraph, is cut into parts drawn and redrawn one
+  by one; the first screenful first, the rest frame by frame.
+- **The chapter turned to keeps what's drawn of it**: each chapter on the strip is a pane of its own (key = chapter);
+  before, it was thrown away and built again on landing. `lib/pageStrip.ts` moves the strip directly (the element's
+  transform, the browser's own animation), for the Bible too.
+- **Bible**: no `onLayout` on the web for words, rows or verses (each was a ResizeObserver + a timer); the page is asked when
+  needed (`inChapter`, `verseBoxes`; `data-v`/`data-r`/`data-w`). Verses are cached one by one and drawn progressively.
+- **Middle taps act at once** (bars), in books, Bible and PDF; a second tap within 0.32 s then opens the dictionary / zooms.
+  Only a tap on a note waits. PDF: side taps turn at once and quick ones add up (`goal`).
+- **Selecting on the web fixed**: books — the page scrolled away under a handle or a held finger, and a dragged handle
+  jumped to the chapter's start; Bible — sliding on after a hold did nothing (the touched word's element was replaced by
+  the selected one, and a finger whose element goes away is lost: verses now have `pointer-events: none`).
+- To measure again: serve locally, emulate a Pixel 7, `Emulation.setCPUThrottlingRate` 4, count `longtask`s. **Any new
+  reader work must be checked in the web build**, never only in the React Native path.
+
 ## Gotchas learned
 
 - Agent worktrees whose `mobile/node_modules` is a symlink to the main repo's bundle the **main** repo's source

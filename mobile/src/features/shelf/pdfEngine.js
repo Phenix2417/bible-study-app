@@ -290,8 +290,11 @@ export function createPdfEngine({ root, lib, doc, start = 1, post, opts = {} }) 
   });
   for (const b of [sizeBtn, flowBtn]) { b.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true }); b.addEventListener('touchend', (e) => e.stopPropagation()); }
   const pageAt = () => Math.max(1, Math.min(doc.numPages, Math.round(Math.abs(pages.scrollLeft) / pages.clientWidth) + 1));
+  // (A tap while the last turn is still sliding goes on from the page that one is going to, so no tap is lost.)
+  let goal = null, goalTimer = null;
   const show = () => {
     const n = pageAt();
+    goal = null; // (the sliding has ended)
     if (n === at) return;
     // (The page left stays enlarged, where it was left — ready to turn back to; the one arrived at may be ready already.)
     if (zoom > 1) { const prev = sheets[at - 1]; if (prev) prev.dataset.pre = String(zoom); }
@@ -611,8 +614,10 @@ export function createPdfEngine({ root, lib, doc, start = 1, post, opts = {} }) 
   pages.addEventListener('scroll', () => { clearTimeout(settle); settle = setTimeout(show, 80); }, { passive: true });
   const turn = (dir) => {
     hideBarsToMove();
-    const to = at - 1 + dir;
+    const to = (goal ?? at) - 1 + dir;
     if (to < 0 || to >= doc.numPages) { toast(dir > 0 ? 'This is the end of the book.' : 'This is the beginning of the book.'); return; }
+    goal = to + 1;
+    clearTimeout(goalTimer); goalTimer = setTimeout(() => { goal = null; }, 900);
     pages.scrollTo({ left: to * pages.clientWidth, behavior: 'smooth' });
   };
   // Touch: a long press on a word selects it (slide on to select more); a double tap zooms (or, near a side, turns
@@ -678,8 +683,18 @@ export function createPdfEngine({ root, lib, doc, start = 1, post, opts = {} }) 
     down = null; lastTap = Date.now(); lastTapAt = [t.clientX, t.clientY];
     if (e.cancelable) e.preventDefault(); // (no click after it: the tap is handled here)
     if (hadSel) { clearSel(); return; }
-    tapLater(t.clientX, t.clientY, 280);
+    tapNow(t.clientX, t.clientY);
   });
+  // A finger's tap is answered at once: near an edge it turns, elsewhere the bars come or go (a second tap then hides
+  // them and zooms). Only one on a note waits, so a double tap doesn't open the note first.
+  async function tapNow(x, y) {
+    clearTimeout(tapTimer);
+    const go = tapAction(x, y);
+    if (go) { go(); return; }
+    const when = lastTap;
+    if (await noteAt(x, y)) { if (lastTap === when) tapLater(x, y, 280); return; }
+    if (lastTap === when) viewBars(null);
+  }
   function tapLater(x, y, wait) {
     clearTimeout(tapTimer);
     tapTimer = setTimeout(async () => { const n = await noteAt(x, y); if (n) post({ type: 'note', id: n.id }); else (tapAction(x, y) || (() => viewBars(null)))(); }, wait);

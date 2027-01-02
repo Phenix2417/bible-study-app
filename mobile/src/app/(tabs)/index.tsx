@@ -42,6 +42,7 @@ import { menuEnd, TextSize } from '../../components/settings';
 import { Button, IconButton, InfoRows, MoreButton, Swatch, useTip } from '../../components/ui';
 import { chapterMarks, marksDone, useWordMarks } from '../../features/words';
 import { useScreenBack } from '../../lib/back';
+import { usePageStrip } from '../../lib/pageStrip';
 import { ALL_BOOKS, BADGE, COLORS, UNDERLINE, bookName, bookNameIn, canonOf, cmpPlace, inRange, newId, versionYear, verseTokens, type Book, type Color, type Note, type Place, type Verse } from '../../lib/bible';
 import { dn, firstChar, partOfWhole, ref, uiBookName } from '../../lib/format';
 import { hooks, type SharedVerse } from '../../lib/hooks';
@@ -236,7 +237,7 @@ const Word = memo(function Word({
   // The number goes after the letters (before a comma or full stop after them), raised into the space above the line.
   const trail = count ? (/[^\p{L}\p{N}'’-]*$/u.exec(text)?.[0].length ?? 0) : 0;
   const wordText = (
-    <Text style={[font, look?.bg && !look.ink ? { backgroundColor: look.bg } : null]} onLayout={(e) => onBox(`${id}:t`, e.nativeEvent.layout)}>
+    <Text style={[font, look?.bg && !look.ink ? { backgroundColor: look.bg } : null]} {...(WEB ? ({ dataSet: { wt: id } } as object) : { onLayout: (e: LayoutChangeEvent) => onBox(`${id}:t`, e.nativeEvent.layout) })}>
       {text}
     </Text>
   );
@@ -250,13 +251,13 @@ const Word = memo(function Word({
     // space (the reader takes a space as .26em: see the rows' marginRight).
     const spaceW = gap ? fs * 0.26 * gap.length : 0;
     return (
-      <Text style={font} onLayout={(e) => { const l = e.nativeEvent.layout; onBox(id, l); onBox(`${id}:t`, { ...l, width: Math.max(1, l.width - spaceW) }); }}>
+      <Text style={font} {...(WEB ? ({ dataSet: { w: id } } as object) : { onLayout: (e: LayoutChangeEvent) => { const l = e.nativeEvent.layout; onBox(id, l); onBox(`${id}:t`, { ...l, width: Math.max(1, l.width - spaceW) }); } })}>
         {text}{gap}
       </Text>
     );
   }
   return (
-    <View onLayout={(e) => onBox(id, e.nativeEvent.layout)} style={styles.cell}>
+    <View {...(WEB ? ({ dataSet: { w: id } } as object) : { onLayout: (e: LayoutChangeEvent) => onBox(id, e.nativeEvent.layout) })} style={styles.cell}>
       {wordHas ? (
         <View>
           {look?.ink && look.bg && look.hlS ? <Cap side="start" color={look.bg} lh={lineH} fs={fs} /> : null}
@@ -302,7 +303,7 @@ function Mark({ kind, color, letter, font, onPress, label }: { kind: 'mine' | 'f
   const d = em * 1.05;
   const tip = useTip(label);
   return (
-    <Pressable {...tip} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={8} style={[styles.markCell, { height: lh, marginHorizontal: em * 0.15 }]}>
+    <Pressable {...tip} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={8} style={[WEB ? ({ pointerEvents: 'auto' } as object) : null, styles.markCell, { height: lh, marginHorizontal: em * 0.15 }]}>
       <View style={[styles.mark, { width: d, height: d, borderRadius: d / 2, backgroundColor: kind === 'mine' ? c.surface : BADGE[color], transform: [{ translateY: -fs * 0.064 }] }]}>
         {kind === 'mine' ? (
           <Icon name="pencil" size={em * 0.8} color={c.primary} strokeWidth={2.4} />
@@ -573,7 +574,34 @@ export default function Reader() {
     boxes.current.word.set(id, l);
     if (selRef.current) relayout();
   }, []);
+  // The web (and the Android app): nothing is measured as it's laid out — a chapter has thousands of words, and being told
+  // each one's box took seconds — the page itself is asked, when a finger comes down or something is selected.
+  const inChapter = (q: string) => {
+    const root = chapterRef.current as unknown as HTMLElement | null;
+    const el = root?.querySelector<HTMLElement>(q);
+    if (!root || !el) return null;
+    const a = root.getBoundingClientRect(), b = el.getBoundingClientRect();
+    return { x: b.left - a.left, y: b.top - a.top, width: b.width, height: b.height };
+  };
+  const verseBox = (v: number) => (WEB ? inChapter(`[data-v="${v}"]`) : boxes.current.verse.get(v)) || null;
+  /** A row's top (a verse, or with v + 0.5 the second version's), from the chapter's. */
+  const rowTop = (v: number, vb: { y: number }) => { const rb = WEB ? inChapter(`[data-r="${v}"]`) : boxes.current.row.get(v); return rb ? (WEB ? rb.y : vb.y + rb.y) : null; };
+  /** The verses in order with their boxes. */
+  const verseBoxes = (): [number, LayoutRectangle][] => {
+    if (!WEB) return [...boxes.current.verse].sort((a, b) => a[0] - b[0]);
+    const root = chapterRef.current as unknown as HTMLElement | null;
+    if (!root) return [];
+    const a = root.getBoundingClientRect();
+    return [...root.querySelectorAll<HTMLElement>('[data-v]')].map((el) => { const b = el.getBoundingClientRect(); return [Number(el.dataset.v), { x: b.left - a.left, y: b.top - a.top, width: b.width, height: b.height }]; });
+  };
   const wordBox = (p: Place): Box | null => {
+    if (WEB) {
+      const w = inChapter(`[data-w="${key(p)}"]`);
+      if (!w) return null;
+      const letters = inChapter(`[data-wt="${key(p)}"]`); // (a word drawn with something on it has its letters apart)
+      const gap = (p.verse % 1 ? altTokens?.[Math.floor(p.verse) - 1] : tokens[p.verse - 1])?.[p.word]?.gap || '';
+      return { x: w.x, y: w.y, w: w.width, h: w.height, tw: letters?.width ?? Math.max(1, w.width - gap.length * fontSize * 0.26) };
+    }
     const b = boxes.current;
     const v = Math.floor(p.verse);
     const vb = b.verse.get(v);
@@ -587,6 +615,31 @@ export default function Reader() {
   const wordAt = (x: number, y: number, nearest: boolean): Place | null => {
     let best: Place | null = null;
     let bestD = Infinity;
+    if (WEB) {
+      const root = chapterRef.current as unknown as HTMLElement | null;
+      if (!root) return null;
+      const o = root.getBoundingClientRect();
+      // (Only the words of the verses at the finger's height, or nearest to it.)
+      const near = verseBoxes().map(([v, b]) => ({ v, d: y < b.y ? b.y - y : y > b.y + b.height ? y - b.y - b.height : 0 }));
+      const least = Math.min(...near.map((n) => n.d));
+      if (!near.length || (least && !nearest)) return null;
+      for (const { v, d } of near) {
+        if (d > least) continue;
+        for (const el of root.querySelectorAll<HTMLElement>(`[data-v="${v}"] [data-w]`)) {
+          const b = el.getBoundingClientRect();
+          const l = b.left - o.left, t = b.top - o.top;
+          const dx = x < l ? l - x : x > l + b.width ? x - l - b.width : 0;
+          const dy = y < t ? t - y : y > t + b.height ? y - t - b.height : 0;
+          const far = dy * 4 + dx;
+          if (far >= bestD) continue;
+          const [vs, ws] = el.dataset.w!.split(':');
+          bestD = far;
+          best = { verse: Number(vs), word: Number(ws) };
+          if (!far) return best;
+        }
+      }
+      return nearest ? best : null;
+    }
     for (const w of words) {
       const r = wordBox(w);
       if (!r) continue;
@@ -603,12 +656,12 @@ export default function Reader() {
   };
   // A verse number (or the second version's arrow) at a point: its verse (v, or v + 0.5).
   const markAt = (x: number, y: number): number | null => {
-    for (const [v, vb] of boxes.current.verse) {
-      if (x > vb.x + gutter + 2 || x < vb.x - 4) continue;
+    if (WEB && (x > gutter + 2 || x < -4)) return null;
+    for (const [v, vb] of verseBoxes()) {
+      if (x > vb.x + gutter + 2 || x < vb.x - 4 || (WEB && (y < vb.y || y > vb.y + vb.height))) continue;
       for (const rv of [v, v + 0.5]) {
-        const rb = boxes.current.row.get(rv);
-        if (!rb) continue;
-        const top = vb.y + rb.y;
+        const top = rowTop(rv, vb);
+        if (top == null) continue;
         if (y >= top && y <= top + lh) return rv;
       }
     }
@@ -653,7 +706,7 @@ export default function Reader() {
     if (selRef.current) relayout();
   };
   const topVisibleVerse = () => {
-    for (const [v, vb] of [...boxes.current.verse].sort((a, b) => a[0] - b[0])) if (vb.y + vb.height + chapterTop.current > scrollY.current + 8) return v;
+    for (const [v, vb] of verseBoxes()) if (vb.y + vb.height + chapterTop.current > scrollY.current + 8) return v;
     return 1;
   };
 
@@ -678,9 +731,9 @@ export default function Reader() {
   const gi = globalIndex(canon, book, chapter);
   const giRef = useRef(gi);
   giRef.current = gi;
-  const offset = useRef(new Animated.Value(-gi * screenW)).current;
+  const strip = usePageStrip(-gi * screenW);
   const sliding = useRef(false);
-  useLayoutEffect(() => { if (!sliding.current) offset.setValue(-gi * screenW); }, [gi, screenW]);
+  useLayoutEffect(() => { if (!sliding.current) strip.set(-gi * screenW); }, [gi, screenW]);
   const neighbour = (dir: number) => neighbourOf(canon, book, chapter, dir);
   const goChapter = (dir: number) => {
     const to = neighbour(dir);
@@ -695,16 +748,16 @@ export default function Reader() {
   // Turning slides, as in the books (features/shelf/BookReader.tsx): the chapter follows the finger 1:1 (held back at
   // the Bible's first and last), and a turn — swipe or side tap — slides it out to that side, then the next one in.
   // Like a book's pages: the chapters before and after lie beside this one, a screen width away, on one strip that the
-  // finger moves (`offset`: -gi × width at rest, gi the chapter's place in the whole Bible). A turn slides the next one
+  // finger moves (at -gi × width when at rest, gi the chapter's place in the whole Bible). A turn slides the next one
   // fully in and only then makes it the chapter — it's drawn there already, so nothing is blank and nothing jumps.
-  const settle = () => { if (!sliding.current) Animated.timing(offset, { toValue: -giRef.current * screenW, duration: 180, easing: Easing.out(Easing.ease), useNativeDriver: NATIVE }).start(); };
-  const follow = (dx: number) => { if (!sliding.current) offset.setValue(-giRef.current * screenW + (neighbour(dx < 0 ? 1 : -1) ? dx : dx * 0.3)); };
+  const settle = () => { if (!sliding.current) strip.slide(-giRef.current * screenW, 180, [0, 0, 0.58, 1]); };
+  const follow = (dx: number) => { if (!sliding.current) strip.set(-giRef.current * screenW + (neighbour(dx < 0 ? 1 : -1) ? dx : dx * 0.3)); };
   const slideTurn = (dir: number) => {
     if (sliding.current) return;
     if (!neighbour(dir)) { settle(); return goChapter(dir); } // (says it's the first / last chapter)
     sliding.current = true;
     setBars(false);
-    Animated.timing(offset, { toValue: -(gi + dir) * screenW, duration: 240, easing: Easing.bezier(0, 0, 0.58, 1), useNativeDriver: NATIVE }).start(() => {
+    strip.slide(-(gi + dir) * screenW, 240, [0, 0, 0.58, 1], () => {
       sliding.current = false;
       goChapter(dir);
     });
@@ -722,7 +775,7 @@ export default function Reader() {
     const a = app.arrival;
     if (!a || a.id === arrived.current || a.book !== book || a.chapter !== chapter || !verses) return;
     const go = () => {
-      const vb = a.verse ? boxes.current.verse.get(a.verse) : null;
+      const vb = a.verse ? verseBox(a.verse) : null;
       if (a.verse && !vb) return false;
       arrived.current = a.id;
       if (vb) {
@@ -863,6 +916,13 @@ export default function Reader() {
       return;
     }
     if (lastTap.current) clearTimeout(lastTap.current.timer);
+    // (Done at once; a second tap on the word then hides the bars again and opens the dictionary. Only a word with a note
+    // waits, so a double tap doesn't open the note first.)
+    const on = notesAt(p.word);
+    if (!on.mine.length && !on.friends.length) {
+      lastTap.current = { word: p.word, time: now, timer: setTimeout(() => { lastTap.current = null; }, 320) };
+      return single();
+    }
     lastTap.current = { word: p.word, time: now, timer: setTimeout(() => ((lastTap.current = null), single()), 280) };
   };
   const barsRef = useRef(bars);
@@ -1166,6 +1226,8 @@ export default function Reader() {
   const hs = sel ? wordBox(sel.start) : null;
   const he = sel ? wordBox(sel.end) : null;
   void layoutTick;
+  // (The web: the handles and the bubble are put again once the words are drawn as selected, and when they're laid out anew.)
+  useLayoutEffect(() => { if (WEB && selRef.current) setLayoutTick((n) => n + 1); }, [sel, font, altFont, verses, mainCounts, altCounts, screenW]);
 
   // ---- where things are on the screen (the reader fills it; the bars lie over the text) ----
   const padTop = 60 + insets.top; // .r-scroll { padding-top: 60px } (+ the phone's status bar)
@@ -1206,7 +1268,7 @@ export default function Reader() {
   notesAtRef.current = showNotesAt;
   const onMarkPress = useCallback((at: Place) => notesAtRef.current(at), []);
   const row = (v: number, toks: ReturnType<typeof verseTokens>, f: TextStyle, children?: ReactNode) => (
-    <View style={[styles.row, { marginRight: f === font ? (chinese ? 0 : -fontSize * 0.26) : altChinese ? 0 : -fontSize * 0.26 }]} onLayout={(e: LayoutChangeEvent) => boxes.current.row.set(v, e.nativeEvent.layout)}>
+    <View style={[styles.row, { marginRight: f === font ? (chinese ? 0 : -fontSize * 0.26) : altChinese ? 0 : -fontSize * 0.26 }]} {...(WEB ? ({ dataSet: { r: String(v) } } as object) : { onLayout: (e: LayoutChangeEvent) => boxes.current.row.set(v, e.nativeEvent.layout) })}>
       {children}
       {toks.map((tok, w) => {
         const id = `${v}:${w}`;
@@ -1220,15 +1282,39 @@ export default function Reader() {
 
   // The chapter's verses and words: made again only when what they show changes (the text, highlights and selection,
   // notes, dictionary counts, the font, a verse lit up) — not when the bars come and go or the page scrolls.
-  const chapterBody = useMemo(() => (verses || []).map((_, vi) => {
+  // And a verse is made again only when its own changes (dragging a selection touches one or two of a long psalm's 176).
+  const base = useMemo(() => ({}), [tokens, altTokens, mainCounts, altCounts, font, altFont, fontSize, gutter, lh, c.muted, chinese, altChinese]);
+  const lookSigs = useMemo(() => {
+    const m = new Map<number, string>();
+    for (const [id, l] of looks) { const v = Math.floor(parseFloat(id)); m.set(v, (m.get(v) || '') + id + JSON.stringify(l)); }
+    return m;
+  }, [looks]);
+  const made = useRef(new Map<number, { base: object; marks: object; sig: string; lit: unknown; el: ReactNode }>());
+  // A chapter's first screenful is drawn at once and the rest a little at a time, frame by frame, so that turning to a
+  // long one (or one in two versions) doesn't hold up the next tap.
+  const firstWords = Math.ceil((1.3 * screenW * rootH) / (fontSize * lh));
+  const upToWords = (from: number, budget: number) => versesFor(tokens, altTokens, from, budget);
+  const [drawnTo, setDrawnTo] = useState<{ of: unknown; n: number }>({ of: null, n: 0 });
+  const count = verses?.length || 0;
+  const drawn = !WEB ? count : drawnTo.of === tokens ? Math.min(count, drawnTo.n) : Math.min(count, upToWords(0, firstWords));
+  useEffect(() => {
+    if (drawn >= count) return;
+    const id = setTimeout(() => setDrawnTo({ of: tokens, n: upToWords(drawn, 500) }), 16);
+    return () => clearTimeout(id);
+  }, [drawn, count, tokens, altTokens]);
+  const chapterBody = useMemo(() => (verses || []).slice(0, drawn).map((_, vi) => {
                 const v = vi + 1;
                 const lit = flash && v >= flash.from && v <= flash.to;
                 const altToks = altTokens?.[vi];
-                return (
+                const sig = lookSigs.get(v) || '', had = made.current.get(v);
+                if (had && had.base === base && had.marks === marks && had.sig === sig && had.lit === (lit ? flashBg : null)) return had.el;
+                const el = (
                   <Animated.View
                     key={v}
-                    onLayout={(e) => boxes.current.verse.set(v, e.nativeEvent.layout)}
-                    style={[{ paddingLeft: gutter }, lit ? { backgroundColor: flashBg } : null]}>
+                    {...(WEB ? ({ dataSet: { v: String(v) } } as object) : { onLayout: (e: LayoutChangeEvent) => boxes.current.verse.set(v, e.nativeEvent.layout) })}
+                    // (The web: a finger lands on the page, not on a word — a word drawn as selected is another element, and a
+                    // finger whose own element goes away is lost: sliding on after a hold did nothing.)
+                    style={[{ paddingLeft: gutter }, WEB ? ({ pointerEvents: 'none' } as object) : null, lit ? { backgroundColor: flashBg } : null]}>
                     {/* .vnum { width 1.4em; .62em; muted; the line's height } */}
                     <Text style={[styles.vnum, { color: c.muted, fontSize: fontSize * 0.62, lineHeight: lh, width: fontSize * 1.4, fontFamily: SERIF }]}>{v}</Text>
                     {row(v, tokens[vi], font)}
@@ -1245,7 +1331,9 @@ export default function Reader() {
                       : null}
                   </Animated.View>
                 );
-              }), [verses, tokens, altTokens, looks, marks, mainCounts, altCounts, font, altFont, flash, flashBg, fontSize, gutter, lh, c.muted, chinese, altChinese]);
+                made.current.set(v, { base, marks, sig, lit: lit ? flashBg : null, el });
+                return el;
+              }), [verses, drawn, base, lookSigs, marks, flash, flashBg]);
 
   const makeRow = (active?: string) => ctx ? (
     <View style={styles.bubbleRow}>
@@ -1279,8 +1367,8 @@ export default function Reader() {
     <View style={{ flex: 1, backgroundColor: c.background, overflow: 'hidden' }} onLayout={(e) => setRootH(e.nativeEvent.layout.height)}>
       {/* The text, the whole screen: the bars lie over it (.r-scroll { padding: 60px 18px 110px }). */}
       <View ref={scrollerRef} style={StyleSheet.absoluteFill} onLayout={(e) => ((viewport.current.h = e.nativeEvent.layout.height), measureScroller())}>
-        {/* The strip of chapters: the one before, this one, the next, side by side (see `offset`). */}
-        <Animated.View style={[styles.strip, { left: (gi - 1) * screenW, width: 3 * screenW, transform: [{ translateX: offset }] }]}>
+        {/* The strip of chapters: the one before, this one, the next, side by side (see `strip`). */}
+        <Animated.View ref={strip.ref} style={[styles.strip, { left: (gi - 1) * screenW, width: 3 * screenW }, strip.style]}>
         <View style={[styles.strip, { left: screenW, width: screenW }]}>
         <Scroller
           key={curKey}
@@ -1449,6 +1537,12 @@ function SwipeArea({ gesture, children }: { gesture: ReturnType<typeof usePanGes
 }
 
 const noBox = () => {};
+/** How many verses hold about `budget` words from verse `from` on (both versions' counted; at least one more). */
+const versesFor = (main: unknown[][], second: unknown[][] | null | undefined, from: number, budget: number) => {
+  let n = from, used = 0;
+  while (n < main.length && (n === from || used < budget)) { used += main[n].length + (second?.[n]?.length || 0) + 4; n++; }
+  return n;
+};
 /** A chapter lying beside the one being read, drawn as it will show when turned to (from its top): its words as the
  *  reader draws them, without notes, selection or anything to tap. */
 const ChapterPeek = memo(function ChapterPeek({ verses, alt, chinese, altChinese, fontSize, text, muted, padTop, padBottom, padLeft, padRight, credit, counts, altCounts }: {
@@ -1459,6 +1553,14 @@ const ChapterPeek = memo(function ChapterPeek({ verses, alt, chinese, altChinese
   const lh = fontSize * 1.9;
   const font = useMemo<TextStyle>(() => ({ fontSize, lineHeight: lh, color: text, ...(chinese ? {} : { fontFamily: SERIF }) }), [fontSize, lh, text, chinese]);
   const altFont = useMemo<TextStyle>(() => ({ fontSize, lineHeight: lh, color: text, ...(altChinese ? { letterSpacing: fontSize * 0.02 } : { fontFamily: SERIF }) }), [fontSize, lh, text, altChinese]);
+  // (Only its first screenful: no more of it can show until it's turned to.)
+  const { width, height } = useWindowDimensions();
+  const shown = useMemo(() => {
+    let n = 0, used = 0;
+    const size = (s: string | undefined, zh: boolean) => (!s ? 0 : zh ? s.length : s.length / 5);
+    while (n < verses.length && used < (1.3 * width * height) / (fontSize * lh)) { used += size(verses[n][0], chinese) + size(alt?.[n]?.[0], altChinese) + 4; n++; }
+    return n;
+  }, [verses, alt, width, height, fontSize, lh, chinese, altChinese]);
   const row = (v: number, s: string, zh: boolean, f: TextStyle, children?: ReactNode) => (
     <View style={[styles.row, { marginRight: zh ? 0 : -fontSize * 0.26 }]}>
       {children}
@@ -1470,7 +1572,7 @@ const ChapterPeek = memo(function ChapterPeek({ verses, alt, chinese, altChinese
     <ScrollView scrollEnabled={false} showsVerticalScrollIndicator={false} contentContainerStyle={[styles.page, { paddingTop: padTop, paddingBottom: padBottom, paddingLeft: padLeft, paddingRight: padRight }]}>
       <View style={{ paddingTop: 5.6 }}>
         <View>
-          {verses.map(([s], vi) => {
+          {(WEB ? verses.slice(0, shown) : verses).map(([s], vi) => {
             const v = vi + 1;
             const a = alt?.[vi]?.[0];
             return (
