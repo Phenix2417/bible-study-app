@@ -18,4 +18,13 @@ export const BOOKS = [
   ['3john', '3 John', 1], ['jude', 'Jude', 1], ['revelation', 'Revelation', 22],
 ].map(([id, name, chapters]) => ({ id, name, chapters }));
 
-export const BOOK_IDS = new Set(BOOKS.map((b) => b.id));
+// The seven books only Catholic Bibles have (a person's own Bible may hold them: mobile/src/lib/bible.ts canonOf).
+export const CATHOLIC_BOOKS = [
+  ['tobit', 'Tobit', 14], ['judith', 'Judith', 16], ['1maccabees', '1 Maccabees', 16], ['2maccabees', '2 Maccabees', 15],
+  ['wisdom', 'Wisdom', 19], ['sirach', 'Sirach', 51], ['baruch', 'Baruch', 6],
+].map(([id, name, chapters]) => ({ id, name, chapters }));
+export const ALL_BOOKS = [...BOOKS, ...CATHOLIC_BOOKS];
+export const BOOK_IDS = new Set(ALL_BOOKS.map((b) => b.id));
+// The most chapters a book may have in someone's own Bible: editions differ (Daniel 14 and Joel 4 in Catholic Bibles,
+// Esther 16 in some).
+export const maxChapters = (b) => b.chapters + 6;

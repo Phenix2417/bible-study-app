@@ -41,7 +41,7 @@ import { closeAll, openSheet, SheetTitle, toast, type IconName, type MenuItem } 
 import { menuEnd, TextSize } from '../../components/settings';
 import { Button, IconButton, InfoRows, MoreButton, Swatch, useTip } from '../../components/ui';
 import { chapterMarks, marksDone, useWordMarks } from '../../features/words';
-import { BADGE, BOOKS, COLORS, UNDERLINE, bookName, cmpPlace, inRange, newId, versionYear, verseTokens, type Color, type Note, type Place, type Verse } from '../../lib/bible';
+import { ALL_BOOKS, BADGE, COLORS, UNDERLINE, bookName, canonOf, cmpPlace, inRange, newId, versionYear, verseTokens, type Book, type Color, type Note, type Place, type Verse } from '../../lib/bible';
 import { dn, firstChar, partOfWhole, ref, uiBookName } from '../../lib/format';
 import { hooks, type SharedVerse } from '../../lib/hooks';
 import { getLang, t, useLang } from '../../lib/i18n';
@@ -57,26 +57,33 @@ const WEB = Platform.OS === 'web';
 const NATIVE = !WEB;
 /** When a touch happened, by the event's own time (ms), so a busy moment doesn't make a tap look long. */
 const touchTime = (e: GestureResponderEvent) => { const t = (e.nativeEvent as { timestamp?: number }).timestamp; return typeof t === 'number' && t > 0 ? t : Date.now(); };
+// (Both go by the version's own books: lib/bible.ts canonOf.)
 /** A chapter's place in the whole Bible (Genesis 1 is 0). */
-function globalIndex(book: string, chapter: number) {
+function globalIndex(canon: Book[], book: string, chapter: number) {
   let n = 0;
-  for (const b of BOOKS) { if (b.id === book) return n + chapter - 1; n += b.chapters; }
+  for (const b of canon) { if (b.id === book) return n + chapter - 1; n += b.chapters; }
   return chapter - 1;
 }
 /** The chapter before (dir -1) or after (1) a book's chapter, across books; null past the Bible's ends. */
-function neighbourOf(book: string, chapter: number, dir: number) {
-  let b = BOOKS.findIndex((x) => x.id === book);
-  let ch = chapter + dir;
+function neighbourOf(canon: Book[], book: string, chapter: number, dir: number) {
+  let b = canon.findIndex((x) => x.id === book);
+  if (b < 0) {
+    // (A book this version doesn't have, e.g. Tobit after switching from a Catholic Bible: on to the nearest it has.)
+    const at = ALL_BOOKS.findIndex((x) => x.id === book);
+    const near = (dir > 0 ? ALL_BOOKS.slice(at + 1) : ALL_BOOKS.slice(0, Math.max(0, at)).reverse()).map((x) => canon.find((y) => y.id === x.id)).find(Boolean);
+    return near ? { book: near.id, chapter: dir > 0 ? 1 : near.chapters } : null;
+  }
+  let ch = dir < 0 ? Math.min(chapter + dir, canon[b].chapters) : chapter + dir;
   if (ch < 1) {
     if (b <= 0) return null;
     b -= 1;
-    ch = BOOKS[b].chapters;
-  } else if (ch > BOOKS[b].chapters) {
-    if (b === BOOKS.length - 1) return null;
+    ch = canon[b].chapters;
+  } else if (ch > canon[b].chapters) {
+    if (b === canon.length - 1) return null;
     b += 1;
     ch = 1;
   }
-  return { book: BOOKS[b].id, chapter: ch };
+  return { book: canon[b].id, chapter: ch };
 }
 // The text's scroller: on phones the gesture handler's, so a sideways swipe on the text (the pan gesture) wins over
 // the scrolling when it's sideways first, and the scrolling when it's up or down first (iOS cut the swipe short).
@@ -322,7 +329,7 @@ export default function Reader() {
   const peeks = useRef(new Map<string, { verses: Verse[]; alt: Verse[] | null }>());
   const marksOn = useRef(true); // (dictionary numbers on: then the chapters read ahead get theirs worked out too)
   const [, peeksReady] = useState(0);
-  const [error, setError] = useState<{ text: string; own?: boolean } | null>(null);
+  const [error, setError] = useState<{ text: string; own?: boolean; absent?: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [sel, setSelState] = useState<Sel | null>(null);
   const [dragging, setDragging] = useState(false); // a handle or a held finger moving the selection
@@ -349,6 +356,8 @@ export default function Reader() {
   };
 
   const altVersion = parallel && parallel !== version ? parallel : null;
+  const canon = canonOf(versionInfo(version)); // (this version's books and how many chapters each has)
+  const hereChapters = canon.find((b) => b.id === book)?.chapters || 0; // (0: this version doesn't have the book)
   const curKey = `${version}/${altVersion}/${book}/${chapter}`;
   const shown = loaded?.key === curKey ? loaded : peeks.current.get(curKey);
   const verses = shown?.verses ?? null;
@@ -368,6 +377,11 @@ export default function Reader() {
     let prefetch: ReturnType<typeof setTimeout> | undefined;
     const key = curKey;
     setError(null);
+    // (A book or chapter this version simply doesn't have: one from a Catholic Bible, opened in another.)
+    if (chapter > hereChapters) {
+      setError({ text: t(`${versionInfo(version).short} doesn't have ${bookName(book, getLang() === 'zh')} ${chapter}. Choose another book, or read it in a Bible that has it.`), absent: true });
+      return;
+    }
     loadChapter(version, book, chapter)
       .then(async (v) => {
         if (!live) return;
@@ -378,7 +392,7 @@ export default function Reader() {
         // screen, so a turn slides them in already drawn.
         prefetch = setTimeout(() => {
           for (const d of [1, -1]) {
-            const n = neighbourOf(book, chapter, d);
+            const n = neighbourOf(canon, book, chapter, d);
             if (!n) continue;
             const k = `${version}/${altVersion}/${n.book}/${n.chapter}`;
             if (peeks.current.has(k)) continue;
@@ -421,7 +435,7 @@ export default function Reader() {
       live = false;
       clearTimeout(prefetch);
     };
-  }, [version, altVersion, book, chapter, loadChapter, attempt]);
+  }, [version, altVersion, book, chapter, hereChapters, loadChapter, attempt]);
 
   const altChinese = altVersion ? isChinese(altVersion) : false;
   const tokens = useMemo(() => (verses || []).map(([s]) => verseTokens(s, chinese)), [verses, chinese]);
@@ -659,13 +673,13 @@ export default function Reader() {
   );
 
   // ---- turning the page ----
-  const gi = globalIndex(book, chapter);
+  const gi = globalIndex(canon, book, chapter);
   const giRef = useRef(gi);
   giRef.current = gi;
   const offset = useRef(new Animated.Value(-gi * screenW)).current;
   const sliding = useRef(false);
   useLayoutEffect(() => { if (!sliding.current) offset.setValue(-gi * screenW); }, [gi, screenW]);
-  const neighbour = (dir: number) => neighbourOf(book, chapter, dir);
+  const neighbour = (dir: number) => neighbourOf(canon, book, chapter, dir);
   const goChapter = (dir: number) => {
     const to = neighbour(dir);
     setBars(false); // turning the page hides the bars (a tap in the middle brings them back)
@@ -1141,10 +1155,10 @@ export default function Reader() {
     [fontSize, lh, c.text, altChinese],
   );
   const flashBg = useMemo(() => flashAnim.interpolate({ inputRange: [0, 1], outputRange: [c.flash.replace(/[\d.]+\)$/, '0)'), c.flash] }), [flashAnim, c.flash]);
-  const idx = BOOKS.findIndex((b) => b.id === book);
-  const meta = BOOKS[idx] || BOOKS[42];
-  const before = BOOKS.slice(0, idx).reduce((s, b) => s + b.chapters, 0);
-  const total = BOOKS.reduce((s, b) => s + b.chapters, 0);
+  const idx = canon.findIndex((b) => b.id === book);
+  const meta = canon[idx] || ALL_BOOKS.find((b) => b.id === book) || canon[0];
+  const before = canon.slice(0, Math.max(0, idx)).reduce((s, b) => s + b.chapters, 0);
+  const total = canon.reduce((s, b) => s + b.chapters, 0);
   const pct = ((before + chapter - 1 + progress) / total) * 100;
 
   const hs = sel ? wordBox(sel.start) : null;
@@ -1285,7 +1299,9 @@ export default function Reader() {
                 {/* .error { colour: error; margin: 0 0 16px } then .row-actions with Try again (.tonal-btn) */}
                 <Text style={{ color: c.danger, fontSize: 22, lineHeight: lh, marginBottom: 16, fontFamily: SERIF }}>{error.text}</Text>
                 <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-                  <Button label="Try again" variant="tonal" onPress={() => setAttempt((n) => n + 1)} />
+                  {/* (Nothing to try again when this version just doesn't have the book: choose another.) */}
+                  {error.absent ? <Button label="Choose a book" variant="tonal" onPress={() => router.push('/picker')} />
+                    : <Button label="Try again" variant="tonal" onPress={() => setAttempt((n) => n + 1)} />}
                 </View>
               </View>
             ) : null}
@@ -1318,7 +1334,7 @@ export default function Reader() {
         </Scroller>
         </View>
         {[-1, 1].map((d) => {
-          const n = neighbourOf(book, chapter, d);
+          const n = neighbourOf(canon, book, chapter, d);
           const pk = n && peeks.current.get(`${version}/${altVersion}/${n.book}/${n.chapter}`);
           return pk ? (
             <View key={`${n!.book}/${n!.chapter}`} pointerEvents="none" style={[styles.strip, { left: (1 + d) * screenW, width: screenW }]}>
@@ -1532,7 +1548,7 @@ const langName = (code?: string) => {
 function BibleInfo({ id }: { id: string; second?: string | null }) {
   const app = useApp();
   const v = app.versionInfo(id) as typeof app.versions[number] & { missing?: string[] };
-  const have = 66 - (v.missing?.length || 0);
+  const all = canonOf(v).length, have = all - (v.missing?.length || 0);
   return (
     <View>
       <SheetTitle>{t('Bible info')}</SheetTitle>
@@ -1542,7 +1558,7 @@ function BibleInfo({ id }: { id: string; second?: string | null }) {
           [t('Short name'), v.short],
           [t('Date'), v.year ? String(v.year) : ''],
           [t('Language'), langName(v.lang)],
-          [t('Books'), v.mine ? `${have} / 66` : '66'],
+          [t('Books'), v.mine ? `${have} / ${all}` : '66'],
           [t('Source'), t(v.mine ? 'Added from your own copy' : 'Built in')],
           [t('Rights'), v.mine ? '' : v.credit || ''],
         ]}

@@ -105,6 +105,30 @@ test("a Bible added from a person's own ebook is private to them", async () => {
   assert.equal((await read(ann)).status, 404);
 });
 
+test('a Catholic Bible of one\'s own: its seven more books, and editions with more chapters', async () => {
+  const cat = await register('cat1');
+  const { version } = (await json('POST', '/api/my-versions', cat, { short: '思高本', name: '思高本', lang: 'zh-Hant' })).data;
+  const put = (book, chapters) => fetch(`${base}/api/my-versions/${version.id}/${book}`, { method: 'PUT', headers: { Authorization: `Bearer ${cat}` },
+    body: JSON.stringify(Array.from({ length: chapters }, (_, i) => [[`第${i + 1}章`, 1]])) });
+  assert.equal((await put('daniel', 14)).status, 200); // (12 in other Bibles)
+  assert.equal((await put('joel', 4)).status, 200);
+  assert.equal((await put('tobit', 14)).status, 200);
+  assert.equal((await put('daniel', 40)).status, 400);
+  assert.equal((await put('enoch', 1)).status, 404);
+  const mine = async () => (await json('GET', '/api/versions', cat)).data.versions.find((v) => v.id === version.id);
+  let v = await mine();
+  assert.deepEqual(v.chapters, { daniel: 14, joel: 4, tobit: 14 });
+  assert.ok(v.missing.includes('genesis') && !v.missing.includes('tobit') && !v.missing.includes('judith')); // (missing: of the usual 66)
+  await put('joel', 3); // (saved again: counted again)
+  v = await mine();
+  assert.equal(v.chapters.joel, 3);
+  const read = await fetch(`${base}/api/bible/${version.id}/tobit/14`, { headers: { Authorization: `Bearer ${cat}` } });
+  assert.deepEqual((await read.json()).verses, [['第14章', 1]]);
+  const note = { book: 'tobit', chapter: 14, version: version.id, start: { verse: 1, word: 0 }, end: { verse: 1, word: 1 }, color: 'pink', quote: '第1', body: '' };
+  assert.equal((await json('PUT', '/api/notes/note-tobit-1', cat, note)).status, 200);
+  assert.equal((await json('PUT', '/api/notes/note-tobit-2', cat, { ...note, book: 'enoch' })).status, 400);
+});
+
 test('the same book is kept once, recognised by its content rather than its name', async () => {
   const db = openDb(':memory:');
   const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'library-dup-'));

@@ -404,13 +404,30 @@ reached, and shown when it can't:
 
 "Why couldn't I add this book as Bible" — the owner's 思高 Bible (`SBOFM_Bible`, traditional characters, Catholic canon)
 said "这个 EPUB 里没有找到经文": `features/shelf/bibleEpub.ts` knew only English book names. Now it also knows the
-Chinese names (`features/shelf/zhBookNames.ts`: 和合本 and 思高, simplified and traditional, made with OpenCC; the
-Catholic-only books — Tobit, Judith, 1–2 Maccabees, Wisdom, Sirach, Baruch — are recognised and left out, not added to
-the book before), books starting at a TOC anchor inside a page, "27:40" verse markers (also "24:29,30"), "第28章"
-chapter lines (the navigation after them skipped), short CJK section titles on a line of their own, and a book's title
-line. That EPUB now gives all 66 books, 31 328 verses, 98% of chapters matching the usual numbering (the rest are real
-versification differences); named 思高本. Checked by running the parser on the file with Node (esbuild bundle, expo-crypto
-stubbed), not in the app.
+Chinese names (`features/shelf/zhBookNames.ts`: 和合本 and 思高, simplified and traditional, made with OpenCC), books
+starting at a TOC anchor inside a page, "27:40" verse markers (also "24:29,30", "4:6a", "17:l1"), "第28章" chapter lines
+(the navigation after them skipped), short CJK section titles on a line of their own (also naming their verses:
+"第一幕 互相傾慕（1:2-2:7）"), and a book's title line.
+
+## Catholic Bibles: 73 books (v418)
+
+"Catholic Bible 66 chapters?" — v417 left out the seven books only Catholic Bibles have, and adding 思高本 would in fact
+have failed: the server refused Daniel (14 chapters there, 12 in `BOOKS`) and Joel (4, not 3). Now each Bible has **its
+own books and chapter counts**:
+- `lib/bible.ts`: `BOOKS` stays the usual 66 (plans, references, commentaries, OSIS go by its order); `CATHOLIC_BOOKS`
+  (tobit, judith, 1maccabees, 2maccabees, wisdom, sirach, baruch), `ALL_BOOKS` (73, in Catholic order) and
+  **`canonOf(version)`** — use this for anything about what a version holds (picker, page turning, progress %, offline
+  copies, Bible info). It goes by `chapters` ({ book: count }) that `/api/versions` gives for a person's own Bibles
+  (`library.versionChapters`, counted once and remembered); built-in versions have none, so 66.
+- Server (`server/books.js`): `ALL_BOOKS`, `BOOK_IDS` (73), `maxChapters(book)` = usual + 6 for own Bibles and notes. A
+  note's word index may be up to 3000 (Esther 4:17 is 1860 characters with its addition). `missing` is still of the 66; the
+  Catholic books are uploaded first, so an import stopped partway shows some of the 66 missing and can be repaired.
+- Opened in a version without the book (Sirach in WEB): "WEB doesn't have Sirach 51…" with Choose a book; turning goes on
+  to the nearest book it has.
+- **Esther's Greek additions** (思高 numbers them 甲:1 … 己:10 among the verses) stand where the book has them, inside the
+  verse before, each marked 〔甲1〕; 甲, before 1:1, is at the start of 1:1, whose own words follow 〔1:1〕.
+- The owner's file: 73 books, 1,328 chapters, 35,642 verses; 98% of the 66's chapters match the usual numbering. Jeremiah
+  46:19 isn't in the file. Checked in a browser (Playwright, local server): import, picker, turning across every new book.
 
 ## Gotchas learned
 

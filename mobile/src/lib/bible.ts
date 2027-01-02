@@ -25,9 +25,42 @@ const RAW: [string, string, number][] = [
 export const BOOKS: Book[] = RAW.map(([id, name, chapters]) => ({ id, name, chapters }));
 export const OT_COUNT = 39;
 
+// The seven books only Catholic Bibles have, each with the book it follows there (and its Chinese name, 思高's). They're
+// not in BOOKS — whose order much else goes by (plans, references, commentaries) — but in a Bible that holds them.
+const CATHOLIC: [id: string, name: string, chapters: number, after: string, zh: string][] = [
+  ['tobit', 'Tobit', 14, 'nehemiah', '多俾亚传'], ['judith', 'Judith', 16, 'tobit', '友弟德传'],
+  ['1maccabees', '1 Maccabees', 16, 'esther', '玛加伯上'], ['2maccabees', '2 Maccabees', 15, '1maccabees', '玛加伯下'],
+  ['wisdom', 'Wisdom', 19, 'songofsolomon', '智慧篇'], ['sirach', 'Sirach', 51, 'wisdom', '德训篇'],
+  ['baruch', 'Baruch', 6, 'lamentations', '巴路克'],
+];
+export const CATHOLIC_BOOKS: Book[] = CATHOLIC.map(([id, name, chapters]) => ({ id, name, chapters }));
+export const isCatholicBook = (id: string) => CATHOLIC.some((b) => b[0] === id);
+/** All 73, in a Catholic Bible's order. */
+export const ALL_BOOKS: Book[] = (() => {
+  const out = [...BOOKS];
+  CATHOLIC.forEach(([, , , after], i) => out.splice(out.findIndex((b) => b.id === after) + 1, 0, CATHOLIC_BOOKS[i]));
+  return out;
+})();
+const canons = new WeakMap<object, Book[]>();
+/**
+ * The books of a version, in order, with how many chapters each has in it: the usual 66, or for one of the person's own
+ * Bibles what it holds (`chapters`, from the server) — a Catholic one has the seven more, 14 chapters in Daniel, 4 in
+ * Joel. (One of the 66 it's missing keeps its place: the reader says so there.)
+ */
+export function canonOf(v?: Version | null): Book[] {
+  const n = v?.chapters;
+  if (!n || !Object.keys(n).length) return BOOKS;
+  let list = canons.get(n);
+  if (!list) {
+    list = ALL_BOOKS.filter((b) => n[b.id] || !isCatholicBook(b.id)).map((b) => (n[b.id] && n[b.id] !== b.chapters ? { ...b, chapters: n[b.id] } : b));
+    canons.set(n, list);
+  }
+  return list;
+}
+
 export const ZH_BOOKS = '创世记 出埃及记 利未记 民数记 申命记 约书亚记 士师记 路得记 撒母耳记上 撒母耳记下 列王纪上 列王纪下 历代志上 历代志下 以斯拉记 尼希米记 以斯帖记 约伯记 诗篇 箴言 传道书 雅歌 以赛亚书 耶利米书 耶利米哀歌 以西结书 但以理书 何西阿书 约珥书 阿摩司书 俄巴底亚书 约拿书 弥迦书 那鸿书 哈巴谷书 西番雅书 哈该书 撒迦利亚书 玛拉基书 马太福音 马可福音 路加福音 约翰福音 使徒行传 罗马书 哥林多前书 哥林多后书 加拉太书 以弗所书 腓立比书 歌罗西书 帖撒罗尼迦前书 帖撒罗尼迦后书 提摩太前书 提摩太后书 提多书 腓利门书 希伯来书 雅各书 彼得前书 彼得后书 约翰一书 约翰二书 约翰三书 犹大书 启示录'.split(' ');
 
-export type Version = { id: string; short: string; name: string; lang?: string; year?: number | null; credit?: string; mine?: boolean };
+export type Version = { id: string; short: string; name: string; lang?: string; year?: number | null; credit?: string; mine?: boolean; chapters?: Record<string, number> };
 
 // Used until the server's list arrives (the same built-in list as server/versions.js).
 export const FALLBACK_VERSIONS: Version[] = [
@@ -45,7 +78,10 @@ export const isChineseLang = (lang?: string) => /^zh/.test(lang || '');
 
 export function bookName(id: string, chinese = false) {
   const i = BOOKS.findIndex((b) => b.id === id);
-  if (i < 0) return id;
+  if (i < 0) {
+    const x = CATHOLIC.find((b) => b[0] === id);
+    return x ? (chinese ? x[4] : x[1]) : id;
+  }
   return chinese && ZH_BOOKS[i] ? ZH_BOOKS[i] : BOOKS[i].name;
 }
 

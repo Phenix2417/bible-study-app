@@ -8,7 +8,7 @@ import { SERIF, useColors } from '../theme';
 import { toast, type MenuItem } from './overlay';
 import { useTip } from './ui';
 import { APP_VERSION } from '../version';
-import { BIBLE_BOOKS, bibleOffline } from '../features/offline/keepBibles';
+import { bibleKept, bibleOffline } from '../features/offline/keepBibles';
 import { shelfOffline } from '../features/shelf/store';
 
 /** A− / size / A+ for the Bible text (.size-btn, .size-value); changes apply at once and are remembered (with the account). */
@@ -52,7 +52,7 @@ export function reloadApp() {
 function offlineItem(): MenuItem {
   const zh = getLang() === 'zh';
   const b = bibleOffline(), sh = shelfOffline();
-  const bibles = b.versions.filter((v) => (b.done[v] || 0) >= BIBLE_BOOKS).length;
+  const bibles = b.versions.filter(bibleKept).length;
   const busy = b.running || sh.running;
   const label = zh
     ? `离线可读：圣经 ${bibles}/${b.versions.length || 1} 本 · 书架 ${sh.kept}/${sh.total} 本${busy ? ' · 下载中…' : ''}`

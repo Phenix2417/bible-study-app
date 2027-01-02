@@ -69,6 +69,13 @@ export const ZH_BOOK_NAMES: string[][] = [
   '猶大書 犹大书 猶達書 犹达书'.split(' '),
   '啓示錄 啟示錄 启示录 默示錄 默示录 若望默示录 若望默示錄'.split(' '),
 ];
-/** Books of the Catholic canon that aren't among the 66 (Tobit, Judith, 1–2 Maccabees, Wisdom, Sirach, Baruch): their
- * text is left out rather than added to the book before. */
-export const ZH_OTHER_BOOKS = '友弟德传 友弟德傳 多俾亚传 多俾亞傳 巴路克 德訓篇 德训篇 智慧篇 玛加伯上 玛加伯下 瑪加伯上 瑪加伯下'.split(' ');
+/** The books only Catholic Bibles have (lib/bible.ts CATHOLIC_BOOKS), by id: 思高's names, and other usual ones. */
+export const ZH_CATHOLIC_NAMES: Record<string, string[]> = {
+  tobit: '多俾亞傳 多俾亚传 托比特傳 托比特传 多比傳 多比传'.split(' '),
+  judith: '友弟德傳 友弟德传 猶滴傳 犹滴传'.split(' '),
+  '1maccabees': '瑪加伯上 玛加伯上 瑪加伯前書 玛加伯前书 馬加比一書 马加比一书'.split(' '),
+  '2maccabees': '瑪加伯下 玛加伯下 瑪加伯後書 玛加伯后书 馬加比二書 马加比二书'.split(' '),
+  wisdom: '智慧篇 所羅門智訓 所罗门智训'.split(' '),
+  sirach: '德訓篇 德训篇 便西拉智訓 便西拉智训'.split(' '),
+  baruch: '巴路克 巴錄書 巴录书'.split(' '),
+};

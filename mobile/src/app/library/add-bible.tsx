@@ -10,14 +10,14 @@ import { encodeUtf8, fingerprint } from '../../features/shelf/bytes';
 import { fetchBytes, getShelf, isEbook, loadLibrary, sendBytes, startShelf, useShelf, type ShelfBook } from '../../features/shelf/store';
 import { BookTile } from '../../features/shelf/ShelfScreen';
 import { Field, FilledBtn, font, SERIF, Sheet, SheetActions, Spacer, TextBtn, TonalBtn, toast } from '../../features/shelf/ui';
-import { BOOKS, bookName } from '../../lib/bible';
+import { BOOKS, bookName, isCatholicBook } from '../../lib/bible';
 import { keepBibleBook } from '../../features/offline/keepBibles';
 import { useLang } from '../../lib/i18n';
 import { t } from '../../features/shelf/strings';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
 
-type Part = { lang: string; data: BibleData; verses: number; missing: string[]; chapters: number; pct: number; short: string; name: string; year: string; pick: boolean };
+type Part = { lang: string; data: BibleData; verses: number; missing: string[]; extra: number; chapters: number; pct: number; short: string; name: string; year: string; pick: boolean };
 
 // Add a Bible version from an EPUB the person owns (as app.js checkBibleEpub): the app reads its books, chapters and
 // verses and shows what it found (how many books, how well the chapters match the usual verse numbering, sample
@@ -97,10 +97,13 @@ export default function AddBible() {
             if (want && Math.abs(vs.length - want) <= 2) matched++;
           });
         }
+        // (A Catholic Bible's seven more books: there's no usual numbering here to hold them against.)
+        const more = Object.keys(p.data).filter((id) => isCatholicBook(id) && p.data[id].some((ch) => ch?.some((x) => x?.[0])));
+        const allChapters = chapters + more.reduce((n, id) => n + p.data[id].filter((ch) => ch?.some((x) => x?.[0])).length, 0);
         const zh = /^zh/.test(p.lang);
         const known = (zh ? KNOWN_CHINESE : KNOWN_VERSIONS).find(([re]) => re.test(title));
         const short = known?.[1] || (zh ? '中文圣经' : title.replace(/[^A-Za-z ]/g, '').split(/\s+/).filter((w) => w.length > 2).map((w) => w[0]).join('').toUpperCase().slice(0, 6) || 'MINE');
-        return { ...p, missing, chapters, pct: chapters ? Math.round((matched / chapters) * 100) : 0, short, name: known?.[2] || title.slice(0, 80),
+        return { ...p, missing, extra: more.length, chapters: allChapters, pct: chapters ? Math.round((matched / chapters) * 100) : 0, short, name: known?.[2] || title.slice(0, 80),
           year: String(VERSION_YEARS[short] || ''), pick: p.verses > 0 };
       });
       // Repairing: only the translation in the version's language is saved.
@@ -124,7 +127,9 @@ export default function AddBible() {
         if (repair && !repair.source && sha.current) app.api('PUT', `/api/my-versions/${repair.id}`, { source: sha.current }).catch(() => {});
         if (!repair) added.push(version);
         // (A repair saves only the books the version is missing.)
-        const ids = Object.keys(part.data).filter((id) => !repair?.missing || repair.missing.includes(id));
+        // The Catholic books go first: if saving stops partway, some of the 66 are missing then, so a repair is offered.
+        const ids = Object.keys(part.data).filter((id) => !repair?.missing || repair.missing.includes(id) || (isCatholicBook(id) && !repair.chapters?.[id]))
+          .sort((a, b) => +isCatholicBook(b) - +isCatholicBook(a));
         if (repair && !ids.length) throw new Error(t(`This EPUB doesn't have the books ${repair.short} is missing.`));
         let next = 0, done = 0;
         await Promise.all(Array.from({ length: 6 }, async () => {
@@ -220,7 +225,8 @@ export default function AddBible() {
                 </Pressable>
               ) : null}
               <Text style={[font(16, '400', 1.5), { color: c.text, marginBottom: 8 }]}>
-                {good ? t(`Found ${66 - p.missing.length} of 66 books, ${p.chapters.toLocaleString()} chapters and ${p.verses.toLocaleString()} verses. ${p.pct}% of chapters match the usual verse numbering.`)
+                {good ? p.extra ? t(`Found ${66 - p.missing.length + p.extra} books: ${66 - p.missing.length} of the usual 66 and ${p.extra} that only Catholic Bibles have. ${p.chapters.toLocaleString()} chapters, ${p.verses.toLocaleString()} verses. ${p.pct}% of the usual books' chapters match the usual verse numbering.`)
+                  : t(`Found ${66 - p.missing.length} of 66 books, ${p.chapters.toLocaleString()} chapters and ${p.verses.toLocaleString()} verses. ${p.pct}% of chapters match the usual verse numbering.`)
                   : t('No Bible verses were found in this EPUB.')}
               </Text>
               {p.missing.length > 0 && p.missing.length < 66 ? <Text style={[font(14), { color: c.muted, marginVertical: 14 }]}>{t(`Missing: ${p.missing.slice(0, 12).join(', ')}${p.missing.length > 12 ? '…' : ''}`)}</Text> : null}

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState as RNAppState, Platform } from 'react-native';
 
 import { createApi, DEFAULT_SERVER, FIXED_SERVER, normalizeServer, type Api } from '../lib/api';
-import { FALLBACK_VERSIONS, isChineseLang, type Note, type Place, type Verse, type Version } from '../lib/bible';
+import { FALLBACK_VERSIONS, canonOf, isChineseLang, type Note, type Place, type Verse, type Version } from '../lib/bible';
 import { hooks } from '../lib/hooks';
 import { getLang, hasSavedLang, onLangChange, setLang } from '../lib/i18n';
 import { getJson, getToken, getValue, removeKey, setJson, setToken } from '../lib/storage';
@@ -614,6 +614,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       keepBiblesOffline({
         server: saved.server,
         api,
+        books: (id) => canonOf(versionsRef.current.find((v) => v.id === id)),
         versions: async () => {
           const s = settingsRef.current.values;
           const known = new Set(versionsRef.current.map((v) => v.id));

@@ -6,7 +6,7 @@ import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 
 import { RouteSheet, SheetTitle, TextButton } from '../components/overlay';
-import { BOOKS, OT_COUNT, bookName } from '../lib/bible';
+import { ALL_BOOKS, bookName, canonOf, type Book } from '../lib/bible';
 import { t, useLang } from '../lib/i18n';
 import { useApp } from '../state/AppState';
 import { useColors } from '../theme';
@@ -15,7 +15,9 @@ export default function Picker() {
   const c = useColors();
   useLang();
   const { chapters } = useLocalSearchParams<{ chapters?: string }>();
-  const { position, setPosition, isChinese } = useApp();
+  const { position, setPosition, isChinese, versionInfo } = useApp();
+  // (The version's own books: a Catholic Bible's has the seven more, in their places.)
+  const canon = canonOf(versionInfo(position.version)), nt1 = canon.findIndex((b) => b.id === 'matthew');
   const chinese = isChinese(position.version);
   const [book, setBook] = useState<string | null>(chapters ? position.book : null);
   const { width } = useWindowDimensions();
@@ -29,7 +31,7 @@ export default function Picker() {
 
   const testament = (n: number) => (chinese ? ['旧约', '新约'][n] : ['Old Testament', 'New Testament'][n]);
   // .books { columns: 2; column-gap: 8px }: down the first column, then the second.
-  const column = (list: typeof BOOKS, offsetY: { y: number }) => {
+  const column = (list: Book[], offsetY: { y: number }) => {
     const half = Math.ceil(list.length / 2);
     const colW = (inner - 8) / 2;
     return (
@@ -59,7 +61,7 @@ export default function Picker() {
   const nt = { y: 0 };
   const cols = Math.max(1, Math.floor((inner + 8) / (52 + 8)));
   const cell = (inner - (cols - 1) * 8) / cols;
-  const meta = book ? BOOKS.find((b) => b.id === book) : null;
+  const meta = book ? canon.find((b) => b.id === book) || ALL_BOOKS.find((b) => b.id === book) : null;
   return (
     <RouteSheet label="Choose book and chapter" scrollRef={scroll}>
       {meta ? (
@@ -85,9 +87,9 @@ export default function Picker() {
           <SheetTitle>{t('Choose a book')}</SheetTitle>
           {/* (18px under the title: its 16px margin and the label's 18px collapse) */}
           <Text style={[styles.section, { color: c.muted, marginTop: 2 }]}>{testament(0)}</Text>
-          {column(BOOKS.slice(0, OT_COUNT), ot)}
+          {column(canon.slice(0, nt1), ot)}
           <Text style={[styles.section, { color: c.muted }]}>{testament(1)}</Text>
-          {column(BOOKS.slice(OT_COUNT), nt)}
+          {column(canon.slice(nt1), nt)}
         </View>
       )}
     </RouteSheet>

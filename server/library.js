@@ -58,6 +58,7 @@ export function createLibraryStore({ dir, blobs = null }) {
     return { tmp, size, head, sha256: hash.digest('hex') };
   }
 
+  const chapterCounts = new Map(); // 'user/version/book' -> chapters
   return {
     receive,
     // sha: the file's SHA-256, so an identical file anywhere on the server is kept only once.
@@ -82,6 +83,17 @@ export function createLibraryStore({ dir, blobs = null }) {
       const dir = path.join(userDir(userId), 'versions', versionId);
       await fs.promises.mkdir(dir, { recursive: true });
       await fs.promises.writeFile(path.join(dir, `${book}.json`), json);
+      chapterCounts.delete(`${userId}/${versionId}/${book}`);
+    },
+    // { book: how many chapters it has } for the books saved of a version (counted once, then remembered).
+    async versionChapters(userId, versionId) {
+      const out = {};
+      for (const book of await this.versionBooks(userId, versionId)) {
+        const k = `${userId}/${versionId}/${book}`;
+        if (!chapterCounts.has(k)) chapterCounts.set(k, (await this.readVersionBook(userId, versionId, book))?.length || 0);
+        if (chapterCounts.get(k)) out[book] = chapterCounts.get(k);
+      }
+      return out;
     },
     async readVersionBook(userId, versionId, book) {
       try { return JSON.parse(await fs.promises.readFile(path.join(userDir(userId), 'versions', versionId, `${book}.json`), 'utf8')); } catch { return null; }

@@ -31,7 +31,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { confirmSheet, openSheet, toast } from '../../components/overlay';
 import { Button, MoreButton, Swatch } from '../../components/ui';
-import { BOOKS, COLORS, bookName, cmpPlace, inRange, type Color, type Place, type Verse } from '../../lib/bible';
+import { BOOKS, COLORS, bookName, cmpPlace, inRange, isCatholicBook, type Color, type Place, type Verse } from '../../lib/bible';
 import { t, useLang } from '../../lib/i18n';
 import { tc } from './strings';
 import { extend, type Selection } from '../../lib/selection';
@@ -176,7 +176,7 @@ export default function CommentaryScreen() {
       setStatus({ kind: 'emptyList', text: tc('Your list is empty.') });
       return;
     }
-    if (meta.missingBooks.includes(place.book)) {
+    if (meta.missingBooks.includes(place.book) || isCatholicBook(place.book)) {
       setStatus({ kind: 'empty', text: t(`${meta.name} doesn't cover ${bookName(place.book, chinese)}. Pick another commentary above.`) });
       return;
     }
@@ -344,6 +344,7 @@ export default function CommentaryScreen() {
   };
   const turnChapter = (d: number) => {
     const i = BOOKS.findIndex((b) => b.id === place.book);
+    if (i < 0) return; // (a book only Catholic Bibles have: no commentary goes by it)
     let b = i, ch = place.chapter + d;
     if (ch < 1) { if (b === 0) return; b -= 1; ch = BOOKS[b].chapters; }
     else if (ch > BOOKS[b].chapters) { if (b === BOOKS.length - 1) return; b += 1; ch = 1; }

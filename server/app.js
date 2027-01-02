@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import dns from 'node:dns';
 import net from 'node:net';
-import { BOOKS, BOOK_IDS } from './books.js';
+import { ALL_BOOKS, BOOKS, BOOK_IDS, maxChapters } from './books.js';
 import { commentaryList, CommentaryError, COMMENTARY_IDS } from './commentary.js';
 import { PronounceError } from './pronounce.js';
 import { TranslateError } from './translate.js';
@@ -363,12 +363,12 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     return json && json.length <= 12000 ? json : null;
   }
   function validateNote(b, me) {
-    const book = BOOKS.find((x) => x.id === b.book);
+    const book = ALL_BOOKS.find((x) => x.id === b.book);
     if (!book) throw new HttpError(400, 'Unknown book');
     const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
-    if (!int(b.chapter, 1, book.chapters)) throw new HttpError(400, 'Invalid chapter');
+    if (!int(b.chapter, 1, maxChapters(book))) throw new HttpError(400, 'Invalid chapter');
     for (const p of [b.start, b.end]) {
-      if (!p || !int(p.verse, 1, 200) || !int(p.word, 0, 500)) throw new HttpError(400, 'Invalid selection');
+      if (!p || !int(p.verse, 1, 200) || !int(p.word, 0, 3000)) throw new HttpError(400, 'Invalid selection');
     }
     if (b.end.verse < b.start.verse || (b.end.verse === b.start.verse && b.end.word < b.start.word)) {
       throw new HttpError(400, 'Selection end is before start');
@@ -998,7 +998,9 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       ...(me ? await Promise.all(stmt.myVersions.all(me.id).map(async (v) => {
         const have = new Set(library ? await library.versionBooks(me.id, v.id) : []);
         return { id: v.id, short: v.short, name: v.name, lang: v.lang, mine: true, credit: `${v.name} (from your own copy)`, source: v.source_sha || null, year: v.year || null,
-          missing: BOOKS.filter((b) => !have.has(b.id)).map((b) => b.id) };
+          missing: BOOKS.filter((b) => !have.has(b.id)).map((b) => b.id),
+          // How many chapters each of its books has: what the app's book list and page turning go by.
+          chapters: library ? await library.versionChapters(me.id, v.id) : {} };
       })) : []),
     ] })],
     ['POST', /^\/api\/my-versions$/, ({ me, body }) => {
@@ -1023,14 +1025,14 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     ['PUT', /^\/api\/my-versions\/(u[\w-]{6,20})\/([a-z0-9]{1,20})$/, async ({ me, params: [id, book], req }) => {
       needLibrary();
       if (!stmt.userVersion.get(id, me.id)) throw new HttpError(404, 'Version not found');
-      const meta = BOOKS.find((b) => b.id === book);
+      const meta = ALL_BOOKS.find((b) => b.id === book);
       if (!meta) throw new HttpError(404, 'Unknown book');
       let size = 0; const chunks = [];
       for await (const c of req) { size += c.length; if (size > 4 * 1024 * 1024) throw new HttpError(413, 'That book is too large.'); chunks.push(c); }
       let data;
       try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new HttpError(400, 'Invalid book data'); }
       // [[ [text, 1?], ... ] per chapter]
-      const ok = Array.isArray(data) && data.length <= meta.chapters && data.every((ch) => Array.isArray(ch) && ch.length <= 200
+      const ok = Array.isArray(data) && data.length <= maxChapters(meta) && data.every((ch) => Array.isArray(ch) && ch.length <= 200
         && ch.every((v) => Array.isArray(v) && typeof v[0] === 'string' && v[0].length <= 4000 && (v.length === 1 || v[1] === 1)));
       if (!ok) throw new HttpError(400, 'Invalid book data');
       await library.saveVersionBook(me.id, id, book, JSON.stringify(data));

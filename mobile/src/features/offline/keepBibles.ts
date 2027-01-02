@@ -3,7 +3,7 @@
 // the person's own — is downloaded in the background, one book at a time, and kept (bibleStore). Reading looks there
 // first (deviceBook), so a kept chapter never waits for the network.
 import { useSyncExternalStore } from 'react';
-import { BOOKS, type Verse } from '../../lib/bible';
+import { BOOKS, type Book, type Verse } from '../../lib/bible';
 import { getValue, setJson } from '../../lib/storage';
 import { forgetBibleVersion, keptBibleBooks, readBibleBook, writeBibleBook } from './bibleStore';
 
@@ -49,12 +49,13 @@ export async function usedBibles() {
 }
 
 /* ----- Progress (shown in the Bible's ⋯ menu) ----- */
-type Status = { done: Record<string, number>; versions: string[]; running: boolean };
-let state: Status = { done: {}, versions: [], running: false };
+type Status = { done: Record<string, number>; total: Record<string, number>; versions: string[]; running: boolean };
+let state: Status = { done: {}, total: {}, versions: [], running: false };
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((f) => f());
 export const useBibleOffline = () => useSyncExternalStore((f) => (listeners.add(f), () => listeners.delete(f)), () => state, () => state);
-export const BIBLE_BOOKS = BOOKS.length;
+/** Whether every book of a version is kept (a Catholic Bible has more than the usual 66). */
+export const bibleKept = (v: string) => (state.done[v] || 0) >= (state.total[v] || BOOKS.length);
 export const bibleOffline = () => state;
 
 /* ----- The download ----- */
@@ -65,7 +66,7 @@ let again = false;
  * Download what's missing of these versions. Stops at the first failure to reach the server (tried again on the next
  * call: the app calls this when it starts, comes back to the front and goes online).
  */
-export async function keepBiblesOffline(opts: { server: string; api: Api; versions: () => Promise<string[]> }) {
+export async function keepBiblesOffline(opts: { server: string; api: Api; versions: () => Promise<string[]>; books: (version: string) => Book[] }) {
   wake = () => keepBiblesOffline(opts);
   if (running) { again = true; return; }
   running = true;
@@ -78,9 +79,10 @@ export async function keepBiblesOffline(opts: { server: string; api: Api; versio
       state = { ...state, versions };
       for (const v of versions) {
         const have = await keptBibleBooks(v);
-        state = { ...state, done: { ...state.done, [v]: have.size } };
+        const books = opts.books(v);
+        state = { ...state, done: { ...state.done, [v]: have.size }, total: { ...state.total, [v]: books.length } };
         emit();
-        for (const b of BOOKS) {
+        for (const b of books) {
           if (have.has(b.id)) continue;
           let chapters: Verse[][];
           try {
