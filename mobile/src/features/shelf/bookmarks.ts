@@ -9,7 +9,7 @@ import { newId } from '../../lib/bible';
 import { toast } from './ui';
 
 export type Bookmark = {
-  id: string; kind: 'bible' | 'book' | 'pdf'; book: string; chapter: number; verse?: number | null; frac?: number | null;
+  id: string; kind: 'bible' | 'book' | 'pdf'; book: string; chapter: number; verse?: number | null; frac?: number | null; blk?: number | null; word?: number | null;
   version?: string | null; label: string; title: string; createdAt: number;
 };
 let list: Bookmark[] | null = null;

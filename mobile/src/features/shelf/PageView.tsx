@@ -4,7 +4,7 @@
 // round each cell; the space above and below each block as the browser's (margins meeting collapse into the larger).
 // Each word of a block can be found again (on the web, from its place in the text: pageWords.ts) for selecting, its
 // highlight drawn on it.
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Image, Linking, Platform, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle } from 'react-native';
 
 import type { Colors } from '../../theme';
@@ -316,6 +316,14 @@ export function partsOf(root: PEl, ix: Indexed): PagePart[] {
   laid.set(root, out);
   return out;
 }
+/** The part about this share of the way down the page (by about how high each is). */
+export function partAtShare(root: PEl, ix: Indexed, share: number, width: number, fs: number, zh: boolean) {
+  const all = partsOf(root, ix), highs = all.map((p) => estimate(p, lineWidth(width), fs, fs * (zh ? 1.9 : 1.75)));
+  let left = share * highs.reduce((a, x) => a + x, 0);
+  for (let k = 0; k < all.length; k++) { left -= highs[k]; if (left < 0) return k; }
+  return Math.max(0, all.length - 1);
+}
+const lineWidth = (screen: number) => Math.min(680, screen) - 44;
 /** Which part holds this id (an anchor a link goes to). */
 export function partOfAnchor(root: PEl, ix: Indexed, id: string) {
   const has = (x: PNode): boolean => x.t === 'el' && (x.id === id || x.children.some(has));
@@ -342,50 +350,148 @@ const partsFor = (all: PagePart[], from: number, budget: number) => {
  * by frame — a chapter turned to shows its top at once instead of holding everything up while all of it is built.
  * `onlyChars`: draw only that much and no more (a chapter lying beside the one read: only its top can show).
  */
-export const PageView = memo(PageOf, (a, b) => a.root === b.root && a.ix === b.ix && a.look === b.look && a.c === b.c && a.fontSize === b.fontSize && a.zh === b.zh && a.onlyChars === b.onlyChars && a.firstChars === b.firstChars && web);
-function PageOf({ root, sigOf, onPartLayout, firstChars, onlyChars, look: _look, ...d }: Draw & { root: PEl; onPartLayout: (k: number, y: number) => void; firstChars?: number; onlyChars?: number;
+export const PageView = memo(PageOf, (a, b) => a.root === b.root && a.ix === b.ix && a.look === b.look && a.c === b.c && a.fontSize === b.fontSize && a.zh === b.zh && a.onlyChars === b.onlyChars && a.firstChars === b.firstChars && a.near === b.near && web);
+/** About how high a part will be (px): the lines its text takes — a Chinese letter is as wide as the type, another about
+ * .46 of it — and the room after each block. */
+const lengths = new WeakMap<PNode, { /** each line as broken by hand, in ems */ lines: number[]; blocks: number }>();
+const estimate = (p: PagePart, width: number, fs: number, lh: number) => {
+  let x = lengths.get(p.node);
+  if (!x) {
+    const lines: number[] = [];
+    let w = 0, blocks = 0;
+    const end = () => { if (w) lines.push(w); w = 0; };
+    const walk = (n: PNode) => {
+      if (n.t === 'text') { for (let i = 0; i < n.s.length; i++) { const c = n.s.charCodeAt(i); w += c >= 0x2e80 ? 1 : c > 32 && c !== 160 ? 0.47 : w ? 0.25 : 0; } return; }
+      if (n.tag === 'br') { lines.push(w); w = 0; return; }
+      const block = !isInline(n);
+      if (block) end();
+      const had = lines.length;
+      n.children.forEach(walk);
+      if (block) { end(); if (lines.length > had && /^(p|h\d|ul|ol|blockquote|pre|figure)$/.test(n.tag)) blocks++; }
+    };
+    walk(p.node);
+    end();
+    x = { lines, blocks };
+    lengths.set(p.node, x);
+  }
+  const room = width / fs;
+  let rows = 0;
+  for (const w of x.lines) rows += Math.max(1, Math.ceil(w / room));
+  return rows * lh + (p.before ? 0 : x.blocks * 0.8 * fs);
+};
+/** The parts in bunches (see PageOf's cache): where each begins, and the end. At most 24 parts, or about 5000 letters. */
+const bunched = new WeakMap<PagePart[], number[]>();
+const bunchesOf = (all: PagePart[]) => {
+  let at = bunched.get(all);
+  if (at) return at;
+  at = [0];
+  for (let k = 0, n = 0, used = 0; k < all.length; k++) {
+    const size = textSize(all[k].node);
+    if (n && (n >= 24 || used + size > 5000)) { at.push(k); n = used = 0; }
+    n++; used += size;
+  }
+  at.push(all.length);
+  bunched.set(all, at);
+  return at;
+};
+/** A chapter with more text than this (characters) is a very long one. */
+const LONG = 60000;
+type Bunch = { a: number; z: number; before: number; mb: number; sig: string; el: ReactNode };
+function PageOf({ root, sigOf, onPartLayout, firstChars, onlyChars, near, onRest, look: _look, ...d }: Draw & { root: PEl; onPartLayout: (k: number, y: number) => void; firstChars?: number; onlyChars?: number;
+  /** The part to open at: it and those round it first, then the rest both ways (room for what's above is kept meanwhile). */
+  near?: number;
+  /** About how high what isn't drawn yet is, below what is; and whether all of it is drawn now and its height exact. */
+  onRest?: (px: number, exact: boolean) => void;
   /** Something new each time the words' looks (wordStyle, sigOf…) may have changed: the page is gone through again. */
   look: unknown }) {
   const all = partsOf(root, d.ix);
   const total = all.length;
-  const start = () => (onlyChars ? partsFor(all, 0, onlyChars) : firstChars ? partsFor(all, 0, firstChars) : total);
-  const [shown, setShown] = useState(() => ({ root, n: start() }));
-  // (A chapter beside the one read, once it's turned to, keeps what's drawn of it and goes on from there — all at once
-  // when it's opened at a place further down.)
-  const upTo = shown.root !== root ? start() : !onlyChars && !firstChars ? total : shown.n;
+  const { width: winW } = useWindowDimensions();
+  const lineW = lineWidth(winW), lh = d.fontSize * (d.zh ? 1.9 : 1.75);
+  const back = (from: number, budget: number) => { let k = from, used = 0; while (k > 0 && used < budget) used += textSize(all[--k].node) + 100; return k; };
+  const start = (): [number, number] => (onlyChars ? [0, partsFor(all, 0, onlyChars)] : firstChars ? [0, partsFor(all, 0, firstChars)]
+    : near != null && web ? [back(near, 2500), partsFor(all, near, 4500)] : [0, total]);
+  const at = near != null && web ? near : firstChars ? 0 : null; // (what must be drawn first)
+  const [shown, setShown] = useState(() => ({ root, r: start() }));
+  // (A chapter beside the one read, once it's turned to, keeps what's drawn of it and goes on from there — unless it's
+  // opened at a place that isn't drawn yet.)
+  const whole = !onlyChars && at == null;
+  const [from, upTo] = shown.root !== root ? start() : whole ? [0, total] : at != null && !onlyChars && (at < shown.r[0] || at >= shown.r[1]) ? start() : shown.r;
+  const budget = useRef(8000), began = useRef(0);
   useEffect(() => {
-    if (shown.root !== root || shown.n !== upTo) { setShown({ root, n: upTo }); return; }
-    if (onlyChars || upTo >= total) return;
-    const id = setTimeout(() => setShown((x) => (x.root === root ? { root, n: partsFor(all, x.n, web ? 12000 : 6000) } : x)), 16);
+    // (Each step about as much as is drawn in 40 ms on this device.)
+    if (began.current) { const took = performance.now() - began.current; began.current = 0; budget.current = Math.max(3000, Math.min(30000, budget.current * Math.max(0.5, Math.min(2, 40 / took)))); }
+    if (shown.root !== root || shown.r[0] !== from || shown.r[1] !== upTo) { setShown({ root, r: [from, upTo] }); return; }
+    if (onlyChars || (!from && upTo >= total)) return;
+    const id = setTimeout(() => {
+      began.current = performance.now();
+      const n = from && upTo < total ? budget.current / 2 : budget.current;
+      setShown({ root, r: [from ? back(from, n) : 0, upTo < total ? partsFor(all, upTo, n) : total] });
+    }, 16);
     return () => clearTimeout(id);
-  }, [shown, upTo, total, root, onlyChars]);
-  // (Each part drawn afresh when its look changes; its margins collapse with the parts beside it, the first's top kept.)
-  const parts = upTo >= total ? all : all.slice(0, upTo);
-  const sigs = parts.map((p) => `${sigOf(p.span)}|${d.fontSize}|${d.c.scheme}|${d.zh}|${wordPress.byTarget}`);
+  }, [shown, from, upTo, total, root, onlyChars]);
+  // (About how high the parts are, added up: room is kept above what's drawn, and the reader told how much is below.)
+  const highTo = useMemo(() => {
+    if (whole) return null;
+    const sums = new Float64Array(total + 1);
+    for (let k = 0; k < total; k++) sums[k + 1] = sums[k] + estimate(all[k], lineW, d.fontSize, lh);
+    return sums;
+  }, [all, lineW, lh, whole]);
+  // (A very long chapter's bunches are laid out by the browser only as they come near the screen, each holding about its
+  // height until then: all of a 200,000 px chapter laid out took four times as long. Shorter ones are laid out whole, so
+  // a share of the way down is exact.)
+  const long = useMemo(() => all.reduce((x, p) => x + textSize(p.node), 0) > LONG, [all]);
+  const above = highTo && from ? Math.round(highTo[from]) : 0;
+  useEffect(() => { onRest?.(highTo ? highTo[total] - highTo[upTo] : 0, !from && upTo >= total && !long); }, [from, upTo, highTo, long]);
   // A part is laid out (drawPart) only when its look changed — the same rule `Part` redraws by — so the reader's other
-  // renders (the bars, the selection's handles, the progress) don't lay out the whole chapter again for nothing.
-  const cache = useRef<{ root: PEl | null; parts: Map<number, { sig: string; drawn: Drawn | null }> }>({ root: null, parts: new Map() });
-  if (cache.current.root !== root) cache.current = { root, parts: new Map() };
-  const drawn = parts.map((n, k) => {
+  // renders (the bars, the selection's handles, the progress) don't lay out the whole chapter again for nothing. And the
+  // parts are in bunches: a bunch whose parts are as they were is the very same element, so a step that adds a few lines
+  // to a long chapter costs those few lines, not a pass over the thousands already there.
+  const now = [root, d.ix, _look, d.c, d.fontSize, d.zh, wordPress.byTarget];
+  const cache = useRef<{ for: unknown[]; parts: Map<number, { sig: string; drawn: Drawn | null }>; bunches: Map<number, Bunch> }>({ for: [], parts: new Map(), bunches: new Map() });
+  if (cache.current.for[0] !== root) cache.current = { for: now, parts: new Map(), bunches: new Map() };
+  const same = web && cache.current.for.every((x, i) => x === now[i]);
+  cache.current.for = now;
+  const sigFor = (k: number) => `${sigOf(all[k].span)}|${d.fontSize}|${d.c.scheme}|${d.zh}|${wordPress.byTarget}`;
+  const draw = (k: number, sig: string) => {
     const hit = cache.current.parts.get(k);
-    if (hit && hit.sig === sigs[k]) return hit.drawn;
-    const made = drawPart(n.node, { ...d, sigOf }, k);
+    if (hit && hit.sig === sig) return hit.drawn;
+    const n = all[k], made = drawPart(n.node, { ...d, sigOf }, k);
+    // (Its margins collapse with the parts beside it, the first's top kept.)
     const fresh = made && (n.after || n.before) ? { el: made.el, mt: n.after ? 0 : made.mt, mb: n.before ? 0 : made.mb } : made;
-    cache.current.parts.set(k, { sig: sigs[k], drawn: fresh });
+    cache.current.parts.set(k, { sig, drawn: fresh });
     return fresh;
-  });
-  let prevMb = 0, first = true;
+  };
+  const rows: ReactNode[] = [];
+  let mb = -1; // (the bottom margin of the part before; -1: there's none)
+  const ends = bunchesOf(all);
+  for (let j = 0; j + 1 < ends.length && ends[j] < upTo; j++) {
+    if (ends[j + 1] <= from) continue;
+    const a = Math.max(from, ends[j]), z = Math.min(upTo, ends[j + 1]), hit = cache.current.bunches.get(j);
+    const fits = !!hit && hit.a === a && hit.z === z && hit.before === mb;
+    if (fits && same) { rows.push(hit.el); mb = hit.mb; continue; }
+    const sigs: string[] = [];
+    for (let k = a; k < z; k++) sigs.push(sigFor(k));
+    const sig = sigs.join('\n');
+    if (fits && hit.sig === sig) { rows.push(hit.el); mb = hit.mb; continue; }
+    const before = mb, kids: ReactNode[] = [];
+    for (let k = a; k < z; k++) {
+      const p = draw(k, sigs[k - a]);
+      if (!p) continue;
+      kids.push(<Part key={k} k={k} drawn={p} mt={mb < 0 ? p.mt : Math.max(mb, p.mt)} sig={sigs[k - a]} page={root} onLayout={(e) => onPartLayout(k, e.nativeEvent.layout.y)} />);
+      mb = p.mb;
+    }
+    // (`auto`: once it's been laid out, its real height — not that of a bunch still being filled.)
+    const el = web ? <View key={j} style={long && highTo ? ([styles.bunch, { containIntrinsicSize: `${a === ends[j] && z === ends[j + 1] ? 'auto ' : ''}${Math.round(highTo[z] - highTo[a])}px` }] as object) : undefined}>{kids}</View> : <Fragment key={j}>{kids}</Fragment>;
+    cache.current.bunches.set(j, { a, z, before, mb, sig, el });
+    rows.push(el);
+  }
   return (
     <View>
-      {drawn.map((p, k) => {
-        if (!p) return null;
-        const mt = first ? p.mt : Math.max(prevMb, p.mt);
-        first = false;
-        prevMb = p.mb;
-        return <Part key={k} k={k} drawn={p} mt={mt} sig={sigs[k]} page={root} onLayout={(e) => onPartLayout(k, e.nativeEvent.layout.y)} />;
-      })}
+      {above ? <View style={{ height: above }} /> : null}
+      {rows}
       {/* (the last margin meets the chapter buttons' 28px above them: only what's more) */}
-      <View style={{ height: Math.max(0, prevMb - 28) }} />
+      <View style={{ height: Math.max(0, mb - 28) }} />
     </View>
   );
 }
@@ -394,6 +500,8 @@ export { BOOK_BLOCKS };
 export const NAV_FONT = UI_FONT;
 const styles = StyleSheet.create({
   quote: { borderLeftWidth: 3 },
+  // (6 either side: what sticks out of the text — a highlight's ends — isn't cut off at the bunch's edge)
+  bunch: { contentVisibility: 'auto', marginHorizontal: -6, paddingHorizontal: 6 } as object,
   row: { flexDirection: 'row' },
   cell: { flex: 1, borderWidth: 1, paddingVertical: 4, paddingHorizontal: 8 },
   table: { alignSelf: 'flex-start', maxWidth: '100%' },

@@ -12,7 +12,8 @@ import { openEbook, openText, type Ebook } from './epub';
 import { fetchLocal, libraryApi, localBooks, sendLocal, setLocalUser } from './local';
 
 export type Format = 'epub' | 'mobi' | 'pdf' | 'txt';
-export type BookPosition = { chapter: number; frac: number; progress?: number | null };
+/** (blk, word: the word at the top of the page) */
+export type BookPosition = { chapter: number; frac: number; progress?: number | null; blk?: number | null; word?: number | null };
 export type ShelfBook = {
   id: string; title: string; author: string; format: Format; size: number; hasCover: boolean; sha256: string | null;
   position: BookPosition | null; createdAt: number; openedAt: number | null; year: number | null; opens: number; folderId: string | null;
@@ -160,6 +161,8 @@ export function openShelfBook(server: string, b: ShelfBook): Promise<Ebook> {
       writeCachedBook(b.id, version, u8);
       return u8;
     };
+    // (The last few books opened are kept ready, no more: each holds its whole file.)
+    for (const id of [...opened.keys()].slice(0, Math.max(0, opened.size - 2))) { opened.delete(id); openedNow.delete(id); }
     p = bytes().then((u8) => (b.format === 'txt' ? openText(u8, b.title) : openEbook(u8)))
       .then((e) => { openedNow.set(b.id, e); return e; });
     opened.set(b.id, p);

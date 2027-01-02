@@ -6,6 +6,7 @@
 //   screen inside a tab to the tab, a tab to the one on its left); from the right, on to the tab on the right.
 import { useColors } from '../theme';
 import { goNow, nowAt } from '../lib/back';
+import { guardTouches } from '../lib/touchGuard';
 import { t } from '../lib/i18n';
 import { shell } from '../lib/shell';
 import { watchForNewApk } from '../lib/newApk';
@@ -97,6 +98,7 @@ export function WebApp() {
 
   useEffect(() => {
     startPwa({ canReload: () => !anyOpen() && !uploadsBusy() && !UNSAVED.test(pathRef.current) });
+    guardTouches();
     // Android's back, from the Android app (shell/): what it does is in lib/back.ts.
     if (Platform.OS === 'web' && typeof window !== 'undefined') (window as any).__bsBack = () => goNow(!!userRef.current, () => toast(t('Go back again to leave the app')));
     watchForNewApk(() => serverRef.current); // (a new APK on our server: offered once a day)

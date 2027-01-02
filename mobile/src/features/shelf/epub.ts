@@ -2,7 +2,8 @@
 // public/epub.js. Book pages are never shown as HTML: each is rebuilt from an allowlist of elements into a small page
 // tree (PNode) that the reader draws with React Native views, so nothing in a book file can run code or style the app.
 import { decodeText, imageType } from './bytes';
-import { attr, body as bodyOf, byTag, elementChildren, parseDoc, textContent, type DElement, type DNode } from './dom';
+import { slices, type Slices } from '../../lib/slices';
+import { attr, body as bodyOf, byTag, elementChildren, parseDoc, parseDocInSlices, textContent, type DElement, type DNode } from './dom';
 import { decodeMobi, isMobi } from './mobi';
 import { openZip, type Zip } from './zip';
 
@@ -168,9 +169,21 @@ const DROP = new Set(['script', 'style', 'head', 'title', 'meta', 'link', 'ifram
   'textarea', 'noscript', 'template', 'audio', 'video', 'canvas', 'math']);
 
 export async function renderEpubPage(zip: Zip, file: string, xml: boolean): Promise<PEl> {
-  const doc = parseDoc((await zip.text(file)) || '', { xml });
+  const s = slices();
+  const doc = await parseDocInSlices((await zip.text(file)) || '', { xml }, s);
   const root = bodyOf(doc);
-  const conv = (node: DNode): PNode[] => {
+  const conv = (node: DNode): PNode[] => before(node) || wrap(node as DElement, (node as DElement).children.flatMap(conv));
+  // (An element with much in it — the chapter's box, or its one giant paragraph — a slice at a time.)
+  const convSlowly = async (nodes: DNode[]): Promise<PNode[]> => {
+    const out: PNode[] = [];
+    for (const n of nodes) {
+      if (s.due()) await s.rest();
+      const at = n.type !== 'text' && n.children.length > 24 && !before(n) ? wrap(n, await convSlowly(n.children)) : conv(n);
+      for (const x of at) out.push(x);
+    }
+    return out;
+  };
+  const before = (node: DNode): PNode[] | null => {
     if (node.type === 'text') return [{ t: 'text', s: node.value }];
     const tag = node.local;
     if (DROP.has(tag)) return [];
@@ -179,8 +192,10 @@ export async function renderEpubPage(zip: Zip, file: string, xml: boolean): Prom
       return [{ t: 'el', tag: 'img', children: [], alt: node.attrs.alt || '', ...(src && !/^[a-z]+:/i.test(src) ? { img: resolvePath(file, src) } : {}) }];
     }
     if (tag === 'svg') { const img = byTag(node, 'image')[0]; return img ? conv(img) : []; }
-    const kids = node.children.flatMap(conv);
-    const id = node.attrs.id;
+    return null;
+  };
+  const wrap = (node: DElement, kids: PNode[]): PNode[] => {
+    const tag = node.local, id = node.attrs.id;
     let el: PEl | null = null;
     if (tag === 'a') {
       const href = attr(node, 'href') || '';
@@ -199,7 +214,7 @@ export async function renderEpubPage(zip: Zip, file: string, xml: boolean): Prom
     // (any other element: its contents, and a mark where its id was)
     return id ? [{ t: 'el', tag: 'span', id, children: [] }, ...kids] : kids;
   };
-  return { t: 'el', tag: 'body', children: root.children.flatMap(conv) };
+  return { t: 'el', tag: 'body', children: await convSlowly(root.children) };
 }
 
 /* ----- Plain text ----- */
@@ -275,11 +290,20 @@ export type Indexed = {
 
 const hasBlockInside = (el: PEl): boolean => el.children.some((c) => c.t === 'el' && (BOOK_BLOCKS.has(c.tag) || hasBlockInside(c)));
 export function indexPage(root: PEl): Indexed {
+  const steps = indexing(root);
+  for (;;) { const x = steps.next(); if (x.done) return x.value; }
+}
+/** The same, a slice at a time. */
+export async function indexInSlices(root: PEl, s: Slices = slices()): Promise<Indexed> {
+  const steps = indexing(root);
+  for (;;) { const x = steps.next(); if (x.done) return x.value; if (s.due()) await s.rest(); }
+}
+function* indexing(root: PEl): Generator<void, Indexed> {
   const blockOf = new Map<PEl, number>();
   const tokensOf = new Map<PText, { blk: number; toks: Tok[] }>();
   const words: Word[][] = [];
   const texts: string[] = [];
-  const walk = (el: PEl) => {
+  const walk = function* (el: PEl): Generator<void> {
     for (const c of el.children) {
       if (c.t !== 'el') continue;
       if (BOOK_BLOCKS.has(c.tag) && !hasBlockInside(c)) {
@@ -302,13 +326,14 @@ export function indexPage(root: PEl): Indexed {
           } else if (n.tag === 'br') text += ' ';
           else n.children.forEach(inner);
         };
-        c.children.forEach(inner);
+        for (let i = 0; i < c.children.length; i++) { inner(c.children[i]); if (i % 20 === 19) yield; }
         words.push(list);
         texts.push(clean(text));
-      } else walk(c);
+        yield;
+      } else yield* walk(c);
     }
   };
-  walk(root);
+  yield* walk(root);
   return { blockOf, tokensOf, words, texts };
 }
 

@@ -31,6 +31,7 @@ const ZH: Record<string, string> = {
   'Add a Bible from an EPUB you own. The app reads its books, chapters and verses and shows you what it found first.':
     '从你拥有的 EPUB 添加圣经。应用会读出其中的书卷、章和节，先给你看找到的内容。',
   'Note from': '笔记来自',
+  "Couldn't load your shelf. Try again when connected.": '无法载入书架，请联网后再试。',
 };
 
 export function t(s: string) {

@@ -362,10 +362,10 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
     const json = main.length ? JSON.stringify({ main, alt }) : null;
     return json && json.length <= 12000 ? json : null;
   }
+  const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
   function validateNote(b, me) {
     const book = ALL_BOOKS.find((x) => x.id === b.book);
     if (!book) throw new HttpError(400, 'Unknown book');
-    const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
     if (!int(b.chapter, 1, maxChapters(book))) throw new HttpError(400, 'Invalid chapter');
     for (const p of [b.start, b.end]) {
       if (!p || !int(p.verse, 1, 200) || !int(p.word, 0, 3000)) throw new HttpError(400, 'Invalid selection');
@@ -888,7 +888,9 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
         const p = body.position;
         if (!p || !Number.isInteger(p.chapter) || p.chapter < 0 || p.chapter > 100000 || typeof p.frac !== 'number' || !(p.frac >= 0 && p.frac <= 1)
           || (p.progress != null && !(p.progress >= 0 && p.progress <= 1))) throw new HttpError(400, 'Invalid position');
-        stmt.setLibraryPosition.run(JSON.stringify({ chapter: p.chapter, frac: p.frac, progress: p.progress ?? null }), now(), id, me.id);
+        // (blk, word: the word at the top of the page, so the book opens at just that line.)
+        const at = int(p.blk, 1, 1000000) && int(p.word, 0, 10000000) ? { blk: p.blk, word: p.word } : {};
+        stmt.setLibraryPosition.run(JSON.stringify({ chapter: p.chapter, frac: p.frac, progress: p.progress ?? null, ...at }), now(), id, me.id);
       }
       // (For sorting: the year the book gives, and one more time it's been opened.)
       if ('year' in body) {
@@ -913,7 +915,6 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       myBook(me, String(b.lib || ''));
       const old = stmt.libraryNote.get(id);
       if (old && old.user_id !== me.id) throw new HttpError(404, 'Note not found');
-      const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
       if (!int(b.chapter, 0, 100000)) throw new HttpError(400, 'Invalid chapter');
       for (const p of [b.start, b.end]) if (!p || !int(p.verse, 0, 1000000) || !int(p.word, 0, 1000000)) throw new HttpError(400, 'Invalid selection');
       if (b.end.verse < b.start.verse || (b.end.verse === b.start.verse && b.end.word < b.start.word)) throw new HttpError(400, 'Selection end is before start');
@@ -985,6 +986,7 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
         book: String(b.book ?? '').slice(0, 64), chapter: Number.isInteger(b.chapter) && b.chapter >= 0 && b.chapter <= 100000 ? b.chapter : null,
         verse: Number.isInteger(b.verse) && b.verse > 0 && b.verse <= 1000 ? b.verse : null,
         frac: typeof b.frac === 'number' && b.frac >= 0 && b.frac <= 1 ? b.frac : null,
+        ...(int(b.blk, 1, 1000000) && int(b.word, 0, 10000000) ? { blk: b.blk, word: b.word } : {}), // (the word at the top)
         version: b.version ? String(b.version).slice(0, 64) : null,
         label: cleanText(b.label, 120), title: cleanText(b.title, 200), createdAt: Number.isInteger(b.createdAt) ? b.createdAt : now(),
       })).filter((b) => b.id && b.kind && b.book && b.chapter != null);

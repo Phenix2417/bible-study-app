@@ -31,14 +31,15 @@ const options = (server: string) => ({ cMapUrl: `${server}/vendor/pdfjs/cmaps/`,
 export async function openShelfPdf(server: string, id: string, version?: string) {
   // (one kept in this browser for reading offline: from there, whole)
   const kept = version ? await readCachedBook(id, version) : null;
-  if (kept) return openPdfBytes(server, kept);
+  if (kept) return openPdfBytes(server, kept, true);
   const lib = await loadPdfjs(server);
   const token = await getToken();
   return lib.getDocument({ url: `${server}/api/library/${id}/file`, httpHeaders: token ? { Authorization: `Bearer ${token}` } : {},
     disableAutoFetch: true, disableStream: true, rangeChunkSize: 262144, ...options(server) }).promise;
 }
-export async function openPdfBytes(server: string, bytes: Uint8Array) {
-  return (await loadPdfjs(server)).getDocument({ data: bytes.slice(0), ...options(server) }).promise;
+/** `own`: these bytes are no one else's (PDF.js takes them over; a copy of a big book's file is saved). */
+export async function openPdfBytes(server: string, bytes: Uint8Array, own = false) {
+  return (await loadPdfjs(server)).getDocument({ data: own ? bytes : bytes.slice(0), ...options(server) }).promise;
 }
 
 /** Draw one page into a canvas `width` CSS pixels wide (sharp on this screen). */

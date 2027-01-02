@@ -1,13 +1,13 @@
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BookOptions } from '../../../features/shelf/BookOptions';
 import { deleteFolder, renameFolder } from '../../../features/shelf/folders';
 import { libraryApi } from '../../../features/shelf/local';
 import { BookTile, booksCount, FolderOptions, SortSheet, openBook, useShelfSort, useTileWidth } from '../../../features/shelf/ShelfScreen';
-import { folderOf, sortShelf, useShelf, type ShelfBook } from '../../../features/shelf/store';
+import { folderOf, loadLibrary, sortShelf, startShelf, useShelf, type ShelfBook } from '../../../features/shelf/store';
 import { t } from '../../../features/shelf/strings';
 import { BarMoreBtn, font, TitleBar } from '../../../features/shelf/ui';
 import { useLang } from '../../../lib/i18n';
@@ -30,9 +30,21 @@ export default function FolderScreen() {
   const [options, setOptions] = useState<ShelfBook | null>(null);
   const f = shelf.folders.find((x) => x.id === id);
   const [folderOptions, setFolderOptions] = useState(openOptions === '1');
+  // (Opened straight here — the app reloaded on this page, for an update say — the shelf isn't read yet: it was blank.)
+  const uid = app.user?.id;
+  useEffect(() => {
+    if (shelf.books || !uid) return;
+    startShelf(uid).then(() => loadLibrary(ctx)).catch(() => {});
+  }, [uid]);
   useEffect(() => { if (shelf.books && !f) back(); }, [f, shelf.books]);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/shelf'));
-  if (!f) return <Stack.Screen options={{ headerShown: false, animation: 'none' }} />;
+  if (!f) return (
+    <View style={{ flex: 1, backgroundColor: c.background }}>
+      <Stack.Screen options={{ headerShown: false, animation: 'none' }} />
+      <TitleBar onBack={back} backLabel="Back to shelf" title="" />
+      {shelf.failed ? <Text style={[font(14), { color: c.muted, margin: 20 }]}>{t("Couldn't load your shelf. Try again when connected.")}</Text> : <ActivityIndicator color={c.primary} style={{ marginTop: 40 }} />}
+    </View>
+  );
   const books = sortShelf((shelf.books || []).filter((b) => folderOf(b) === f.id), sort);
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>

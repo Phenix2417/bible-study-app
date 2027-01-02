@@ -4,12 +4,33 @@
 import { decodeHTML } from 'entities';
 import { Parser } from 'htmlparser2';
 
+import type { Slices } from '../../lib/slices';
+
 export type DText = { type: 'text'; value: string; parent: DElement | null };
 export type DElement = { type: 'el'; name: string; local: string; attrs: Record<string, string>; children: DNode[]; parent: DElement | null };
 export type DNode = DText | DElement;
 
 /** Parse a page. xml: an XHTML / XML file (self-closing tags kept, namespaced names as written); else as HTML. */
-export function parseDoc(text: string, { xml = true }: { xml?: boolean } = {}): DElement {
+export function parseDoc(text: string, opts: { xml?: boolean } = {}): DElement {
+  const { parser, root } = builder(opts);
+  parser.write(text);
+  parser.end();
+  return root;
+}
+/** The same, a slice at a time (cut after a tag, never inside one or inside an &entity;). */
+export async function parseDocInSlices(text: string, opts: { xml?: boolean }, s: Slices): Promise<DElement> {
+  const { parser, root } = builder(opts);
+  for (let i = 0; i < text.length; ) {
+    let z = Math.min(text.length, i + 12000);
+    if (z < text.length) { const cut = text.lastIndexOf('>', z); z = cut >= i ? cut + 1 : text.indexOf('>', z) + 1 || text.length; }
+    parser.write(text.slice(i, z));
+    i = z;
+    if (s.due()) await s.rest();
+  }
+  parser.end();
+  return root;
+}
+function builder({ xml = true }: { xml?: boolean }) {
   const root: DElement = { type: 'el', name: '#document', local: '#document', attrs: {}, children: [], parent: null };
   let cur = root;
   const decode = (s: string) => (xml && s.includes('&') ? decodeHTML(s) : s);
@@ -33,9 +54,7 @@ export function parseDoc(text: string, { xml = true }: { xml?: boolean } = {}): 
     },
     xml ? { xmlMode: true, decodeEntities: false, recognizeSelfClosing: true, recognizeCDATA: true } : { lowerCaseTags: true, lowerCaseAttributeNames: true, recognizeSelfClosing: true },
   );
-  parser.write(text);
-  parser.end();
-  return root;
+  return { parser, root };
 }
 
 /** Every element with this local name (any namespace), in document order. */

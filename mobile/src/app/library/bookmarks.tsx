@@ -43,7 +43,7 @@ export default function ShelfBookmarks() {
     const b = bookById(x.book);
     if (!b) return;
     if (lib && router.canGoBack()) router.back();
-    setTimeout(() => openBook(b, { chapter: x.chapter, frac: x.frac || 0 }), lib ? 50 : 0);
+    setTimeout(() => openBook(b, { chapter: x.chapter, frac: x.frac || 0, ...(x.blk ? { block: x.blk, word: x.word || 0 } : null) }), lib ? 50 : 0);
   };
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>

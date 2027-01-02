@@ -627,7 +627,7 @@ export function createPdfEngine({ root, lib, doc, start = 1, post, opts = {} }) 
   const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
   pages.addEventListener('touchstart', (e) => {
     if (e.touches.length === 2) { clearTimeout(tapTimer); clearTimeout(longTimer); down = null; pinch = { d: dist(e.touches), z: zoom, mid: mid(e.touches) }; e.preventDefault(); return; }
-    const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now(), hadSel: !!sel };
+    const t = e.touches[0]; down = { x: t.clientX, y: t.clientY, time: Date.now(), hadSel: !!sel, page: goal ?? pageAt() };
     const sheet = sheets[at - 1];
     if (zoom > 1 && sheet) {
       const pg = sheet.firstChild, scale = pg.offsetWidth / (window.innerWidth * 0.875);
@@ -678,6 +678,15 @@ export function createPdfEngine({ root, lib, doc, start = 1, post, opts = {} }) 
     if (down?.long) { down = null; stopDrag(); return; }
     const t = e.changedTouches[0];
     if (down?.panning) { down = null; return; }
+    // (A slow swipe turns too, once it's gone as far as the books' — by itself the browser goes back unless it's over half
+    // the screen or quick, and the page seemed stuck.)
+    const sx = down ? t.clientX - down.x : 0, sy = down ? t.clientY - down.y : 0;
+    if (zoom <= 1 && !down?.hadSel && Math.abs(sx) > 75 && Math.abs(sx) > Math.abs(sy) * 1.5) {
+      const to = down.page - 1 + (sx < 0 ? 1 : -1);
+      down = null;
+      if (to >= 0 && to < doc.numPages) pages.scrollTo({ left: to * pages.clientWidth, behavior: 'smooth' });
+      return;
+    }
     if (!down || Date.now() - down.time > 350 || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 10) { down = null; return; }
     const hadSel = down.hadSel;
     down = null; lastTap = Date.now(); lastTapAt = [t.clientX, t.clientY];

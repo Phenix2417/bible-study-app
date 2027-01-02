@@ -25,6 +25,8 @@ function piecesOf(ix: Indexed): Pieces {
   known.set(ix, p);
   return p;
 }
+/** (ahead of drawing, so the first piece drawn needn't count them all) */
+export const countPieces = (ix: Indexed) => { piecesOf(ix); };
 /** What data-t says for a piece of text. */
 export const pieceId = (ix: Indexed, node: PText, blk: number) => `${blk}.${piecesOf(ix).n.get(node)}`;
 /** A token as it's shown: a run of spaces or line ends is one space. */
@@ -95,7 +97,15 @@ export function wordAtPoint(ix: Indexed | null, x: number, y: number, root: HTML
   if (!on) {
     if (!near) return null;
     let best = Infinity;
-    for (const el of root.querySelectorAll<HTMLElement>('[data-t]')) {
+    // (Among the parts of the page nearest in height only: asking for a box in one not drawn yet makes the browser lay it out.)
+    let parts: HTMLElement[] = [], least = Infinity;
+    for (const el of root.querySelectorAll<HTMLElement>('[data-part]')) {
+      const b = el.getBoundingClientRect();
+      if (!b.height) continue;
+      const d = y < b.top ? b.top - y : y > b.bottom ? y - b.bottom : 0;
+      if (d < least) { least = d; parts = [el]; } else if (d === least) parts.push(el);
+    }
+    for (const el of parts.flatMap((p) => [...p.querySelectorAll<HTMLElement>('[data-t]')])) {
       const b = el.getBoundingClientRect();
       if (!b.height) continue;
       const d = (y < b.top ? b.top - y : y > b.bottom ? y - b.bottom : 0) * 4 + (x < b.left ? b.left - x : x > b.right ? x - b.right : 0);

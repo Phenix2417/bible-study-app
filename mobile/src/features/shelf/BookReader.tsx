@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useScreenBack } from '../../lib/back';
 import { usePageStrip } from '../../lib/pageStrip';
+import { slices } from '../../lib/slices';
 import { cmpPlace, inRange, newId, type Color, type Place } from '../../lib/bible';
 import { getLang, useLang } from '../../lib/i18n';
 import { extend, type Selection } from '../../lib/selection';
@@ -25,20 +26,20 @@ import { bibleOnShelf, bibleVersionsOf, openBibleVersions } from './bibleShelf';
 import { BookNoteEditor } from './BookNoteEditor';
 import { InfoRows } from './BookOptions';
 import { bookmarkAt, loadBookmarks, toggleBookmark, useBookmarks } from './bookmarks';
-import { indexPage, quoteIn, type Ebook, type PEl } from './epub';
+import { indexInSlices, indexPage, quoteIn, type Ebook, type PEl } from './epub';
 import { shelfHooks } from './hooks';
 import { useLiveFriendNotes } from './liveNotes';
 import { libraryApi } from './local';
 import { BookNoteCard, noteTime } from './noteCards';
-import { PageView, partOfAnchor, partsOf, wordPress, type Span } from './PageView';
+import { PageView, partAtShare, partOfAnchor, partsOf, wordPress, type Span } from './PageView';
 import {
   BottomBar, ContentsList, EASE, GesturesSheet, GoToSheet, Handle, ProgressLine, ReaderPage, RunningHead, SelectionBubble, SizePanel, TopBarSlide,
   pctText, useBarsAnim, type BubblePlace,
 } from './readerChrome';
 import { makeCover, uploadCover } from './addBooks';
-import { deleteBookNote, forgetCover, loadCover, loadBookNotes, loadFriendBookNotes, openShelfBook, patchBook, saveBookNote, shelfOpenError, useShelf, yearOf, type BookNote, type ShelfBook } from './store';
+import { deleteBookNote, forgetCover, loadCover, loadBookNotes, loadFriendBookNotes, openShelfBook, patchBook, saveBookNote, shelfOpenError, useShelf, yearOf, type BookNote, type BookPosition, type ShelfBook } from './store';
 import { t } from './strings';
-import { wordAtPoint, wordBoxes, type Pt } from './pageWords';
+import { countPieces, wordAtPoint, wordBoxes, type Pt } from './pageWords';
 import { BarBtn, BarMoreBtn, confirmSheet, font, mix, MoreBtn, Sheet, TextBtn, TitleBar, toast, UI_FONT, type MenuEntry } from './ui';
 import { Icon } from '../../components/Icon';
 
@@ -57,6 +58,8 @@ const tick = () => { if (native) Haptics.selectionAsync().catch(() => {}); };
 const covers = (n: BookNote, p: Place) => inRange(p, n.start, n.end);
 export const chapterLabel = (i: number) => t(`Chapter ${i + 1}`);
 const LONG_PRESS_MS = 400;
+/** How far down the screen the line a book opens at stands (below the quiet line of book and chapter). */
+const TOP_LINE = 56;
 const EASE_OUT: [number, number, number, number] = [0, 0, 0.58, 1]; // (CSS's ease-out)
 const EASE_CSS: [number, number, number, number] = [0.25, 0.1, 0.25, 1];
 // (A page's index of blocks and words, made once: the chapter beside this one and then this one share it.)
@@ -77,6 +80,9 @@ export const GESTURES_BOOK: [string, string][] = [
   ['Tap a link', 'Go to that place in the book'],
 ];
 
+/** A chapter's scroller: where it is, its heights, about how much isn't drawn yet below, and whether all
+ * of it is drawn and its height exact (a very long chapter's never is: see PageView). */
+type Geo = { y: number; contentH: number; viewH: number; rest: number; drawn: boolean };
 export type OpenAt = { chapter: number; frac?: number; block?: number; word?: number };
 export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null }) {
   const c = useColors();
@@ -114,14 +120,18 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
   const content = useRef<ViewInstance | null>(null);
   const scrolls = useRef(new Map<number, ScrollViewInstance>());
   const contents = useRef(new Map<number, ViewInstance>());
-  const geos = useRef(new Map<number, { y: number; contentH: number; viewH: number }>());
-  const geoOf = (k: number) => { let g = geos.current.get(k); if (!g) { g = { y: 0, contentH: 0, viewH: 0 }; geos.current.set(k, g); } return g; };
+  const geos = useRef(new Map<number, Geo>());
+  const geoOf = (k: number) => { let g = geos.current.get(k); if (!g) { g = { y: 0, contentH: 0, viewH: 0, rest: 0, drawn: !web }; geos.current.set(k, g); } return g; };
   const partY = useRef<number[]>([]);
-  const geo = useRef({ y: 0, contentH: 0, viewH: 0 });
+  const geo = useRef<Geo>({ y: 0, contentH: 0, viewH: 0, rest: 0, drawn: !web });
   geo.current = geoOf(chapter);
+  // Where to be in the chapter, until the finger moves the page: the text settles there as it's drawn. (`frac`: a share of
+  // the whole height, known only once all of it is drawn — `part` is about where that is, meanwhile.)
   const target = useRef<{ frac?: number; part?: number; blk?: number; word?: number } | null>({ frac: at?.frac ?? (at ? 0 : b.position?.frac ?? 0) });
-  const blockTarget = useRef<number>(at?.block || 0);
-  const wordTarget = useRef(at?.word || 0);
+  const blockTarget = useRef<number>(at?.block || (at ? 0 : b.position?.blk || 0));
+  const anchorTarget = useRef('');
+  const wordTarget = useRef(at ? at.word || 0 : b.position?.word || 0);
+  const [went, setWent] = useState(0); // (each jump made in the chapter on screen)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const opened = useRef(false);
   const settlingUntil = useRef(0);
@@ -161,7 +171,11 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
   const getPage = (bk: Ebook, i: number) => {
     let p = pending.current.get(i);
     if (!p) {
-      p = bk.render(i).then((pg) => { pages.current.set(i, pg); pagesReady((n) => n + 1); return pg; });
+      p = bk.render(i).then(async (pg) => {
+        // (Its blocks and words counted here, a slice at a time, so drawing it has nothing heavy left to do first.)
+        if (web) { const s = slices(), x = await indexInSlices(pg, s); indexed.set(pg, x); await s.rest(); partsOf(pg, x); await s.rest(); countPieces(x); await s.rest(); }
+        pages.current.set(i, pg); pagesReady((n) => n + 1); return pg;
+      });
       pending.current.set(i, p);
       p.catch(() => pending.current.delete(i));
     }
@@ -188,17 +202,41 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
   const ix = useMemo(() => (page ? indexOnce(page) : null), [page]);
   const partOfBlock = (blk: number, word = 0) => (page && ix ? partsOf(page, ix).findIndex(({ span: [a, z, , w] }) => blk >= a && blk <= z && (w == null || word <= w)) : -1);
 
+  // (The part a chapter opens at — the place asked for, or kept: drawn first, then the rest both ways.)
+  const near = useMemo(() => {
+    if (!page || !ix || !web) return undefined;
+    const tg = target.current, blk = blockTarget.current;
+    const k = blk ? partOfBlock(blk, wordTarget.current) : anchorTarget.current ? partOfAnchor(page, ix, anchorTarget.current) : tg?.part ?? (tg?.frac ? partAtShare(page, ix, tg.frac, winW, fontSize, getLang() === 'zh') : 0);
+    if (tg?.frac && !blk && !anchorTarget.current) tg.part = k;
+    return k > 0 ? k : undefined;
+  }, [page, went]);
+
   const where = useCallback(() => {
-    const { y, contentH, viewH } = geo.current;
-    const frac = Math.min(1, Math.max(0, y / Math.max(1, contentH - viewH)));
+    const { y, contentH, viewH, rest, drawn } = geo.current, tg = target.current;
+    const frac = tg?.frac && !drawn ? tg.frac : Math.min(1, Math.max(0, y / Math.max(1, contentH + rest - viewH)));
     const n = book?.chapters.length || 1;
     return { chapter, frac, progress: Math.min(1, (chapter + frac) / n) };
   }, [book, chapter]);
+  /** The same with the word at the top of the page, for coming back to just that line. */
+  const whereExactly = () => {
+    const root = web ? (content.current as unknown as HTMLElement | null) : null;
+    const top = root && ix && geo.current.y > 12 && !(target.current?.frac && !geo.current.drawn) ? wordAtPoint(ix, root.getBoundingClientRect().left + 30, TOP_LINE + 4, root, true) : null;
+    return { ...where(), ...(top ? { blk: top.verse, word: top.word } : null) };
+  };
+  const whereRef = useRef(whereExactly);
+  whereRef.current = whereExactly;
+  // (Another text size: the same line stays at the top.)
+  const lastSize = useRef(fontSize);
+  if (lastSize.current !== fontSize) {
+    lastSize.current = fontSize;
+    const { blk, word = 0 } = whereExactly() as BookPosition;
+    target.current = blk ? { part: partOfBlock(blk, word || 0), blk, word: word || 0 } : target.current || { frac: 0 };
+  }
   const savePosition = useCallback((now = false) => {
     if (!book) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     const go = () => {
-      const pos = where();
+      const pos = whereRef.current();
       patchBook(b.id, { position: pos });
       api('PUT', `/api/library/${b.id}`, { position: pos }).catch(() => {});
     };
@@ -219,12 +257,14 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     if (!tg) return;
     const { contentH, viewH } = geo.current;
     if (blockTarget.current) { const blk = blockTarget.current, word = wordTarget.current, k = partOfBlock(blk, word); if (k >= 0) { target.current = { part: k, blk, word }; blockTarget.current = wordTarget.current = 0; settle(); return; } }
-    if (tg.part != null) {
+    if (tg.part != null && !(tg.frac != null && geo.current.drawn)) {
       const y = yOf(tg.part, tg.blk, tg.word);
       if (y == null) return;
-      scroll.current?.scrollTo({ y: Math.max(0, y + 48 - 56), animated: false });
+      scroll.current?.scrollTo({ y: Math.max(0, y + 48 - TOP_LINE), animated: false });
     } else scroll.current?.scrollTo({ y: (tg.frac || 0) * Math.max(0, contentH - viewH), animated: false });
   };
+  const settleRef = useRef(settle);
+  settleRef.current = settle;
   const onPartLayout = (k: number, y: number) => {
     partY.current[k] = y;
     if (target.current?.part === k) settle();
@@ -260,13 +300,13 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     if (to === chapter && page) {
       if (opts.anchor) { const k = partOfAnchor(page, ix!, opts.anchor); if (k >= 0) target.current = { part: k }; }
       if (opts.block) { const k = partOfBlock(opts.block); if (k >= 0) target.current = { part: k, blk: opts.block }; }
+      setWent((x) => x + 1); // (that part is drawn first, if it isn't yet)
       settle();
       return;
     }
     setChapter(to);
   };
   useEffect(() => { if (page) opened.current = true; }, [page]);
-  const anchorTarget = useRef('');
   useEffect(() => {
     if (page && anchorTarget.current) { const k = partOfAnchor(page, ix!, anchorTarget.current); if (k >= 0) target.current = { part: k }; anchorTarget.current = ''; }
   }, [page]);
@@ -565,11 +605,21 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
   useEffect(() => {
     const el = web ? (area.current as unknown as HTMLElement | null) : null;
     if (!el) return;
-    const move = (e: Event) => { if (holding.current || press.current?.sliding) e.preventDefault(); };
+    // (Once the finger — or a wheel — moves the page it's where the reader wants it: it used to be put back where the
+    // chapter opened each time a little more of it was drawn, so scrolling a long chapter seemed stuck.)
+    let from = 0;
+    const down = (e: TouchEvent) => { from = e.touches[0]?.clientY ?? 0; };
+    const move = (e: TouchEvent) => {
+      if (holding.current || press.current?.sliding) e.preventDefault();
+      else if (Math.abs((e.touches[0]?.clientY ?? from) - from) > 6) target.current = null;
+    };
+    const wheel = () => { target.current = null; touched.current = true; };
     const menu = (e: Event) => e.preventDefault();
+    el.addEventListener('touchstart', down, { passive: true });
     el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('wheel', wheel, { passive: true });
     el.addEventListener('contextmenu', menu);
-    return () => { el.removeEventListener('touchmove', move); el.removeEventListener('contextmenu', menu); };
+    return () => { el.removeEventListener('touchstart', down); el.removeEventListener('touchmove', move); el.removeEventListener('wheel', wheel); el.removeEventListener('contextmenu', menu); };
   }, []);
   const extendTo = (x: number, y: number, from: Pt) => {
     const w = wordAtPoint(ix, x, y, rootEl(), true);
@@ -590,6 +640,7 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     const edge = text.top + 50, bottomEdge = text.bottom - 60;
     const speed = y < edge ? -(edge - y) / 4 : y > bottomEdge ? (y - bottomEdge) / 4 : 0;
     if (!speed) { auto.current = null; return; }
+    target.current = null;
     const step = () => {
       geo.current.y = Math.max(0, geo.current.y + speed);
       scroll.current?.scrollTo({ y: geo.current.y, animated: false });
@@ -676,7 +727,7 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     shelfHooks.shareToChat?.({ lib: b.id, title: b.title, format: b.format, chapter: s.chapter, start: s.start, end: s.end, quote: s.quote, where: chapterTitle, note: n?.body, noteId: n?.id });
   };
 
-  const place = () => ({ kind: 'book' as const, book: b.id, chapter, frac: where().frac, title: b.title, label: chapterTitle || chapterLabel(chapter) });
+  const place = () => { const { frac, blk = null, word = null } = whereExactly() as BookPosition; return ({ kind: 'book' as const, book: b.id, chapter, frac, blk, word, title: b.title, label: chapterTitle || chapterLabel(chapter) }); };
   const marked = !!(marksList && bookmarkAt('book', b.id, chapter));
   const openAsBible = async () => {
     savePosition(true);
@@ -741,7 +792,9 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
             <View ref={(x: ViewInstance | null) => { if (x) contents.current.set(k, x); else contents.current.delete(k); if (k === chapterRef.current) content.current = x; }} style={{ paddingHorizontal: 2 }}>
               <PageView root={pg} ix={pix} ebook={book} c={c} fontSize={fontSize} zh={zh} wordStyle={on ? wordStyle : none} gapStyle={on ? gapStyle : none}
                 onWordIn={on ? onWordIn : undefined} afterWord={on ? afterWord : undefined} onLink={(file, anchor) => { const i = book.chapters.findIndex((ch) => ch.href === file); if (i >= 0) show(i, { anchor }); }}
-                sigOf={on ? sigOf : noSig} onPartLayout={on && !web ? onPartLayout : noop} look={on ? look : ''} {...(on ? { firstChars: fromTop ? 3500 : undefined } : { onlyChars: 3500 })} />
+                sigOf={on ? sigOf : noSig} onPartLayout={on && !web ? onPartLayout : noop} look={on ? look : ''} 
+                onRest={web ? (px, all) => { const g = geoOf(k); g.rest = px; if (g.drawn === all) return; g.drawn = all; if (k === chapterRef.current) settleRef.current(); } : undefined}
+                {...(on ? { near, firstChars: near ? undefined : web || fromTop ? 3500 : undefined } : { onlyChars: 3500 })} />
               <View style={[styles.nav, { borderTopColor: c.border }]}>
                 {k > 0 ? <TextBtn label={t('‹ Previous')} size={16} onPress={() => slideTurn(-1)} /> : <View />}
                 {k < n - 1 ? <TextBtn label={t('Next ›')} size={16} onPress={() => slideTurn(1)} />

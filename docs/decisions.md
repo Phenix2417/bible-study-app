@@ -507,6 +507,25 @@ once (226 targets): none did nothing. At 412×839, 360×620 and sideways nothing
 left of a wide screen (`SheetFrame`, now centred), the empty Bookmarks pages had no margins. Not covered: what needs the phone
 itself (camera, microphone, downloads, full-screen video).
 
+## "Sometimes it stuck" (v424)
+
+The owner, on a shelf folder of ten Bibles. Measured with Playwright at 4× CPU slowdown, opening and closing every book in turn:
+- **A tap on a big book did nothing for 2–3 s**: its whole chapter was parsed, counted, drawn and laid out in one go while the
+  folder was still on screen. Now the reader shows in ~0.2 s, its text in ~0.5–1 s, no freeze over ~0.5 s: `lib/slices.ts` (work in
+  8 ms slices: `parseDocInSlices`, `indexInSlices`, `convSlowly`), and `PageView` draws the part opened at first (`near`), then
+  the rest both ways in steps of ~40 ms, an estimated height (`estimate`) standing in for what isn't drawn. Parts are in
+  **bunches** kept as the same element while unchanged. Chapters over `LONG` (60,000 characters) use `content-visibility: auto`
+  on each bunch, so their height — and a share (`frac`) of it — is only about right.
+- **Scrolling a long chapter jumped back** to where it opened each time more of it was drawn (`settle` in `BookReader`): the
+  place asked for (`target`) is let go once the finger or the wheel moves the page.
+- **Places are kept to the word**: a position and a bookmark have `blk` + `word` (the word at the top, `TOP_LINE`) beside
+  `frac`; `frac` alone (older ones) still works. Changing the text size keeps the same line at the top.
+- **A tap was lost** when the text under a finger was redrawn before it lifted (the end of a touch goes only to the element it
+  began on; react-native-web went on waiting): `lib/touchGuard.ts` passes it on as a `touchcancel`.
+- **A folder opened directly was blank for good** (the app reloads itself for new screens): it now loads the shelf.
+- **PDF**: a slow sideways swipe over 75 px turns, as in the books (the browser alone goes back unless it's half the screen).
+- Only the last 3 opened books stay in memory (all did: 190 MB after ten books).
+
 ## Gotchas learned
 
 - Agent worktrees whose `mobile/node_modules` is a symlink to the main repo's bundle the **main** repo's source

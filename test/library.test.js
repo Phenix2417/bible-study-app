@@ -60,6 +60,12 @@ test('books are private, checked by content, and can be read, renamed, positione
   assert.equal((await json('PUT', `/api/library/${book.id}`, ann, { title: 'Renamed', position: { chapter: 3, frac: 0.5, progress: 0.2 } })).data.book.title, 'Renamed');
   assert.deepEqual((await json('GET', '/api/library', ann)).data.books.find((b) => b.id === book.id).position, { chapter: 3, frac: 0.5, progress: 0.2 });
   assert.equal((await json('PUT', `/api/library/${book.id}`, ann, { position: { chapter: 1, frac: 7 } })).status, 400);
+  // The word at the top of the page is kept with the position (and a bookmark), when it makes sense.
+  const at = (blk, word) => json('PUT', `/api/library/${book.id}`, ann, { position: { chapter: 3, frac: 0.5, progress: 0.2, blk, word } }).then((r) => r.data.book.position);
+  assert.deepEqual(await at(4, 120), { chapter: 3, frac: 0.5, progress: 0.2, blk: 4, word: 120 });
+  assert.deepEqual(await at('x', -1), { chapter: 3, frac: 0.5, progress: 0.2 });
+  const marks = (await json('PUT', '/api/bookmarks', ann, { bookmarks: [{ id: 'bm1', kind: 'book', book: book.id, chapter: 3, frac: 0.5, blk: 4, word: 120, label: 'x', title: 'y', createdAt: 1 }] })).data.bookmarks;
+  assert.deepEqual([marks[0].blk, marks[0].word], [4, 120]);
 
   // Covers must be images.
   const coverPut = (bytes) => fetch(`${base}/api/library/${book.id}/cover`, { method: 'PUT', headers: { Authorization: `Bearer ${ann}` }, body: bytes });

@@ -114,7 +114,7 @@ export function FolderOptions({ f, ctx, onClose }: { f: Folder | null; ctx: Ctx;
 }
 
 /** Open a shelf book in its reader (and count one more time it's been opened, for sorting by it). */
-export function openBook(b: ShelfBook, at?: { chapter: number; frac?: number; block?: number }) {
+export function openBook(b: ShelfBook, at?: { chapter: number; frac?: number; block?: number; word?: number }) {
   router.push({ pathname: '/library/[id]', params: { id: b.id, ...(at ? { at: JSON.stringify(at) } : {}) } });
 }
 
