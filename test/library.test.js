@@ -107,7 +107,8 @@ test("a Bible added from a person's own ebook is private to them", async () => {
 
 test('a Catholic Bible of one\'s own: its seven more books, and editions with more chapters', async () => {
   const cat = await register('cat1');
-  const { version } = (await json('POST', '/api/my-versions', cat, { short: '思高本', name: '思高本', lang: 'zh-Hant' })).data;
+  const { version } = (await json('POST', '/api/my-versions', cat, { short: '思高本', name: '思高本', lang: 'zh-Hant', names: { genesis: '創世紀', tobit: ' 多俾亞傳 ', enoch: 'x', ruth: 5 } })).data;
+  assert.deepEqual(version.names, { genesis: '創世紀', tobit: '多俾亞傳' }); // (what it calls its books)
   const put = (book, chapters) => fetch(`${base}/api/my-versions/${version.id}/${book}`, { method: 'PUT', headers: { Authorization: `Bearer ${cat}` },
     body: JSON.stringify(Array.from({ length: chapters }, (_, i) => [[`第${i + 1}章`, 1]])) });
   assert.equal((await put('daniel', 14)).status, 200); // (12 in other Bibles)
@@ -118,6 +119,7 @@ test('a Catholic Bible of one\'s own: its seven more books, and editions with mo
   const mine = async () => (await json('GET', '/api/versions', cat)).data.versions.find((v) => v.id === version.id);
   let v = await mine();
   assert.deepEqual(v.chapters, { daniel: 14, joel: 4, tobit: 14 });
+  assert.equal(v.names.genesis, '創世紀');
   assert.ok(v.missing.includes('genesis') && !v.missing.includes('tobit') && !v.missing.includes('judith')); // (missing: of the usual 66)
   await put('joel', 3); // (saved again: counted again)
   v = await mine();

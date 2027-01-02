@@ -179,6 +179,7 @@ export function openDb(file) {
   db.exec("CREATE INDEX IF NOT EXISTS messages_file ON messages (json_extract(file, '$.id')) WHERE file IS NOT NULL");
   db.exec("CREATE INDEX IF NOT EXISTS chat_group_messages_file ON chat_group_messages (json_extract(file, '$.id')) WHERE file IS NOT NULL");
   if (!db.prepare('PRAGMA table_info(user_versions)').all().some((c) => c.name === 'year')) db.exec('ALTER TABLE user_versions ADD COLUMN year INTEGER');
+  if (!db.prepare('PRAGMA table_info(user_versions)').all().some((c) => c.name === 'names')) db.exec('ALTER TABLE user_versions ADD COLUMN names TEXT'); // (its books' own names)
   if (!db.prepare('PRAGMA table_info(user_versions)').all().some((c) => c.name === 'source_sha')) db.exec('ALTER TABLE user_versions ADD COLUMN source_sha TEXT');
   // A note made while reading two versions side by side: the second version and its words, kept apart from the first's.
   if (!db.prepare('PRAGMA table_info(notes)').all().some((c) => c.name === 'alt_version')) db.exec('ALTER TABLE notes ADD COLUMN alt_version TEXT; ALTER TABLE notes ADD COLUMN alt_quote TEXT');

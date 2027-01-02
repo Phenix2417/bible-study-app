@@ -429,6 +429,24 @@ own books and chapter counts**:
 - The owner's file: 73 books, 1,328 chapters, 35,642 verses; 98% of the 66's chapters match the usual numbering. Jeremiah
   46:19 isn't in the file. Checked in a browser (Playwright, local server): import, picker, turning across every new book.
 
+## Chinese Bibles: characters, own book names, paired book list (v419)
+
+The owner: "When import, give options for simplified or traditional, use its own book names, when choose two books side
+by side. Put similar books together" (read as: with two Bibles side by side, the book list pairs the matching books).
+- **Characters** (`app/library/add-bible.tsx`, a Simplified / Traditional choice, the ebook's own marked "as in the book"):
+  the text and book names are converted before saving (`lib/zhConvert.ts`, tables `public/zh/convert.json` fetched when
+  first needed, made by `scripts/make-zh-convert.py`). One character for one, so note places match in both. If a version
+  with that short name is already there, the new one gets (简) / (繁). A repair converts to the version's own characters.
+  A Bible already added can't be switched: add it again in the other characters, then delete the first.
+- **Own book names**: the importer reads what the ebook calls its books (`parsed.names`) → `user_versions.names` →
+  `names` in `/api/versions`. **`bookNameIn(version, id)`** (`lib/bible.ts`) wherever a version is being read (reader,
+  picker, commentary): its own names, else 思高's for a Chinese Catholic Bible (covers ones added in v418), else the usual
+  (和合本(繁) now in traditional characters). Lists in the interface's language (notes, plans, chat, Moments) still use `bookName`.
+- **Book list with two Bibles** (`app/picker.tsx`): each book once, the second Bible's name under the first's; books only
+  one of them has come last ("Only in 思高本"). Choosing one only the second has puts that Bible first (with a toast).
+- Not done: verses are paired by number, so in the few chapters numbered otherwise (Joel 3–4, Malachi 3, some Psalms) the
+  two texts side by side aren't the same verses.
+
 ## Gotchas learned
 
 - Agent worktrees whose `mobile/node_modules` is a symlink to the main repo's bundle the **main** repo's source

@@ -154,6 +154,8 @@ switched on.
 
 ## Icons
 
+Simplified/traditional Chinese conversion (`public/zh/convert.json`) is made from [OpenCC](https://github.com/BYVoid/OpenCC)'s dictionaries (Apache License 2.0).
+
 Icons are from [Lucide](https://lucide.dev) (ISC License; portions from Feather, MIT License), copied into `public/app.js` so the app has no icon dependency.
 
 ## Interface language

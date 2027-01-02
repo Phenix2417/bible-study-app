@@ -60,7 +60,7 @@ export function canonOf(v?: Version | null): Book[] {
 
 export const ZH_BOOKS = '创世记 出埃及记 利未记 民数记 申命记 约书亚记 士师记 路得记 撒母耳记上 撒母耳记下 列王纪上 列王纪下 历代志上 历代志下 以斯拉记 尼希米记 以斯帖记 约伯记 诗篇 箴言 传道书 雅歌 以赛亚书 耶利米书 耶利米哀歌 以西结书 但以理书 何西阿书 约珥书 阿摩司书 俄巴底亚书 约拿书 弥迦书 那鸿书 哈巴谷书 西番雅书 哈该书 撒迦利亚书 玛拉基书 马太福音 马可福音 路加福音 约翰福音 使徒行传 罗马书 哥林多前书 哥林多后书 加拉太书 以弗所书 腓立比书 歌罗西书 帖撒罗尼迦前书 帖撒罗尼迦后书 提摩太前书 提摩太后书 提多书 腓利门书 希伯来书 雅各书 彼得前书 彼得后书 约翰一书 约翰二书 约翰三书 犹大书 启示录'.split(' ');
 
-export type Version = { id: string; short: string; name: string; lang?: string; year?: number | null; credit?: string; mine?: boolean; chapters?: Record<string, number> };
+export type Version = { id: string; short: string; name: string; lang?: string; year?: number | null; credit?: string; mine?: boolean; chapters?: Record<string, number>; names?: Record<string, string> | null };
 
 // Used until the server's list arrives (the same built-in list as server/versions.js).
 export const FALLBACK_VERSIONS: Version[] = [
@@ -83,6 +83,28 @@ export function bookName(id: string, chinese = false) {
     return x ? (chinese ? x[4] : x[1]) : id;
   }
   return chinese && ZH_BOOKS[i] ? ZH_BOOKS[i] : BOOKS[i].name;
+}
+
+// The books' names as particular Chinese Bibles have them: 和合本 in traditional characters (as ZH_BOOKS), and 思高's 73
+// (the order of ALL_BOOKS), in both.
+const ZH_BOOKS_HANT = '創世記 出埃及記 利未記 民數記 申命記 約書亞記 士師記 路得記 撒母耳記上 撒母耳記下 列王紀上 列王紀下 歷代志上 歷代志下 以斯拉記 尼希米記 以斯帖記 約伯記 詩篇 箴言 傳道書 雅歌 以賽亞書 耶利米書 耶利米哀歌 以西結書 但以理書 何西阿書 約珥書 阿摩司書 俄巴底亞書 約拿書 彌迦書 那鴻書 哈巴谷書 西番雅書 哈該書 撒迦利亞書 瑪拉基書 馬太福音 馬可福音 路加福音 約翰福音 使徒行傳 羅馬書 哥林多前書 哥林多後書 加拉太書 以弗所書 腓立比書 歌羅西書 帖撒羅尼迦前書 帖撒羅尼迦後書 提摩太前書 提摩太後書 提多書 腓利門書 希伯來書 雅各書 彼得前書 彼得後書 約翰一書 約翰二書 約翰三書 猶大書 啟示錄'.split(' ');
+const CATHOLIC_ZH: Record<'zh-Hant' | 'zh-Hans', string[]> = {
+  'zh-Hant': '創世紀 出谷紀 肋未紀 戶籍紀 申命紀 若蘇厄書 民長紀 盧德傳 撒慕爾紀上 撒慕爾紀下 列王紀上 列王紀下 編年紀上 編年紀下 厄斯德拉上 厄斯德拉下 多俾亞傳 友弟德傳 艾斯德爾傳 瑪加伯上 瑪加伯下 約伯傳 聖詠集 箴言 訓道篇 雅歌 智慧篇 德訓篇 依撒意亞 耶肋米亞 哀歌 巴路克 厄則克耳 達尼爾 歐瑟亞 岳厄爾 亞毛斯 亞北底亞 約納 米該亞 納鴻 哈巴谷 索福尼亞 哈蓋 匝加利亞 瑪拉基亞 瑪竇福音 馬爾谷福音 路加福音 若望福音 宗徒大事錄 羅馬書 格林多前書 格林多後書 迦拉達書 厄弗所書 斐理伯書 哥羅森書 得撒洛尼前書 得撒洛尼後書 弟茂德前書 弟茂德後書 弟鐸書 費肋孟書 希伯來書 雅各伯書 伯多祿前書 伯多祿後書 若望一書 若望二書 若望三書 猶達書 若望默示錄'.split(' '),
+  'zh-Hans': '创世纪 出谷纪 肋未纪 户籍纪 申命纪 若苏厄书 民长纪 卢德传 撒慕尔纪上 撒慕尔纪下 列王纪上 列王纪下 编年纪上 编年纪下 厄斯德拉上 厄斯德拉下 多俾亚传 友弟德传 艾斯德尔传 玛加伯上 玛加伯下 约伯传 圣咏集 箴言 训道篇 雅歌 智慧篇 德训篇 依撒意亚 耶肋米亚 哀歌 巴路克 厄则克耳 达尼尔 欧瑟亚 岳厄尔 亚毛斯 亚北底亚 约纳 米该亚 纳鸿 哈巴谷 索福尼亚 哈盖 匝加利亚 玛拉基亚 玛窦福音 马尔谷福音 路加福音 若望福音 宗徒大事录 罗马书 格林多前书 格林多后书 迦拉达书 厄弗所书 斐理伯书 哥罗森书 得撒洛尼前书 得撒洛尼后书 弟茂德前书 弟茂德后书 弟铎书 费肋孟书 希伯来书 雅各伯书 伯多禄前书 伯多禄后书 若望一书 若望二书 若望三书 犹达书 若望默示录'.split(' '),
+};
+/**
+ * A book's name as this version has it: its own (read from the ebook when it was added: `names`), 思高's in a Chinese
+ * Catholic Bible, else the usual one in its language and characters. Use this wherever a version is being read; lists in
+ * the interface's language (notes, plans, chat) use bookName.
+ */
+export function bookNameIn(v: Version | null | undefined, id: string): string {
+  const own = v?.names?.[id];
+  if (own) return own;
+  if (!isChineseLang(v?.lang)) return bookName(id);
+  const script = v!.lang === 'zh-Hant' ? 'zh-Hant' : 'zh-Hans';
+  if (v!.mine && v!.chapters?.tobit) return CATHOLIC_ZH[script][ALL_BOOKS.findIndex((b) => b.id === id)] || bookName(id, true);
+  const i = BOOKS.findIndex((b) => b.id === id);
+  return (script === 'zh-Hant' && ZH_BOOKS_HANT[i]) || (isCatholicBook(id) ? CATHOLIC_ZH[script][ALL_BOOKS.findIndex((b) => b.id === id)] : bookName(id, true));
 }
 
 /** A chapter's verses as the server sends them: [[text, para?], ...], verse 1 first. */

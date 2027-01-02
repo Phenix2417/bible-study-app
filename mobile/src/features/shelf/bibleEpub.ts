@@ -10,6 +10,8 @@ export type BibleData = Record<string, BibleVerse[][]>;
 export type BibleBook = { id: string; name: string; chapters: number };
 export type ParsedBible = {
   title: string; lang: string; data: BibleData;
+  /** What the ebook calls its books. */
+  names?: Record<string, string>;
   report: { verses: number; byIds: number; byMarkers: number; byRefs?: number; books: number };
   alt?: { lang: string; data: BibleData; report: { verses: number; books: number } } | null;
 };
@@ -31,6 +33,8 @@ export function bookKey(name: string) {
 const CATHOLIC_EN: Record<string, string> = { tobit: 'tobit', judith: 'judith', '1maccabees': '1maccabees', '2maccabees': '2maccabees',
   wisdomsolomon: 'wisdom', sirach: 'sirach', ecclesiasticus: 'sirach', baruch: 'baruch' };
 const CATHOLIC_OSIS: Record<string, string> = { tob: 'tobit', jdt: 'judith', '1macc': '1maccabees', '2macc': '2maccabees', wis: 'wisdom', sir: 'sirach', bar: 'baruch' };
+// English names that differ from the usual ones, kept as the ebook has them.
+const EN_OTHER_NAMES = /^(song of songs|canticle of canticles|qoheleth|ecclesiasticus|wisdom of solomon|apocalypse|acts of the apostles)$/i;
 // Esther's Greek additions, which 思高 numbers 甲:1, 乙:1 … among the chapter's own verses. They're kept where they stand
 // in the story, in the verse before them, each marked 〔甲1〕.
 const ESTHER_ADDITION = /^\s*([甲乙丙丁戊己庚])\s*[:：]\s*(\d{1,2})\s*$/;
@@ -56,12 +60,21 @@ export async function parseBibleEpub(u8: Uint8Array, books: BibleBook[]): Promis
   const zhBook = new Map<string, BibleBook>();
   ZH_BOOK_NAMES.forEach((names, i) => { if (books[i]) for (const n of names) zhBook.set(n, books[i]); });
   for (const [id, names] of Object.entries(ZH_CATHOLIC_NAMES)) for (const n of names) zhBook.set(n, catholic.get(id)!);
+  const zhKey = (text: string) => text.replace(/[\s　·・.、:：]/g, '').replace(/^(聖經|圣经)/, '');
   const findZh = (text: string) => {
-    const t = text.replace(/[\s　·・.、:：]/g, '').replace(/^(聖經|圣经)/, '');
+    const t = zhKey(text);
     if (!t || t.length > 12) return null;
     return zhBook.get(t) || zhBook.get(t.replace(/[篇书書传傳]$/, '')) || null;
   };
   const findBook = (text: string) => (CJK_RE.test(text) ? findZh(text) : findEn(text));
+  const names: Record<string, string> = {};
+  const noteName = (b: BibleBook, text: string) => {
+    if (names[b.id]) return;
+    if (CJK_RE.test(text)) {
+      const t = zhKey(text);
+      names[b.id] = zhBook.has(t) ? t : t.replace(/[篇書书传傳]$/, '');
+    } else if (EN_OTHER_NAMES.test(text.trim())) names[b.id] = text.trim().toLowerCase().replace(/(^| )(?!of |the )[a-z]/g, (c) => c.toUpperCase());
+  };
   const findEn = (text: string) => {
     const k = bookKey(text);
     if (!k || k.length > 24) return null;
@@ -78,6 +91,7 @@ export async function parseBibleEpub(u8: Uint8Array, books: BibleBook[]): Promis
   for (const t of ep.toc) {
     const b = findBook(t.label) || (/^\s*wisdom\s*$/i.test(t.label) ? catholic.get('wisdom')! : null), href = ep.chapters[t.chapter]?.href;
     if (!b || !href) continue;
+    noteName(b, t.label);
     if (t.anchor) { if (!anchorBook.has(`${href}#${t.anchor}`)) anchorBook.set(`${href}#${t.anchor}`, b); }
     else if (!tocBook.has(href)) tocBook.set(href, b);
   }
@@ -132,7 +146,7 @@ export async function parseBibleEpub(u8: Uint8Array, books: BibleBook[]): Promis
       if (add) { if (!v) { lead ??= ''; adding = true; } append(` 〔${add[1]}${add[2]}〕 `); return; }
       if (t.length <= 12 && /^\s*第\s*[0-9一二三四五六七八九十百零〇]+\s*[章篇]\s*$/.test(t)) { v = 0; adding = false; blockStart = true; return; }
       const named = CJK_RE.test(t) && t.length <= 12 && (findFirst(node, (e) => anchorBook.has(`${page}#${e.attrs.id || ''}`)) || lineEdge(prev)) ? findBook(t) : null;
-      if (named) { book = named; ch = 0; v = 0; lead = null; return; } // (a book's title)
+      if (named) { noteName(named, t); book = named; ch = 0; v = 0; lead = null; return; } // (a book's title)
       // (A title may name the verses it covers: "第一幕 互相傾慕（1:2-2:7）".)
       const title = t.trim().replace(/[（(][^（()）]*\d[^（()）]*[)）]$/, '').replace(/[:：](?=.)/, '');
       if ((v || lead !== null) && CJK_RE.test(t) && title.length <= 30 && !/[。，；：！？,;:!?]/.test(title) && lineEdge(prev) && lineEdge(next)) { blockStart = true; return; }
@@ -140,7 +154,7 @@ export async function parseBibleEpub(u8: Uint8Array, books: BibleBook[]): Promis
     if (/^h[1-6]$/.test(tag)) {
       const t = text().replace(/\s+/g, ' ').trim();
       const b = findBook(t);
-      if (b) { book = b; ch = 0; v = 0; return; }
+      if (b) { noteName(b, t); book = b; ch = 0; v = 0; return; }
       const cm = /^(?:chapter|psalm)\s+(\d{1,3})$/i.exec(t) || /^(\d{1,3})$/.exec(t);
       if (cm && book && !byIds) { setVerse(book, +cm[1], 1); byMarkers++; }
       blockStart = true;
@@ -191,7 +205,7 @@ export async function parseBibleEpub(u8: Uint8Array, books: BibleBook[]): Promis
     }
   }
   const lang = cjk > letters ? (/[們這說來為與們對]/.test(JSON.stringify(data).slice(0, 20000)) ? 'zh-Hant' : 'zh-Hans') : 'en';
-  return { title: ep.title, lang, data, report: { verses, byIds, byMarkers, books: Object.keys(data).length } };
+  return { title: ep.title, lang, data, names, report: { verses, byIds, byMarkers, books: Object.keys(data).length } };
 }
 
 const REF_PARA = /^\s*([1-3]?\s?[A-Za-z]{2,12})\.?\s+(\d{1,3})\s*:\s*(\d{1,3})\s+([\s\S]*)$/;

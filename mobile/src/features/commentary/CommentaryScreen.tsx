@@ -31,7 +31,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { confirmSheet, openSheet, toast } from '../../components/overlay';
 import { Button, MoreButton, Swatch } from '../../components/ui';
-import { BOOKS, COLORS, bookName, cmpPlace, inRange, isCatholicBook, type Color, type Place, type Verse } from '../../lib/bible';
+import { BOOKS, COLORS, bookNameIn, cmpPlace, inRange, isCatholicBook, type Color, type Place, type Verse } from '../../lib/bible';
 import { t, useLang } from '../../lib/i18n';
 import { tc } from './strings';
 import { extend, type Selection } from '../../lib/selection';
@@ -65,6 +65,7 @@ export default function CommentaryScreen() {
   const hasDictionary = useHasCommentaryDictionary();
   const version = app.position.version;
   const chinese = app.isChinese(version);
+  const nameOf = (id: string) => bookNameIn(app.versionInfo(version), id); // (as this Bible calls it)
 
   // Where it opened (from the reader: its chapter, the verse, the words selected there).
   const entry = useMemo(() => {
@@ -177,7 +178,7 @@ export default function CommentaryScreen() {
       return;
     }
     if (meta.missingBooks.includes(place.book) || isCatholicBook(place.book)) {
-      setStatus({ kind: 'empty', text: t(`${meta.name} doesn't cover ${bookName(place.book, chinese)}. Pick another commentary above.`) });
+      setStatus({ kind: 'empty', text: t(`${meta.name} doesn't cover ${nameOf(place.book)}. Pick another commentary above.`) });
       return;
     }
     setStatus({ kind: 'loading', text: t(`Loading ${meta.name}…`) });
@@ -505,7 +506,7 @@ export default function CommentaryScreen() {
     setSel(null);
     try {
       const saved = await app.saveNote({ ...note, color, body });
-      showToast(t(`Added to your note on ${bookName(saved.book, chinese)} ${saved.chapter}:${saved.start.verse}${saved.end.verse > saved.start.verse ? `–${saved.end.verse}` : ''}`));
+      showToast(t(`Added to your note on ${nameOf(saved.book)} ${saved.chapter}:${saved.start.verse}${saved.end.verse > saved.start.verse ? `–${saved.end.verse}` : ''}`));
     } catch (e: any) {
       showToast(e?.message || "Couldn't save the highlight.");
     }
@@ -542,8 +543,8 @@ export default function CommentaryScreen() {
   /* ----- Drawing ----- */
   const fontSize = Math.max(15, app.prefs.fontSize - 1);
   const zhText = /^zh/.test(meta?.lang || '');
-  const entryTitle = `${bookName(entry.book, chinese)} ${entry.chapter}`;
-  const hereTitle = `${bookName(place.book, chinese)} ${place.chapter}`;
+  const entryTitle = `${nameOf(entry.book)} ${entry.chapter}`;
+  const hereTitle = `${nameOf(place.book)} ${place.chapter}`;
   const backFrom = backStack[backStack.length - 1];
 
   // The bars on top (title bar and the commentaries): over the text, sliding away while reading on down.
@@ -585,7 +586,7 @@ export default function CommentaryScreen() {
                 key={id}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
-                accessibilityHint={unavailable ? t(`${x.name} doesn't cover ${bookName(place.book, chinese)}`) : t(x.about)}
+                accessibilityHint={unavailable ? t(`${x.name} doesn't cover ${nameOf(place.book)}`) : t(x.about)}
                 onPress={() => {
                   if (id === current) return;
                   arrived.current = '';
@@ -712,7 +713,7 @@ export default function CommentaryScreen() {
               ) : null}
               {backFrom && !sel ? (
                 <Pressable accessibilityRole="button" onPress={refBack} style={[styles.backPill, { backgroundColor: c.primary }]}>
-                  <Text style={{ color: c.onPrimary, fontWeight: '600' }}>{t(`‹ Back to ${bookName(backFrom.book, chinese)} ${backFrom.chapter}`)}</Text>
+                  <Text style={{ color: c.onPrimary, fontWeight: '600' }}>{t(`‹ Back to ${nameOf(backFrom.book)} ${backFrom.chapter}`)}</Text>
                 </Pressable>
               ) : null}
             </View>

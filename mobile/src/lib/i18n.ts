@@ -725,6 +725,7 @@ const ZH_TEMPLATES: [string, string][] = [
   ['Found {0} of 66 books, {1} chapters and {2} verses. {3}% of chapters match the usual verse numbering.', '找到 66 卷中的 {0} 卷，{1} 章，{2} 节。{3}% 的章与通常的节号一致。'],
   ["Found {0} books: {1} of the usual 66 and {2} that only Catholic Bibles have. {3} chapters, {4} verses. {5}% of the usual books' chapters match the usual verse numbering.", '找到 {0} 卷：通常 66 卷中的 {1} 卷，加上天主教圣经特有的 {2} 卷。共 {3} 章，{4} 节。通常书卷中 {5}% 的章与通常的节号一致。'],
   ["{0} doesn't have {1}. Choose another book, or read it in a Bible that has it.", '{0}没有{1}。请选择其他书卷，或换用有这一章的圣经。'],
+  ['Only in {0}', '只有{0}有'], ["{0} is shown first: {1} doesn't have this book.", '{0}显示在前：{1}没有这卷书。'],
   ['Missing: {0}', '缺少：{0}'], ['Saving {0} {1} / {2}…', '正在保存 {0} {1} / {2}…'], ['You and {0} are friends', '你和{0}是朋友'],
   ['Remove {0} as a friend?', '把{0}从朋友中移除？'], ['@{0} · You\'ll stop seeing each other\'s notes.', '@{0} · 你们将互相看不到笔记。'],
   ['{0} can read all your notes', '{0}可以看你所有的笔记'], ['Your notes are hidden from {0}', '你的笔记对{0}隐藏'], ['You can see {0}\'s notes', '你可以看{0}的笔记'],

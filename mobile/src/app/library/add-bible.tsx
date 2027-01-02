@@ -4,20 +4,25 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 
 import { Icon } from '../../components/Icon';
 import { addOneBook, pickBooks, readPicked, type Picked } from '../../features/shelf/addBooks';
-import { parseBibleEpub, type BibleData } from '../../features/shelf/bibleEpub';
+import { parseBibleEpub, type BibleData, type BibleVerse } from '../../features/shelf/bibleEpub';
 import { KNOWN_CHINESE, KNOWN_VERSIONS, VERSION_YEARS, openBibleVersions, type MyVersion } from '../../features/shelf/bibleShelf';
 import { encodeUtf8, fingerprint } from '../../features/shelf/bytes';
 import { fetchBytes, getShelf, isEbook, loadLibrary, sendBytes, startShelf, useShelf, type ShelfBook } from '../../features/shelf/store';
 import { BookTile } from '../../features/shelf/ShelfScreen';
 import { Field, FilledBtn, font, SERIF, Sheet, SheetActions, Spacer, TextBtn, TonalBtn, toast } from '../../features/shelf/ui';
-import { BOOKS, bookName, isCatholicBook } from '../../lib/bible';
+import { BOOKS, bookNameIn, isCatholicBook } from '../../lib/bible';
+import { zhConverter, type Script } from '../../lib/zhConvert';
 import { keepBibleBook } from '../../features/offline/keepBibles';
 import { useLang } from '../../lib/i18n';
 import { t } from '../../features/shelf/strings';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
 
-type Part = { lang: string; data: BibleData; verses: number; missing: string[]; extra: number; chapters: number; pct: number; short: string; name: string; year: string; pick: boolean };
+type Names = Record<string, string>;
+// (made: the text in each script it's been looked at in — the ebook's own, and the other once chosen)
+type Part = { book: string; names?: Names; made: Partial<Record<string, { data: BibleData; names?: Names }>>; lang: string; data: BibleData; verses: number; missing: string[]; extra: number; chapters: number; pct: number; short: string; name: string; year: string; pick: boolean };
+
+const SCRIPT_MARK: Record<Script, string> = { 'zh-Hans': '(简)', 'zh-Hant': '(繁)' };
 
 // Add a Bible version from an EPUB the person owns (as app.js checkBibleEpub): the app reads its books, chapters and
 // verses and shows what it found (how many books, how well the chapters match the usual verse numbering, sample
@@ -82,7 +87,7 @@ export default function AddBible() {
           web[b.id] = await fetch(`${app.server}/bible/${b.id}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
         }
       }));
-      const raw = [{ lang: parsed.lang, data: parsed.data, verses: parsed.report.verses }];
+      const raw: { lang: string; data: BibleData; names?: Names; verses: number }[] = [{ lang: parsed.lang, data: parsed.data, names: parsed.names, verses: parsed.report.verses }];
       if (parsed.alt) raw.push({ lang: parsed.alt.lang, data: parsed.alt.data, verses: parsed.alt.report.verses });
       const out: Part[] = raw.map((p) => {
         let chapters = 0, matched = 0;
@@ -102,18 +107,50 @@ export default function AddBible() {
         const allChapters = chapters + more.reduce((n, id) => n + p.data[id].filter((ch) => ch?.some((x) => x?.[0])).length, 0);
         const zh = /^zh/.test(p.lang);
         const known = (zh ? KNOWN_CHINESE : KNOWN_VERSIONS).find(([re]) => re.test(title));
-        const short = known?.[1] || (zh ? '中文圣经' : title.replace(/[^A-Za-z ]/g, '').split(/\s+/).filter((w) => w.length > 2).map((w) => w[0]).join('').toUpperCase().slice(0, 6) || 'MINE');
-        return { ...p, missing, extra: more.length, chapters: allChapters, pct: chapters ? Math.round((matched / chapters) * 100) : 0, short, name: known?.[2] || title.slice(0, 80),
-          year: String(VERSION_YEARS[short] || ''), pick: p.verses > 0 };
+        const plain = known?.[1] || (zh ? '中文圣经' : title.replace(/[^A-Za-z ]/g, '').split(/\s+/).filter((w) => w.length > 2).map((w) => w[0]).join('').toUpperCase().slice(0, 6) || 'MINE');
+        // (Already have it, e.g. in the other characters: told apart by them.)
+        const short = zh && app.versions.some((v) => v.short === plain) ? plain + SCRIPT_MARK[p.lang as Script] : plain;
+        return { ...p, book: p.lang, made: { [p.lang]: { data: p.data, names: p.names } }, missing, extra: more.length, chapters: allChapters, pct: chapters ? Math.round((matched / chapters) * 100) : 0, short, name: known?.[2] || title.slice(0, 80),
+          year: String(VERSION_YEARS[plain] || ''), pick: p.verses > 0 };
       });
       // Repairing: only the translation in the version's language is saved.
       if (repair) out.forEach((p) => { p.pick = p.verses > 0 && /^zh/.test(p.lang) === /^zh/.test(repair.lang || ''); });
+      // (…and in the version's own characters, if it was added in the ones the ebook doesn't have.)
+      if (repair && /^zh-/.test(repair.lang || '')) for (const p of out) if (p.pick && p.lang !== repair.lang) Object.assign(p, await inScript(p, repair.lang as Script));
       if (live) { setParts(out); setStatus(''); }
     })();
     return () => { live = false; };
   }, [source]);
 
   const update = (i: number, patch: Partial<Part>) => setParts((ps) => ps && ps.map((p, k) => (k === i ? { ...p, ...patch } : p)));
+  // A Chinese translation in the other characters: its text and its books' names.
+  const inScript = async (p: Part, script: Script): Promise<Partial<Part>> => {
+    let m = p.made[script];
+    if (!m) {
+      const conv = await zhConverter(app.server, script);
+      const from = p.made[p.book]!;
+      m = {
+        data: Object.fromEntries(Object.entries(from.data).map(([id, chs]) => [id, chs.map((ch) => (ch || []).map((v) => (v?.[1] ? [conv(v[0]), 1] : [conv(v?.[0] || '')]) as BibleVerse))])),
+        names: from.names && Object.fromEntries(Object.entries(from.names).map(([id, n]) => [id, conv(n)])),
+      };
+    }
+    return { lang: script, data: m.data, names: m.names, made: { ...p.made, [script]: m } };
+  };
+  const [converting, setConverting] = useState(false);
+  const chooseScript = async (i: number, script: Script) => {
+    const p = parts?.[i];
+    if (!p || p.lang === script || converting) return;
+    setConverting(true);
+    await new Promise((r) => setTimeout(r, 30)); // (so the choice shows before the work starts)
+    try {
+      const conv = await zhConverter(app.server, script);
+      const made = await inScript(p, script);
+      // (The name as typed, in these characters; a mark for the other ones swapped.)
+      const other = SCRIPT_MARK[p.lang as Script];
+      setParts((ps) => ps && ps.map((x, k) => (k === i ? { ...x, ...made, name: conv(x.name), short: x.short.endsWith(other) ? x.short.slice(0, -other.length) + SCRIPT_MARK[script] : conv(x.short) } : x)));
+    } catch { toast(t("Couldn't get the character tables. Check your connection and try again.")); }
+    setConverting(false);
+  };
   const both = (parts?.length || 0) > 1;
   const add = async () => {
     if (!parts) return;
@@ -123,7 +160,7 @@ export default function AddBible() {
     setSaving(t('Saving…'));
     try {
       for (const part of chosen) {
-        const version = repair || (await app.api<{ version: MyVersion }>('POST', '/api/my-versions', { short: part.short, name: part.name, lang: part.lang, source: sha.current, year: parseInt(part.year, 10) || null })).version;
+        const version = repair || (await app.api<{ version: MyVersion }>('POST', '/api/my-versions', { short: part.short, name: part.name, lang: part.lang, names: part.names, source: sha.current, year: parseInt(part.year, 10) || null })).version;
         if (repair && !repair.source && sha.current) app.api('PUT', `/api/my-versions/${repair.id}`, { source: sha.current }).catch(() => {});
         if (!repair) added.push(version);
         // (A repair saves only the books the version is missing.)
@@ -179,7 +216,7 @@ export default function AddBible() {
     const text = p.data[book]?.[ch - 1]?.[v - 1]?.[0];
     return text ? (
       <Text key={`${book}${ch}${v}`} style={[{ fontFamily: SERIF, fontSize: 16, lineHeight: 24.8, color: c.text, marginVertical: 6, paddingLeft: 10, borderLeftWidth: 3, borderLeftColor: c.border }]}>
-        <Text style={[font(13, '600', 1), { color: c.primary }]}>{`${bookName(book, /^zh/.test(p.lang))} ${ch}:${v} `}</Text>{text}
+        <Text style={[font(13, '600', 1), { color: c.primary }]}>{`${bookNameIn({ id: '', short: '', name: '', mine: true, lang: p.lang, names: p.names, chapters: p.data.tobit ? { tobit: 1 } : undefined }, book)} ${ch}:${v} `}</Text>{text}
       </Text>
     ) : null;
   };
@@ -231,6 +268,23 @@ export default function AddBible() {
               </Text>
               {p.missing.length > 0 && p.missing.length < 66 ? <Text style={[font(14), { color: c.muted, marginVertical: 14 }]}>{t(`Missing: ${p.missing.slice(0, 12).join(', ')}${p.missing.length > 12 ? '…' : ''}`)}</Text> : null}
               {good && p.pct < 90 ? <Text style={[font(16), { color: c.danger, marginBottom: 16 }]}>{t("This ebook's layout wasn't fully understood, so some verses may be in the wrong place. Check the samples below.")}</Text> : null}
+              {good && !repair && /^zh-/.test(p.lang) ? (
+                <View style={{ marginTop: 6, marginBottom: 8 }}>
+                  <Text style={[font(14), { color: c.muted, marginBottom: 6 }]}>{t('Characters')}</Text>
+                  <View accessibilityRole="radiogroup" style={[styles.scripts, { borderColor: c.border }]}>
+                    {(['zh-Hans', 'zh-Hant'] as const).map((s) => {
+                      const on = p.lang === s;
+                      return (
+                        <Pressable key={s} accessibilityRole="radio" aria-checked={on} disabled={converting || !!saving} onPress={() => chooseScript(i, s)}
+                          style={[styles.script, { backgroundColor: on ? c.pill : 'transparent' }]}>
+                          <Text style={[font(16, on ? '600' : '400'), { color: on ? c.primary : c.text }]}>{t(s === 'zh-Hans' ? 'Simplified' : 'Traditional')}</Text>
+                          {p.book === s ? <Text style={[font(12), { color: c.muted }]}>{t('as in the book')}</Text> : null}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
               {good ? [sample(p, 'genesis', 1, 1), sample(p, 'psalms', 23, 1), sample(p, 'john', 3, 16)] : null}
               {good && !repair ? (
                 <>
@@ -249,7 +303,7 @@ export default function AddBible() {
           <SheetActions>
             <Spacer />
             <TextBtn label={t('Cancel')} onPress={close} />
-            {parts.some((p) => p.verses > 0) ? <FilledBtn label={saving || (repair ? t('Repair') : t(both ? 'Add' : 'Add version'))} disabled={!!saving} onPress={add} /> : null}
+            {parts.some((p) => p.verses > 0) ? <FilledBtn label={saving || (repair ? t('Repair') : t(both ? 'Add' : 'Add version'))} disabled={!!saving || converting} onPress={add} /> : null}
           </SheetActions>
         ) : null}
       </Sheet>
@@ -259,6 +313,8 @@ export default function AddBible() {
 
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 22, paddingBottom: 8 },
+  scripts: { flexDirection: 'row', borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
+  script: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingVertical: 6 },
   boxed: { borderWidth: 1, borderRadius: 16, paddingTop: 12, paddingHorizontal: 14, paddingBottom: 4, marginBottom: 12 },
   pick: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
   check: { width: 20, height: 20, borderRadius: 4, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },

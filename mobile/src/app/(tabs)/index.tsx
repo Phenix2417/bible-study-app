@@ -41,7 +41,7 @@ import { closeAll, openSheet, SheetTitle, toast, type IconName, type MenuItem } 
 import { menuEnd, TextSize } from '../../components/settings';
 import { Button, IconButton, InfoRows, MoreButton, Swatch, useTip } from '../../components/ui';
 import { chapterMarks, marksDone, useWordMarks } from '../../features/words';
-import { ALL_BOOKS, BADGE, COLORS, UNDERLINE, bookName, canonOf, cmpPlace, inRange, newId, versionYear, verseTokens, type Book, type Color, type Note, type Place, type Verse } from '../../lib/bible';
+import { ALL_BOOKS, BADGE, COLORS, UNDERLINE, bookName, bookNameIn, canonOf, cmpPlace, inRange, newId, versionYear, verseTokens, type Book, type Color, type Note, type Place, type Verse } from '../../lib/bible';
 import { dn, firstChar, partOfWhole, ref, uiBookName } from '../../lib/format';
 import { hooks, type SharedVerse } from '../../lib/hooks';
 import { getLang, t, useLang } from '../../lib/i18n';
@@ -1272,7 +1272,7 @@ export default function Reader() {
     SELECTION_ACTIONS.find((a) => a.id === 'dictionary')?.onPress(ctx);
   });
 
-  const running = `${bookName(book, chinese)} ${chapter} · ${versionsLabel}`;
+  const running = `${bookNameIn(versionInfo(version), book)} ${chapter} · ${versionsLabel}`;
   return (
     <View style={{ flex: 1, backgroundColor: c.background, overflow: 'hidden' }} onLayout={(e) => setRootH(e.nativeEvent.layout.height)}>
       {/* The text, the whole screen: the bars lie over it (.r-scroll { padding: 60px 18px 110px }). */}
@@ -1368,9 +1368,9 @@ export default function Reader() {
         ]}
         pointerEvents={bars ? 'auto' : 'none'}>
         <View style={styles.rTitle}>
-          <Pressable accessibilityRole="button" accessibilityLabel={t(`${bookName(book, chinese)}. Choose a book`)} onPress={() => router.push('/picker')} style={styles.titleBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel={t(`${bookNameIn(versionInfo(version), book)}. Choose a book`)} onPress={() => router.push('/picker')} style={styles.titleBtn}>
             <Text style={[styles.titleText, { color: c.primary }]} numberOfLines={1}>
-              {bookName(book, chinese)}
+              {bookNameIn(versionInfo(version), book)}
             </Text>
           </Pressable>
           <Pressable

@@ -4,6 +4,11 @@ import { getLang, t as base } from '../../lib/i18n';
 
 const ZH: Record<string, string> = {
   'Back to the book': '返回书中',
+  'Characters': '文字',
+  'Simplified': '简体',
+  'Traditional': '繁体',
+  'as in the book': '原书',
+  "Couldn't get the character tables. Check your connection and try again.": '无法取得简繁对照表，请检查网络后重试。',
   'Swipe, or tap near a side': '左右滑动，或点按左右边缘',
   'Next or previous page': '下一页或上一页',
   'Double-tap': '双击',
