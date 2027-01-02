@@ -80,7 +80,7 @@ function Row({ b, onGo, onRemove }: { b: Bookmark; onGo: () => void; onRemove: (
 
 const styles = StyleSheet.create({
   // .empty-inline { muted; 14px; margin: 4px 0 0 }
-  empty: { fontSize: 14, lineHeight: 20.3, marginTop: 4 },
+  empty: { fontSize: 14, marginTop: 20, marginHorizontal: 20 },
   // .bookmark-row { a line under it } .bookmark-go { gap 12; padding 16; 16px } .bookmark-when { muted 13px }
   row: { borderBottomWidth: 1, overflow: 'hidden' },
   trash: { position: 'absolute', right: 0, top: 0, bottom: 0, width: REVEAL, alignItems: 'center', justifyContent: 'center' },

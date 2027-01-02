@@ -660,7 +660,7 @@ const styles = StyleSheet.create({
   noticeIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   tip: { position: 'absolute', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, maxWidth: 280, ...shadow(4, 14, 0.3, 6) },
   tipArrow: { position: 'absolute', width: 10, height: 10, transform: [{ rotate: '45deg' }] },
-  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, maxWidth: 680, alignSelf: 'center', width: '100%', overflow: 'hidden' },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopLeftRadius: 28, borderTopRightRadius: 28, maxWidth: 680, marginHorizontal: 'auto', width: '100%', overflow: 'hidden' },
   grabber: { width: 36, height: 5, borderRadius: 3, opacity: 0.5, alignSelf: 'center', marginTop: 2, marginBottom: 14 },
   menu: { position: 'absolute', minWidth: 220, padding: 6, borderRadius: 16, ...shadow(8, 28, 0.28, 10) },
   menuItem: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 10 },

@@ -50,7 +50,7 @@ export default function ShelfBookmarks() {
       <Stack.Screen options={{ headerShown: false, animation: 'none' }} />
       <TitleBar onBack={() => (router.canGoBack() ? router.back() : router.replace('/shelf'))} backLabel="Back to the book" title={t('Bookmarks')} sub={only ? only.title : t('Shelf')} />
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom }}>
-        {list && !marks.length ? <Text style={[font(14), { color: c.muted, marginTop: 4 }]}>{t('No bookmarks yet. Tap the bookmark at the top to keep your place.')}</Text> : null}
+        {list && !marks.length ? <Text style={[font(14), { color: c.muted, marginTop: 20, marginHorizontal: 20 }]}>{t('No bookmarks yet. Tap the bookmark at the top to keep your place.')}</Text> : null}
         {marks.map((x) => (
           <Row key={x.id} x={x} place={places[x.id]} over={lib ? null : bookById(x.book)?.title || x.title} open={open === x.id} setOpen={(o) => setOpen(o ? x.id : null)}
             onGo={() => go(x)} onRemove={() => removeBookmark(app.api, x.id)} />

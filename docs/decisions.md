@@ -437,7 +437,7 @@ where its number says, whatever the order; bold is a heading (also inside a vers
 chapter need no chapter number; "Psalm 12" as a paragraph; Esther's additions (chapters A–F) marked 〔A1〕 as in 思高;
 "7:53" under chapter 8; verses left out ("[21]") blank; numbers the ebook forgot to mark. For **any** ebook: a block that
 begins with the link back to its place in the text is a note (`noteLinks`: pairs of links, the earlier one a letter or a
-sign) and is left out. Result: 73 books, 1,328 chapters, 35,405 verses; 1,263 chapters end at the same verse as 思高 (Sirach
+sign) and is left out. Result: 73 books, 1,328 chapters, 35,405 verses; 1,265 chapters end at the same verse as 思高 (Sirach
 is numbered otherwise). The server takes verses up to 12,000 characters (Esther 4:17 has 5,600 with two additions).
 
 ## Chinese Bibles: characters, own book names, paired book list (v419)
@@ -499,6 +499,13 @@ takes ~0.5 s and a middle tap ~0.1 s; the Bible's (Psalm 119 in two versions) 7 
   the selected one, and a finger whose element goes away is lost: verses now have `pointer-events: none`).
 - To measure again: serve locally, emulate a Pixel 7, `Emulation.setCPUThrottlingRate` 4, count `longtask`s. **Any new
   reader work must be checked in the web build**, never only in the React Native path.
+
+## Every screen checked (v423)
+
+After the readers: with Playwright (the shell's user agent, touch), every button on 22 screens and every ⋯ menu item was tapped
+once (226 targets): none did nothing. At 412×839, 360×620 and sideways nothing runs off the screen. Fixed: panels sat at the
+left of a wide screen (`SheetFrame`, now centred), the empty Bookmarks pages had no margins. Not covered: what needs the phone
+itself (camera, microphone, downloads, full-screen video).
 
 ## Gotchas learned
 
