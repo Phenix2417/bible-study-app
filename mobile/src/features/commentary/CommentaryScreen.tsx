@@ -31,6 +31,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { confirmSheet, openSheet, toast } from '../../components/overlay';
 import { Button, MoreButton, Swatch } from '../../components/ui';
+import { useScreenBack } from '../../lib/back';
 import { BOOKS, COLORS, bookNameIn, cmpPlace, inRange, isCatholicBook, type Color, type Place, type Verse } from '../../lib/bible';
 import { t, useLang } from '../../lib/i18n';
 import { tc } from './strings';
@@ -539,6 +540,11 @@ export default function CommentaryScreen() {
     if (!(await confirmSheet({ title: t('Delete this commentary?'), message: t('It goes from your list; the book it came from stays on your shelf.') }))) return;
     cms.remove(id).catch((e: any) => showToast(e?.message || String(e)));
   };
+
+  // Android's back: the selection or the Strong's box, then back from a reference, then to the Bible.
+  useScreenBack(() => backToBible());
+  useScreenBack(() => refBack(), backStack.length > 0);
+  useScreenBack(() => { setSel(null); setStrongsBox(null); }, !!sel || !!strongsBox);
 
   /* ----- Drawing ----- */
   const fontSize = Math.max(15, app.prefs.fontSize - 1);

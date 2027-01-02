@@ -14,6 +14,7 @@ import {
 import { GestureDetector, ScrollView as GHScrollView, usePanGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useScreenBack } from '../../lib/back';
 import { cmpPlace, inRange, newId, type Color, type Place } from '../../lib/bible';
 import { getLang, useLang } from '../../lib/i18n';
 import { extend, type Selection } from '../../lib/selection';
@@ -675,6 +676,10 @@ export default function BookReader({ b, at }: { b: ShelfBook; at?: OpenAt | null
     router.push({ pathname: '/library/add-bible', params: { lib: b.id, open: '1' } });
   };
   const back = () => { setSel(null); savePosition(true); router.canGoBack() ? router.back() : router.replace('/shelf'); };
+  // Android's back: what's open in the reader first, then the back arrow (also while the bars are hidden).
+  useScreenBack(back);
+  useScreenBack(() => setSizeOpen(false), sizeOpen);
+  useScreenBack(() => setSel(null), !!sel);
   const notesPage = () => { savePosition(true); router.push({ pathname: '/library/notes', params: { lib: b.id } }); };
   const menu = (): MenuEntry[] => [
     { id: 'bk-contents', label: 'Contents', icon: 'contents', action: () => setPanel('contents') },

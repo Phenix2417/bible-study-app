@@ -10,6 +10,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimen
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '../../components/Icon';
+import { useBack } from '../../lib/back';
 import { t, useLang } from '../../lib/i18n';
 import { useColors } from '../../theme';
 import { BUTTON_WEB, font, shadow } from './look';
@@ -58,6 +59,7 @@ export const dictionaryOpen = () => !!open;
 /** Draws the bubble openDictionary() opens (put once in the root layout, over the screens). */
 export function DictionaryOverlay() {
   const b = useSyncExternalStore(sub, get, get);
+  useBack(!!b, closeDictionary);
   if (!b) return null;
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">

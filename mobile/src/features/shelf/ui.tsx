@@ -15,6 +15,7 @@ import { SvgXml } from 'react-native-svg';
 import { Icon, type IconName } from '../../components/Icon';
 import { ICONS } from '../../components/icons';
 import { menuEnd } from '../../components/settings';
+import { useScreenBack } from '../../lib/back';
 import { getLang } from '../../lib/i18n';
 import { t } from './strings';
 import { useColors, type Colors } from '../../theme';
@@ -270,6 +271,7 @@ function MenuHost() {
 export function TitleBar({ onBack, backLabel = 'Back', title, sub, actions, menu, style, titleStyle }: {
   onBack: () => void; backLabel?: string; title: string; sub?: string | null; actions?: ReactNode; menu?: ReactNode; style?: StyleProp<ViewStyle>; titleStyle?: StyleProp<TextStyle>;
 }) {
+  useScreenBack(onBack); // (Android's back does the same)
   const c = useColors();
   const insets = useSafeAreaInsets();
   return (

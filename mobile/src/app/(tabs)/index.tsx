@@ -41,6 +41,7 @@ import { closeAll, openSheet, SheetTitle, toast, type IconName, type MenuItem } 
 import { menuEnd, TextSize } from '../../components/settings';
 import { Button, IconButton, InfoRows, MoreButton, Swatch, useTip } from '../../components/ui';
 import { chapterMarks, marksDone, useWordMarks } from '../../features/words';
+import { useScreenBack } from '../../lib/back';
 import { ALL_BOOKS, BADGE, COLORS, UNDERLINE, bookName, bookNameIn, canonOf, cmpPlace, inRange, newId, versionYear, verseTokens, type Book, type Color, type Note, type Place, type Verse } from '../../lib/bible';
 import { dn, firstChar, partOfWhole, ref, uiBookName } from '../../lib/format';
 import { hooks, type SharedVerse } from '../../lib/hooks';
@@ -354,6 +355,7 @@ export default function Reader() {
     selRef.current = s;
     setSelState(s);
   };
+  useScreenBack(() => setSel(null), !!sel); // (Android's back: the selection first)
 
   const altVersion = parallel && parallel !== version ? parallel : null;
   const canon = canonOf(versionInfo(version)); // (this version's books and how many chapters each has)

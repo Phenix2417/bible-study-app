@@ -33,6 +33,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useScreenBack } from '../../lib/back';
 import { noteRef } from '../../lib/bible';
 import { KEYBOARD_BEHAVIOR, useKeyboard } from '../../lib/keyboard';
 import { getLang, t, useLang } from '../../lib/i18n';
@@ -791,6 +792,7 @@ export default function Conversation() {
     if (on) input.current?.blur();
     else setTimeout(() => input.current?.focus(), 50);
   };
+  useScreenBack(() => { setPlus(false); setEmojiOn(false); }, plus || emojiOn); // (Android's back: the panel first)
   // An emoji goes where the cursor is.
   const putEmoji = (e: string) => {
     const { start, end } = selection.current;

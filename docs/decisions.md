@@ -38,7 +38,7 @@ conversations. Keep it current: when something here changes, change it here too.
     (`lib/pwa.web.ts`), and `window.__bsUiReady()` reloads it for new screens when that loses nothing.
   - Native jobs in the shell: file chooser (+ camera photo/video), microphone/camera for the page (getUserMedia),
     downloads (DownloadManager), full-screen video, outside links in the browser, bar colours (`setBars`, from
-    `components/shell.tsx`), no Android back (as v411), and its own updates.
+    `components/shell.tsx`), Android's back (v420, `BackGesture.kt`), and its own updates.
   - **Screens update from GitHub** (`UiUpdater.kt`): `.github/workflows/ui.yml` builds the web app on every push to
     `mobile/` and uploads `ui.zip` + `ui.json` (version = `APP_VERSION`, sha256) to release **`ui`** (a pre-release) of
     **this repo**, public since 2026-12-31, so its releases download without a sign-in and the workflows publish with
@@ -313,7 +313,7 @@ screen, didn't work so far":
   and the video page; `videoMenu(api, server, f)` opens it), not in a sheet/Modal — those didn't show on that phone.
   "Send to Chat" still opens the chat chooser, a sheet.
 
-**No Android back in the app (v411)**: the owner asked that holding a finger at the left/right edge do nothing (it
+**No Android back in the app (v411; changed in v420: swipes work again, see "Android's back")**: the owner asked that holding a finger at the left/right edge do nothing (it
 brought up Android's back arrow and went back, or out to the launcher). v409 (swallow back on tabs/books, remove the
 web app's edge swipes) and v410 (swallow a back that came ≥ 450 ms after a touch at an edge) didn't do it — Android
 doesn't tell an app a hold from a swipe, and the app may never see a touch the system takes at the edge. Asked, the
@@ -446,6 +446,24 @@ by side. Put similar books together" (read as: with two Bibles side by side, the
   one of them has come last ("Only in 思高本"). Choosing one only the second has puts that Bible first (with a toast).
 - Not done: verses are paired by number, so in the few chapters numbered otherwise (Joel 3–4, Malachi 3, some Psalms) the
   two texts side by side aren't the same verses.
+
+## Android's back (v420)
+
+The owner: "Back gesture does not work" — v411's "no Android back at all" was a way round Android counting a hold at the
+edge as a back; with our own shell the two can be told apart. Now a **swipe** from either edge (or the back button) goes
+back, and a **hold** still does nothing:
+- Shell (`BackGesture.kt`, needs the APK of this push or later): Android 14+ gives the finger's travel; a back that took
+  over 600 ms and moved under 40 dp is a hold and is left alone. Android still draws its arrow (an app can't stop that).
+  Else `MainActivity.back()`: full-screen video closes, or `window.__bsBack()` decides; `false` = leave the app (kept in
+  the background).
+- Page (`mobile/src/lib/back.ts`): the panel or menu on top closes → what's open in the screen (selection, dictionary
+  bubble, emoji panel, reply box, text size…) → the screen's back arrow → a tab goes to the Bible → in the Bible, back to
+  where it was opened from → else "Go back again to leave the app" and a second one within 2.5 s leaves.
+- **New screens**: a `TitleBar` registers its `onBack` by itself; anything else that opens in a screen uses
+  `useScreenBack(close, isOpen)` (`useBack` for what's drawn over all screens). Opening the Bible at a place from another
+  screen: `openBible()`, not `router.navigate('/')`, so back returns there.
+- Compiling the APK in a session works: Android command-line tools from dl.google.com, and, when Maven Central answers
+  429, `https://maven-central.storage-download.googleapis.com/maven2` in a temporary copy of `shell/settings.gradle.kts`.
 
 ## Gotchas learned
 

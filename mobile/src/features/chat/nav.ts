@@ -2,6 +2,7 @@
 import { router } from 'expo-router';
 
 import type { Api } from '../../lib/api';
+import { openBible } from '../../lib/back';
 import { t } from '../../lib/i18n';
 import { chooseChat } from './components';
 import { verseRef } from './format';
@@ -9,10 +10,7 @@ import { chatState, refreshChats, setAttach, setPrefill, setShareTarget, toast }
 import { chatKeyOf, type ChatTarget, type VerseRef } from './types';
 
 /** Back to the Bible reader (closing a conversation on the way, rather than opening a second reader over it). */
-export function goToReader() {
-  if (router.canDismiss()) router.dismissTo('/');
-  else router.navigate('/');
-}
+export const goToReader = openBible;
 
 /** Back to the chat list (where a conversation's back arrow goes, as in the web app, wherever it was opened from). */
 export function goToChatList() {

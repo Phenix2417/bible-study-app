@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '../components/Icon';
 import { TitleBar } from '../components/ui';
+import { openBible } from '../lib/back';
 import { uiBookName } from '../lib/format';
 import { getLang, t, useLang } from '../lib/i18n';
 import { useApp, type Bookmark } from '../state/AppState';
@@ -23,8 +24,7 @@ export default function Bookmarks() {
   const back = () => (router.canGoBack() ? router.back() : router.navigate('/'));
   const go = (b: Bookmark) => {
     app.goTo({ book: b.book, chapter: b.chapter, verse: b.verse || undefined });
-    back();
-    router.navigate('/');
+    openBible();
   };
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>

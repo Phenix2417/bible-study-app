@@ -1,8 +1,8 @@
 // The person's reading plans, kept here so the Plan tab and a plan's page show the same thing.
-import { router } from 'expo-router';
 import { useSyncExternalStore } from 'react';
 
 import type { Api } from '../../lib/api';
+import { openBible } from '../../lib/back';
 import { getValue, setJson } from '../../lib/storage';
 import { toast } from '../chat/store';
 import type { Plan, Reading } from './plans';
@@ -109,6 +109,5 @@ export function toggleDay(api: Api, p: Plan, dayId: string) {
 /** Open the Bible at a reading's first chapter. */
 export function openReading(goTo: (p: { book: string; chapter: number }) => void, r: Reading) {
   goTo({ book: r.book, chapter: r.from });
-  if (router.canDismiss()) router.dismissTo('/');
-  else router.navigate('/');
+  openBible();
 }

@@ -45,8 +45,8 @@ import java.io.File
  *
  * What the page can't do in a WebView by itself is done here: choosing photos and files, taking pictures and videos,
  * the microphone for voice messages, downloads, full-screen video, opening outside links in the browser, the bars'
- * colours, and installing the app's own new builds (Updater). Android's back (button and edge gesture) does nothing:
- * the owner asked for that (the app's own back arrows are the way back).
+ * colours, installing the app's own new builds (Updater), and Android's back (button and edge swipe; a finger held at the
+ * edge does nothing, BackGesture): the page decides what it does, as its own back arrows (mobile/src/lib/back.ts).
  */
 class MainActivity : Activity() {
 
@@ -107,6 +107,14 @@ class MainActivity : Activity() {
         web.setDownloadListener { url, userAgent, disposition, mime, _ -> download(url, userAgent, disposition, mime) }
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl("$SERVER/")
+        BackGesture.register(this) { back() }
+    }
+
+    /** Android's back: full-screen video closes; else the page goes back (window.__bsBack), or says to leave the app. */
+    private fun back() {
+        if (fullscreen != null) { web.webChromeClient?.onHideCustomView(); return }
+        // (Left in the background, not closed: opened again, it's where it was. "null" is an error in the page: stay.)
+        web.evaluateJavascript("window.__bsBack ? window.__bsBack() : false") { if (it == "false") moveTaskToBack(true) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -134,10 +142,8 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    @Deprecated("Android's back does nothing in this app (the owner asked); full-screen video closes")
-    override fun onBackPressed() {
-        if (fullscreen != null) web.webChromeClient?.onHideCustomView()
-    }
+    @Deprecated("Android 12 and older (later ones: BackGesture)")
+    override fun onBackPressed() = back()
 
     /** window.BibleStudyShell, for the page (mobile/src/lib/shell.ts). */
     inner class Bridge {

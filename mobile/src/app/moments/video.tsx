@@ -13,6 +13,7 @@ import { chatFileUrl } from '../../features/chat/content';
 import type { ChatFile } from '../../features/chat/types';
 import { Icon } from '../../features/chat/ui';
 import { VideoMenuLayer, videoMenu } from '../../features/moments/videoMenu';
+import { useScreenBack } from '../../lib/back';
 import { useApp } from '../../state/AppState';
 
 export default function MomentVideoPage() {
@@ -26,6 +27,7 @@ export default function MomentVideoPage() {
     p.play();
   });
   const back = () => (router.canGoBack() ? router.back() : router.navigate('/moments'));
+  useScreenBack(back);
   // (Holding lets taps through to the player's own controls: a native long-press gesture, as on chat's videos.)
   const hold = useMemo(
     () =>

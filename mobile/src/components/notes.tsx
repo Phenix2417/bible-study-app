@@ -8,6 +8,7 @@ import { useRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type ViewInstance, type ViewStyle } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
+import { openBible } from '../lib/back';
 import { type Note } from '../lib/bible';
 import { bodyPieces, dn, interleave, noteTitle, noteTime, noteVerse, ref } from '../lib/format';
 import { hooks, type QuoteRef } from '../lib/hooks';
@@ -65,7 +66,7 @@ export function openNoteInReader(app: App, n: Note) {
     parallel: second && second !== main ? second : null,
   });
   closeAll();
-  router.navigate('/');
+  openBible();
 }
 
 /** A friend's note: in the reader — or, made in a Bible this person doesn't have, the choice of what to do. */
@@ -95,7 +96,7 @@ function FriendNoteChoice({ note: n, close }: { note: Note; close: () => void })
           onPress={() => {
             close();
             app.goTo({ book: n.book, chapter: n.chapter, verse: n.start.verse, until: n.end.verse });
-            router.navigate('/');
+            openBible();
           }}>
           <Icon name="read" size={22} color={c.onPrimary} />
         </FilledButton>

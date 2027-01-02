@@ -5,6 +5,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, Vi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Color } from '../lib/bible';
+import { useScreenBack } from '../lib/back';
 import { t } from '../lib/i18n';
 import { useColors } from '../theme';
 import { AnyIcon, Icon } from './Icon';
@@ -228,6 +229,7 @@ export function MoreButton({ items, color, style, size = 24 }: { items: MenuItem
  * its ⋯ (or other buttons) at the right; the soft surface colour with a light shadow. Reaches under the status bar.
  */
 export function TitleBar({ title, sub, onBack, backLabel = 'Back', menu, actions, titleStyle }: { title: ReactNode; sub?: ReactNode; onBack: () => void; backLabel?: string; menu?: ReactNode; actions?: ReactNode; titleStyle?: TextStyle }) {
+  useScreenBack(onBack); // (Android's back does the same)
   const c = useColors();
   const insets = useSafeAreaInsets();
   return (

@@ -10,6 +10,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Swatch } from '../../components/ui';
+import { useScreenBack } from '../../lib/back';
 import { COLORS, newId, type Color } from '../../lib/bible';
 import { useLang } from '../../lib/i18n';
 import { t } from './strings';
@@ -120,6 +121,9 @@ export default function PdfReader({ b, at }: { b: ShelfBook; at?: OpenAt | null 
 
   // What can be done with the words selected.
   const done = () => { selecting.current = false; setSel(null); cmd('clearSel'); };
+  const back = () => (router.canGoBack() ? router.back() : router.replace('/shelf'));
+  useScreenBack(back);
+  useScreenBack(done, !!sel);
   const draft = (color: Color): BookNote => ({ id: newId(), lib: b.id, chapter: sel!.n - 1, start: { verse: sel!.a, word: 0 }, end: { verse: sel!.b, word: 0 }, color,
     quote: sel!.quote, body: '', createdAt: Date.now(), ...(sel!.label != null ? { page: sel!.label } : {}) });
   const sameRange = (x: BookNote) => sel && x.chapter === sel.n - 1 && x.start.verse === sel.a && x.end.verse === sel.b;
@@ -156,7 +160,7 @@ export default function PdfReader({ b, at }: { b: ShelfBook; at?: OpenAt | null 
       </View>
       {bars ? (
         <View style={[styles.bar, styles.over, { top: 0, backgroundColor: c.background, borderBottomColor: c.border }]}>
-          <IconButton icon="back" label={t('Back to shelf')} onPress={() => (router.canGoBack() ? router.back() : router.replace('/shelf'))} />
+          <IconButton icon="back" label={t('Back to shelf')} onPress={back} />
           <Text style={[styles.title, { color: c.text }]} numberOfLines={1}>{b.title}</Text>
           <IconButton icon="bookmark" label={t(marked ? 'Remove bookmark' : 'Bookmark')} color={marked ? c.primary : undefined}
             onPress={() => toggleBookmark(app.api, { kind: 'pdf', book: b.id, chapter: n - 1, title: b.title, label: pageLabel(labelNow) })} />

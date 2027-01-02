@@ -9,6 +9,7 @@ import { SvgXml } from 'react-native-svg';
 
 import { Icon as LineIcon, type IconName } from '../../components/Icon';
 import { ICONS } from '../../components/icons';
+import { useScreenBack } from '../../lib/back';
 import { t } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
@@ -187,6 +188,7 @@ export const RoundBtn = forwardRef<ViewInstance, { icon: IconName; label: string
 
 /** .title-bar: back on the left, the title in the middle (and a line under it), its ⋯ on the right. */
 export function TitleBar({ title, sub, onBack, backLabel = 'Back', menu }: { title: string; sub?: ReactNode; onBack: () => void; backLabel?: string; menu?: ReactNode }) {
+  useScreenBack(onBack); // (Android's back does the same)
   const c = useColors();
   const insets = useSafeAreaInsets();
   return (

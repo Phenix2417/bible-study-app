@@ -4,12 +4,12 @@
 // person's order, those switched on opening by themselves. Several words: the selection translated, every word a
 // button, and Grammar. It's the content of the bubble's scrolling panel (./bubble.tsx DictBox), which gives `reveal`.
 import * as Haptics from 'expo-haptics';
-import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Platform, Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Icon } from '../../components/Icon';
 import { openSheet, toast } from '../../components/overlay';
+import { openBible } from '../../lib/back';
 import { BOOKS, OT_COUNT } from '../../lib/bible';
 import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
@@ -65,7 +65,7 @@ export function WordPanel({ words, book, onOpenRef, reveal, toTop, onWordChange,
       onOpenRef ||
       ((r) => {
         app.setPosition({ book: r.book, chapter: r.chapter, verse: r.v1 ?? undefined });
-        router.navigate('/');
+        openBible();
       }),
     // (A link in an entry: the panel back at the top, the new entry lit up.)
     lookUp: (word, src) => {

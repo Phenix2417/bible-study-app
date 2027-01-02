@@ -55,6 +55,8 @@ export function useLang(): Lang {
 
 // Exact strings (from public/i18n.js).
 const ZH: Record<string, string> = {
+  // (Android's back, in the Bible.)
+  "Go back again to leave the app": "再返回一次即可离开应用",
   // (Profile and group photos.)
   "Profile photo": "头像",
   "Uploading…": "正在上传…",

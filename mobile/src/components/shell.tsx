@@ -5,34 +5,22 @@
 //   (src/lib/pwa.web.ts) — and the slides in from the very edges of the screen: from the left, back (up a step: a
 //   screen inside a tab to the tab, a tab to the one on its left); from the right, on to the tab on the right.
 import { useColors } from '../theme';
+import { goNow, nowAt } from '../lib/back';
+import { t } from '../lib/i18n';
 import { shell } from '../lib/shell';
 import { watchForNewApk } from '../lib/newApk';
 import { router, useGlobalSearchParams, usePathname, useSegments } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 import { uploadsBusy } from '../features/chat/upload';
 import { startPwa } from '../lib/pwa';
 import { getValue, setJson } from '../lib/storage';
 import { useApp } from '../state/AppState';
-import { anyOpen } from './overlay';
+import { anyOpen, toast } from './overlay';
 
 const SCREEN_KEY = 'app.screen';
 
-// Android's back does nothing in the app — its edge gesture (a hold or a swipe at either side) and the back button —
-// as the owner chose: "long press at the side edges trigger the android system going back gesture … long press do
-// nothing at the edges"; Android doesn't tell an app a hold from a swipe, nor let it turn the gesture off. The app's
-// own back arrows and ✕ buttons are the way back. (A pop-up panel, a Modal, still closes with it: Android gives the
-// Modal the back press first.) The listener is added again after every change of screen, so it's always the last
-// added — the one Android asks first, before the navigation's own.
-function useNoSystemBack(path: string) {
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    let sub: { remove: () => void } | null = null;
-    const id = setTimeout(() => { sub = BackHandler.addEventListener('hardwareBackPress', () => true); }, 300);
-    return () => { clearTimeout(id); sub?.remove(); };
-  }, [path]);
-}
 /** The tabs, left to right (as their paths), and where each screen inside one goes back up to. */
 export const TAB_PATHS = ['/', '/shelf', '/chat'];
 const parentOf = (path: string) =>
@@ -85,6 +73,7 @@ export function RouteMemory() {
 
   // Every screen shown is kept (once the one to come back to has been opened).
   const href = hrefOf(path, params, segments);
+  useEffect(() => nowAt(path, href), [path, href]); // (for Android's back, lib/back.ts)
   useEffect(() => {
     if (restored.current !== 'done' || !user || !KEPT.test(path)) return;
     setJson(SCREEN_KEY, { href, path });
@@ -93,7 +82,6 @@ export function RouteMemory() {
 }
 
 export function WebApp() {
-  useNoSystemBack(usePathname());
   const path = usePathname();
   const pathRef = useRef(path);
   pathRef.current = path;
@@ -109,6 +97,8 @@ export function WebApp() {
 
   useEffect(() => {
     startPwa({ canReload: () => !anyOpen() && !uploadsBusy() && !UNSAVED.test(pathRef.current) });
+    // Android's back, from the Android app (shell/): what it does is in lib/back.ts.
+    if (Platform.OS === 'web' && typeof window !== 'undefined') (window as any).__bsBack = () => goNow(!!userRef.current, () => toast(t('Go back again to leave the app')));
     watchForNewApk(() => serverRef.current); // (a new APK on our server: offered once a day)
   }, []);
 

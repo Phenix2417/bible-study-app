@@ -1,11 +1,11 @@
 // A Strong's number (G3704, H430) on its own, as the web app shows one tapped in commentary text: a sheet with the word
 // big, its transliteration and number, how to say it (with a recording when Wikimedia has one), its meaning and the KJV's
 // renderings (public/app.js strongsSheet).
-import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { openSheet, toast } from '../../components/overlay';
+import { openBible } from '../../lib/back';
 import { t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
 import { useColors } from '../../theme';
@@ -41,7 +41,7 @@ export function StrongsView({ id, known }: { id: string; known?: StrongsWord }) 
     ctx,
     openRef: (r) => {
       app.setPosition({ book: r.book, chapter: r.chapter, verse: r.v1 ?? undefined });
-      router.navigate('/');
+      openBible();
     },
     lookUp: () => {},
     notify: (msg) => toast(msg),

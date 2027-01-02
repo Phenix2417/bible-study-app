@@ -26,6 +26,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useScreenBack } from '../lib/back';
 import { getLang, t } from '../lib/i18n';
 import { useColors } from '../theme';
 import { AnyIcon, Icon, type AnyIconName } from './Icon';
@@ -551,8 +552,10 @@ export function SheetFrame({ label, onClose, children, footer, scrollRef, conten
  * goes back.
  */
 export function RouteSheet({ label, children, footer, scrollRef, onClose }: { label: string; children: ReactNode; footer?: ReactNode; scrollRef?: RefObject<ScrollViewInstance | null>; onClose?: () => void }) {
+  const close = onClose || (() => (router.canGoBack() ? router.back() : router.navigate('/')));
+  useScreenBack(close);
   return (
-    <SheetFrame label={label} footer={footer} scrollRef={scrollRef} onClose={onClose || (() => (router.canGoBack() ? router.back() : router.navigate('/')))}>
+    <SheetFrame label={label} footer={footer} scrollRef={scrollRef} onClose={close}>
       {children}
     </SheetFrame>
   );

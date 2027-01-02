@@ -10,6 +10,7 @@ import { displayName } from '../chat/format';
 import { confirmSheet } from '../chat/overlay';
 import { Avatar, FilledBtn, Icon, T, TextBtn } from '../chat/ui';
 import type { ChatFile, ChatUser } from '../chat/types';
+import { openBible, useScreenBack } from '../../lib/back';
 import { bookName } from '../../lib/bible';
 import { getLang, t, useLang } from '../../lib/i18n';
 import { useApp } from '../../state/AppState';
@@ -224,6 +225,7 @@ function CommentBox({ target, to, under, scrollBy }: { target: Target; to?: Chat
   const [v, setV] = useState('');
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  useScreenBack(() => setReplying(null));
   const input = useRef<any>(null);
   useEffect(() => { const id = setTimeout(() => input.current?.focus(), 60); return () => clearTimeout(id); }, []);
   // What's replied to (the post's last comment, or the comment answered) is scrolled to sit right on top of the box,
@@ -323,7 +325,7 @@ function PlanRow({ a }: { a: PlanItem }) {
 
 export function goToBible(goTo: (p: { book: string; chapter: number; verse?: number }) => void, p: { book: string; chapter: number; verse?: number }) {
   goTo(p);
-  router.navigate('/');
+  openBible();
 }
 
 const styles = StyleSheet.create({

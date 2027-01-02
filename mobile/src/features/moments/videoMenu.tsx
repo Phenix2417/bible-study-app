@@ -13,6 +13,7 @@ import { refreshChats, sendToChat, toast } from '../chat/store';
 import type { ChatFile, ChatSummary } from '../chat/types';
 import { Avatar, Icon, T } from '../chat/ui';
 import type { IconName } from '../../components/icons';
+import { useScreenBack } from '../../lib/back';
 import { getLang, t, useLang } from '../../lib/i18n';
 import type { Api } from '../../lib/api';
 import { useColors } from '../../theme';
@@ -38,6 +39,7 @@ function Layer({ api, server, f }: { api: Api; server: string; f: ChatFile }) {
   const show = useRef(new Animated.Value(0)).current;
   useEffect(() => { Animated.timing(show, { toValue: 1, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(); }, [show]);
   const close = () => Animated.timing(show, { toValue: 0, duration: 160, useNativeDriver: true }).start(() => setOpen(null));
+  useScreenBack(close);
   return (
     <View style={StyleSheet.absoluteFill} testID="video-menu-layer">
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.45)', opacity: show }]}>
