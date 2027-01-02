@@ -185,6 +185,7 @@ function drawBlock(n: PEl, d: Draw, key: string, prefix: string | null = null, m
       </Text>
     ) : null;
     if (!text && !imgs.length) return null;
+    if (web && text && !imgs.length && !quote) return { el: text, mt: look.mt, mb: look.mb }; // (no box round it: poetry has thousands of lines)
     return {
       el: <View key={key} style={quote ? [styles.quote, { borderLeftColor: d.c.border, paddingLeft: fs }] : undefined}>{text}{imgs.map((im, i) => drawBlock(im, d, `${key}i${i}`, null, maxWidth)?.el)}</View>,
       mt: look.mt, mb: look.mb,
@@ -332,7 +333,7 @@ const textSize = (n: PNode): number => {
 /** The parts that hold the first `budget` characters (at least one). */
 const partsFor = (all: PagePart[], from: number, budget: number) => {
   let k = from, used = 0;
-  while (k < all.length && (k === from || used < budget)) used += textSize(all[k++].node);
+  while (k < all.length && (k === from || used < budget)) used += textSize(all[k++].node) + 100; // (a short line costs nearly as much as a long one)
   return k;
 };
 

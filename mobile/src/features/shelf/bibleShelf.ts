@@ -8,14 +8,14 @@ import { isEbook, type Ctx, type ShelfBook } from './store';
 
 export type MyVersion = Version & { source?: string | null; missing?: string[] };
 
-export const KNOWN_VERSIONS: [RegExp, string, string][] = [[/english standard|\bESV\b/i, 'ESV', 'English Standard Version'], [/new international|\bNIV\b/i, 'NIV', 'New International Version'],
+export const KNOWN_VERSIONS: [RegExp, string, string][] = [[/\bNABRE\b|\bNAB\b|new american bible/i, 'NABRE', 'New American Bible, Revised Edition'], [/english standard|\bESV\b/i, 'ESV', 'English Standard Version'], [/new international|\bNIV\b/i, 'NIV', 'New International Version'],
   [/new american standard|\bNASB\b/i, 'NASB', 'New American Standard Bible'], [/new king james|\bNKJV\b/i, 'NKJV', 'New King James Version'],
   [/christian standard|\bCSB\b/i, 'CSB', 'Christian Standard Bible'], [/new living|\bNLT\b/i, 'NLT', 'New Living Translation'],
   [/new revised standard|\bNRSV\b/i, 'NRSV', 'New Revised Standard Version'], [/revised standard|\bRSV\b/i, 'RSV', 'Revised Standard Version'],
   [/king james|\bKJV\b/i, 'KJV', 'King James Version'], [/amplified/i, 'AMP', 'Amplified Bible'], [/the message/i, 'MSG', 'The Message']];
 export const KNOWN_CHINESE: [RegExp, string, string][] = [[/和合|\bCUV\b/i, '和合本', '和合本'], [/新译本|\bCNV\b/i, '新译本', '新译本'], [/当代|\bCCB\b/i, '当代译本', '当代译本'], [/思高|SBOFM|Studium Biblicum/i, '思高本', '思高本']];
 // (The web app's VERSION_YEARS: when the well-known translations were published.)
-export const VERSION_YEARS: Record<string, number> = { ESV: 2001, NIV: 1978, NASB: 1971, NKJV: 1982, CSB: 2017, NLT: 1996, NRSV: 1989, RSV: 1952, KJV: 1611, AMP: 1965, MSG: 2002,
+export const VERSION_YEARS: Record<string, number> = { ESV: 2001, NIV: 1978, NASB: 1971, NKJV: 1982, CSB: 2017, NLT: 1996, NRSV: 1989, RSV: 1952, KJV: 1611, AMP: 1965, MSG: 2002, NABRE: 2011,
   和合本: 1919, 新译本: 1992, 当代译本: 1979, 思高本: 1968 };
 
 /** Open as Bible is offered for an EPUB or MOBI whose details say it's a Bible. */

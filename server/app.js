@@ -1035,9 +1035,9 @@ export function createApp(db, { publicDir, appDir = null, trustProxy = false, co
       for await (const c of req) { size += c.length; if (size > 4 * 1024 * 1024) throw new HttpError(413, 'That book is too large.'); chunks.push(c); }
       let data;
       try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new HttpError(400, 'Invalid book data'); }
-      // [[ [text, 1?], ... ] per chapter]
+      // [[ [text, 1?], ... ] per chapter] (A verse may be long: Esther 4:17 holds two of its Greek additions, 5,600 letters in English.)
       const ok = Array.isArray(data) && data.length <= maxChapters(meta) && data.every((ch) => Array.isArray(ch) && ch.length <= 200
-        && ch.every((v) => Array.isArray(v) && typeof v[0] === 'string' && v[0].length <= 4000 && (v.length === 1 || v[1] === 1)));
+        && ch.every((v) => Array.isArray(v) && typeof v[0] === 'string' && v[0].length <= 12000 && (v.length === 1 || v[1] === 1)));
       if (!ok) throw new HttpError(400, 'Invalid book data');
       await library.saveVersionBook(me.id, id, book, JSON.stringify(data));
       return { ok: true };

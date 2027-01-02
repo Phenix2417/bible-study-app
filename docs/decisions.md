@@ -429,6 +429,17 @@ own books and chapter counts**:
 - The owner's file: 73 books, 1,328 chapters, 35,642 verses; 98% of the 66's chapters match the usual numbering. Jeremiah
   46:19 isn't in the file. Checked in a browser (Playwright, local server): import, picker, turning across every new book.
 
+## English Catholic Bible: NABRE (v422)
+
+The owner's NABRE ebook said 66 books, with notes and cross-references in the verses. `bibleEpub.ts` now has a **strict**
+mode for ebooks whose chapters are marked by ids (`id="ch_12"` round the number, 100+ of them): each chapter and verse goes
+where its number says, whatever the order; bold is a heading (also inside a verse's paragraph) and left out; books of one
+chapter need no chapter number; "Psalm 12" as a paragraph; Esther's additions (chapters A–F) marked 〔A1〕 as in 思高;
+"7:53" under chapter 8; verses left out ("[21]") blank; numbers the ebook forgot to mark. For **any** ebook: a block that
+begins with the link back to its place in the text is a note (`noteLinks`: pairs of links, the earlier one a letter or a
+sign) and is left out. Result: 73 books, 1,328 chapters, 35,405 verses; 1,263 chapters end at the same verse as 思高 (Sirach
+is numbered otherwise). The server takes verses up to 12,000 characters (Esther 4:17 has 5,600 with two additions).
+
 ## Chinese Bibles: characters, own book names, paired book list (v419)
 
 The owner: "When import, give options for simplified or traditional, use its own book names, when choose two books side

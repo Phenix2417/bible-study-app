@@ -1,7 +1,7 @@
 // A Bible ebook the person owns, read into books / chapters / verses — ported from public/epub.js parseBibleEpub (the
 // same verse detection: verse ids, chapter and verse number markers, or paragraphs that start with their reference).
 import { attr, body, findAll, findFirst, parseDoc, textContent, type DElement, type DNode } from './dom';
-import { openEbook, type Ebook } from './epub';
+import { openEbook, resolvePath, type Ebook } from './epub';
 import { CATHOLIC_BOOKS } from '../../lib/bible';
 import { ZH_BOOK_NAMES, ZH_CATHOLIC_NAMES } from './zhBookNames';
 
@@ -23,7 +23,7 @@ const OSIS = ['Gen', 'Exod', 'Lev', 'Num', 'Deut', 'Josh', 'Judg', 'Ruth', '1Sam
 export function bookKey(name: string) {
   return String(name).toLowerCase()
     .replace(/\bfirst\b|\bi\b(?=\s)/g, '1').replace(/\bsecond\b|\bii\b(?=\s)/g, '2').replace(/\bthird\b|\biii\b(?=\s)/g, '3')
-    .replace(/\b(the|book|of|gospel|according|to|letter|letters|epistle|general|paul|apostle|st|saint|prophet|prophecy)\b/g, ' ')
+    .replace(/\b(the|book|of|gospel|according|to|letter|letters|epistle|general|paul|apostles?|st|saint|prophet|prophecy)\b/g, ' ')
     .replace(/\bpsalm\b/g, 'psalms').replace(/\bsong\s+songs\b|\bcanticles?\b|\bsong\s+solomon\b/g, 'songofsolomon')
     .replace(/\bqoheleth\b/g, 'ecclesiastes').replace(/\bapocalypse\b|\brevelations\b/g, 'revelation')
     .replace(/[^a-z0-9]/g, '');
@@ -31,19 +31,42 @@ export function bookKey(name: string) {
 // The books only Catholic Bibles have, by their English names and OSIS codes. ("Wisdom" alone is a book only in the
 // table of contents: in the text it may well be a section's title.)
 const CATHOLIC_EN: Record<string, string> = { tobit: 'tobit', judith: 'judith', '1maccabees': '1maccabees', '2maccabees': '2maccabees',
-  wisdomsolomon: 'wisdom', sirach: 'sirach', ecclesiasticus: 'sirach', baruch: 'baruch' };
+  wisdomsolomon: 'wisdom', sirach: 'sirach', ecclesiasticus: 'sirach', sirachecclesiasticus: 'sirach', ecclesiasticussirach: 'sirach', bensira: 'sirach',
+  wisdombensira: 'sirach', wisdombensiraecclesiasticus: 'sirach', wisdomsirach: 'sirach', wisdomjesussonsirach: 'sirach', baruch: 'baruch' };
 const CATHOLIC_OSIS: Record<string, string> = { tob: 'tobit', jdt: 'judith', '1macc': '1maccabees', '2macc': '2maccabees', wis: 'wisdom', sir: 'sirach', bar: 'baruch' };
 // English names that differ from the usual ones, kept as the ebook has them.
-const EN_OTHER_NAMES = /^(song of songs|canticle of canticles|qoheleth|ecclesiasticus|wisdom of solomon|apocalypse|acts of the apostles)$/i;
+const EN_OTHER_NAMES = /^(song of songs|canticle of canticles|qoheleth|ecclesiasticus|ben sira|wisdom of ben sira|wisdom of solomon|apocalypse|acts of the apostles)$/i;
 // Esther's Greek additions, which 思高 numbers 甲:1, 乙:1 … among the chapter's own verses. They're kept where they stand
 // in the story, in the verse before them, each marked 〔甲1〕.
 const ESTHER_ADDITION = /^\s*([甲乙丙丁戊己庚])\s*[:：]\s*(\d{1,2})\s*$/;
 // (The edge of a line: nothing, a line break or a block.)
 const lineEdge = (n?: DNode) => !n || (n.type !== 'text' && (n.local === 'br' || /^(p|div|h[1-6]|li|section)$/.test(n.local)));
 const BLOCK = /^(p|div|li|blockquote|section|article|table|tr|td|dd|dt|ul|ol|pre|figure|h[1-6])$/;
-const SKIP_CLASS = /foot|note|xref|cross|crossref|ref-?list|annotation|chapter-?title|psalm-?title|superscription|subtitle|heading|^title|\btitle\b|toc|copyright/i;
+const SKIP_CLASS = /foot|note|xref|cross|crossref|ref-?list|annotation|chapter-?title|psalm-?title|superscription|subtitle|heading|^title|\btitle\b|toc|copyright|(^|\s)(chap|sec|end)?fn\w*/i;
 // (A page: as XHTML, or for a Kindle book's pages, as HTML.)
 const pageDoc = (ep: Ebook, href: string, text: string) => parseDoc(text, { xml: ep.kind !== 'mobi' });
+// A chapter's number marked by its id (ch_12, chap12, chapter-3), or the letter of one of Esther's Greek additions (ch_A).
+const CHAPTER_ID = /^ch(?:ap(?:ter)?)?[-_.]?(\d{1,3}|[A-F])$/i;
+const isBold = (el: DNode) => el.type !== 'text' && (el.local === 'b' || el.local === 'strong');
+const chapterIdOf = (el: DElement) => { const m = CHAPTER_ID.exec(el.attrs.id || ''); return m && textContent(el).trim().toUpperCase() === m[1].toUpperCase() ? m[1].toUpperCase() : null; };
+/** Links in pairs between the text and its notes: the note's side of each, by "page#id" (its link goes back to a letter
+ *  or a sign standing earlier in the book, whose own link comes here). */
+async function noteLinks(ep: Ebook) {
+  const at = new Map<string, { to: string; sign: boolean; n: number }>();
+  let n = 0;
+  for (const { href } of ep.chapters) {
+    const text = (await ep.zip!.text(href)) || '';
+    for (const m of text.matchAll(/<a\b([^>]*)>([\s\S]{0,80}?)<\/a>/gi)) {
+      const id = /\bid\s*=\s*["']([^"']+)/.exec(m[1])?.[1], to = /\bhref\s*=\s*["']([^"']*#[^"']+)/.exec(m[1])?.[1];
+      if (!id || !to) continue;
+      const [file, anchor] = to.split('#');
+      at.set(`${href}#${id}`, { to: `${file ? resolvePath(href, file) : href}#${anchor}`, sign: /^(\[?[a-z]{1,2}\]?|[*†‡§¶]+)$/i.test(m[2].replace(/<[^>]*>/g, '').trim()), n: n++ });
+    }
+  }
+  const notes = new Set<string>();
+  for (const [id, x] of at) { const back = at.get(x.to); if (back && back.to === id && back.sign && back.n < x.n) notes.add(id); }
+  return notes;
+}
 const isFootnoteLink = (el: DElement) => {
   if (el.local !== 'a') return false;
   const id = el.attrs.id || '', href = el.attrs.href || '';
@@ -73,7 +96,7 @@ export async function parseBibleEpub(u8: Uint8Array, books: BibleBook[]): Promis
     if (CJK_RE.test(text)) {
       const t = zhKey(text);
       names[b.id] = zhBook.has(t) ? t : t.replace(/[篇書书传傳]$/, '');
-    } else if (EN_OTHER_NAMES.test(text.trim())) names[b.id] = text.trim().toLowerCase().replace(/(^| )(?!of |the )[a-z]/g, (c) => c.toUpperCase());
+    } else if (EN_OTHER_NAMES.test(text.trim().replace(/^the\s+/i, ''))) names[b.id] = text.trim().replace(/^the\s+/i, '').toLowerCase().replace(/(^| )(?!of |the )[a-z]/g, (c) => c.toUpperCase());
   };
   const findEn = (text: string) => {
     const k = bookKey(text);
@@ -89,13 +112,29 @@ export async function parseBibleEpub(u8: Uint8Array, books: BibleBook[]): Promis
   // (Books that start inside a page, at an anchor: "page#anchor" → the book.)
   const anchorBook = new Map<string, BibleBook>();
   for (const t of ep.toc) {
-    const b = findBook(t.label) || (/^\s*wisdom\s*$/i.test(t.label) ? catholic.get('wisdom')! : null), href = ep.chapters[t.chapter]?.href;
+    const b = findBook(t.label) || (/^\s*(the\s+)?(book\s+of\s+)?wisdom\s*$/i.test(t.label) ? catholic.get('wisdom')! : null), href = ep.chapters[t.chapter]?.href;
     if (!b || !href) continue;
     noteName(b, t.label);
     if (t.anchor) { if (!anchorBook.has(`${href}#${t.anchor}`)) anchorBook.set(`${href}#${t.anchor}`, b); }
     else if (!tocBook.has(href)) tocBook.set(href, b);
   }
   let page = '';
+  const notes = await noteLinks(ep);
+  // (A block that is a note: it begins with the link back to where it belongs.)
+  const isNote = (el: DElement) => {
+    let x: DNode | undefined = el;
+    while (x && x.type !== 'text') {
+      if (x.local === 'a' && x.attrs.id && notes.has(`${page}#${x.attrs.id}`)) return true;
+      x = x.children.find((k) => k.type !== 'text' || /\S/.test(k.value));
+    }
+    return false;
+  };
+  // Chapters marked by ids ("ch_12" round the number), as in the NABRE: then every chapter and verse is where its number
+  // says, in whatever order, and what's in bold is a heading (within the verses' paragraphs too).
+  let marked = 0;
+  for (const { href } of ep.chapters) marked += ((await ep.zip!.text(href)) || '').match(/\bid\s*=\s*["']ch(?:ap(?:ter)?)?[-_.]?\d{1,3}["']/gi)?.length || 0;
+  const strict = marked >= 100;
+  let mute = 0, extra = '', joined = false, home = 0, away = false; // (in a heading; in one of Esther's additions; verses given together)
 
   const data: BibleData = {};
   let book: BibleBook | null = null, ch = 0, v = 0, blockStart = true, byIds = 0, byMarkers = 0;
@@ -110,13 +149,20 @@ export async function parseBibleEpub(u8: Uint8Array, books: BibleBook[]): Promis
     lead = null; adding = false;
     blockStart = false;
   };
-  const append = (t: string) => { if (book && ch && v) data[book.id][ch - 1][v - 1][0] += t; else if (adding && lead !== null) lead += t; };
+  const append = (t: string) => { if (mute) return; if (book && ch && v) data[book.id][ch - 1][v - 1][0] += t; else if (adding && lead !== null) lead += t; };
   // (a number: an element with at most a few characters of text)
   const num = (el: DElement) => { const t = el.children.length <= 3 ? textContent(el) : ''; const m = t.length <= 8 ? /^\s*(\d{1,3})\s*$/.exec(t) : null; return m ? +m[1] : 0; };
   const cls = (el: DElement) => `${el.attrs.class || ''} ${attr(el, 'type') || ''}`;
 
   const walk = (node: DNode, prev?: DNode, next?: DNode) => {
-    if (node.type === 'text') { append(node.value); return; }
+    if (node.type === 'text') {
+      // (A verse's number the ebook forgot to mark, at a paragraph's start or after a heading: "18 The one who…", "7[But]…",
+      // "12:1 for…" — only the very next one.)
+      const at = strict && book && ch && !extra && !mute && (!prev || isBold(prev)) ? /^\s*(?:(\d{1,3}):)?(\d{1,3})(?=[\s[“‘(A-Z])\s*/.exec(node.value) : null;
+      if (at && (at[1] ? +at[1] === ch + 1 && at[2] === '1' : +at[2] === v + 1)) { setVerse(book!, at[1] ? +at[1] : ch, +at[2]); append(node.value.slice(at[0].length)); return; }
+      append(node.value);
+      return;
+    }
     const tag = node.local, c = cls(node), id = node.attrs.id || '';
     if (/^(script|style|head|nav|aside|title|meta|link)$/.test(tag)) return;
     // A book starting here (the table of contents points at this element).
@@ -132,8 +178,45 @@ export async function parseBibleEpub(u8: Uint8Array, books: BibleBook[]): Promis
     if (idVerse && /^\s*\d{1,3}(\s*:\s*\d{1,3})?\s*$/.test(text())) return;
     if (tag === 'a' && /#/.test(node.attrs.href || '') && /^\s*(\[\w{1,5}\]|[a-z]{1,2}|\*|†|‡)\s*$/.test(text())) return;
     if (tag === 'a' && /^#/.test(node.attrs.href || '') && !/^\s*\d{1,3}\s*$/.test(text())) return;
-    if (BLOCK.test(tag) && findFirst(node, isFootnoteLink)) return;
-    if (SKIP_CLASS.test(c) && !/verse|chapter/i.test(c)) return;
+    if (BLOCK.test(tag) && (findFirst(node, isFootnoteLink) || isNote(node))) return;
+    if (strict && book) {
+      const id = chapterIdOf(node);
+      if (id) {
+        if (/\d/.test(id)) { ch = home = +id; away = false; v = 0; extra = ''; adding = false; blockStart = true; byMarkers++; }
+        else if ((book as BibleBook).id === 'esther') { extra = id; if (!v) { lead ??= ''; adding = true; } }
+        return;
+      }
+      // ("(3)": back in the chapter after an addition; "Psalm 12", a title that's a paragraph)
+      const t = text().length <= 24 ? text().replace(/[*†‡]/g, '').trim() : '';
+      const back = !BLOCK.test(tag) && extra ? /^\((\d{1,2})\)$/.exec(t) : null;
+      if (back) { ch = +back[1]; v = 0; extra = ''; return; }
+      const titled = BLOCK.test(tag) ? /^(?:psalm|chapter)\s+(\d{1,3})$/i.exec(t) : null;
+      if (titled) { ch = +titled[1]; v = 0; blockStart = true; byMarkers++; return; }
+      if (tag === 'sup') {
+        const at = /^(?:(\d{1,3}):)?(\d{1,3})\s*[a-d]?$/.exec(t);
+        if (at && !findFirst(node, (e) => e.local === 'a')) {
+          // ("7:53" under chapter 8's number: that verse's own chapter; then, numbers starting again, chapter 8.)
+          if (at[1]) { ch = +at[1]; away = ch !== home; } else if (away && +at[2] <= v) { ch = home; away = false; }
+          if (!ch && (book as BibleBook).chapters === 1) ch = 1;
+          if (extra) append(` 〔${extra}${at[2]}〕 `);
+          else if (ch && !(joined && data[(book as BibleBook).id]?.[ch - 1]?.[v - 1]?.[0].trim() === '')) setVerse(book, ch, +at[2]);
+          joined = false;
+          byMarkers++;
+          return;
+        }
+        const run = /^(\d{1,3})([A-Z]\w*)$/.exec(t); // ("1I": the number and the word after it)
+        if (run && ch) { setVerse(book, ch, +run[1]); append(run[2]); return; }
+        if (t === ',') { joined = true; return; }
+        if (/^[a-z*†‡]{0,2}$/.test(t) && node.children.some((k) => k.type !== 'text')) return; // (a note's letter)
+      }
+      if (isBold(node)) {
+        mute++;
+        node.children.forEach((k) => walk(k));
+        mute--;
+        return;
+      }
+    }
+    if (SKIP_CLASS.test(c) && !/verse|chapter/i.test(c) && !(strict && findFirst(node, (e) => !!chapterIdOf(e)))) return;
     // Chinese Bibles: "27:40" in a small element starts that verse; "第28章" marks a chapter (what follows it, until the
     // next verse, is navigation); a short line of its own without sentence punctuation is a section title.
     if (!byIds && node.children.length <= 3 && !BLOCK.test(tag)) {
@@ -162,6 +245,7 @@ export async function parseBibleEpub(u8: Uint8Array, books: BibleBook[]): Promis
     }
     const n = num(node);
     if (n && book && /chapter|chap-?num|chapnum|drop-?cap|\bc-?num/i.test(c)) { if (n !== ch) setVerse(book, n, 1); byMarkers++; return; }
+    if (n === 1 && book && !ch && (book as BibleBook).chapters === 1 && tag === 'sup') ch = 1; // (a book of one chapter: no number for it)
     if (n && book && ch && (/verse|vnum|v-?num|versenum|\bv\b/i.test(c) || (tag === 'sup' && !findFirst(node, (e) => e.local === 'a')))) {
       if (n === 1 && v > 1) setVerse(book, ch + 1, 1);
       else if (n > v) setVerse(book, ch, n);
@@ -187,6 +271,8 @@ export async function parseBibleEpub(u8: Uint8Array, books: BibleBook[]): Promis
     if (!text) continue;
     const doc = pageDoc(ep, href, text);
     if (tocBook.has(href) && !byIds) { book = tocBook.get(href)!; ch = 0; }
+    else if (strict && !/\bid\s*=\s*["']ch|psalm\s+\d/i.test(text)) ch = 0; // (an introduction between books)
+    extra = '';
     v = 0;
     blockStart = true;
     walk(body(doc));
@@ -200,6 +286,13 @@ export async function parseBibleEpub(u8: Uint8Array, books: BibleBook[]): Promis
         vs[i] ||= [''];
         vs[i][0] = vs[i][0].replace(/\s*[*＊]\s*完\s*[*＊]\s*$/, '').replace(/\s+/g, ' ').replace(/ ([,.;:!?’”)\]，。；：！？、」』）])/g, '$1').replace(/([(\[“‘「『（]) /g, '$1').trim();
         if (vs[i][0]) verses++;
+        // (A verse this translation leaves out, its number in brackets — "[21]": blank, and the brackets off the text round it.)
+        if (strict && vs[i][0] && !/[\p{L}\p{N}]/u.test(vs[i][0])) {
+          const left = vs[i][0], before = vs.slice(0, i).reverse().find((x) => x[0]);
+          if (before) before[0] = before[0].replace(/\s*\[$/, '') + left.replace(/[[\]\s]/g, '');
+          if (/\]\s*\[$/.test(left) && vs[i + 1]) vs[i + 1][0] = `[${vs[i + 1][0]}`;
+          vs[i][0] = ''; verses--;
+        }
         for (const x of vs[i][0].slice(0, 40)) { if (/[㐀-鿿]/.test(x)) cjk++; else if (/[a-z]/i.test(x)) letters++; }
       }
     }
